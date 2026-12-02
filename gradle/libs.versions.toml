@@ -1,5 +1,5 @@
 [versions]
-kotlin = "2.4.21"
+kotlin = "2.5.0"
 kotlinx-coroutines = "1.11.0"
 slf4j = "2.0.20"
 http4k = "6.61.0.0"
@@ -37,7 +37,7 @@ classgraph = "6.0.2"
 opentelemetry = "1.68.0"
 commons-codec = "1.23.0"
 # plugins
-sollecitom-gradle-plugins = "1.0.55"
+sollecitom-gradle-plugins = "1.0.56"
 palantir-git-plugin = "5.2.0"
 
 [libraries]
