@@ -1,8 +1,6 @@
 package sollecitom.libs.swissknife.jwt.jose4j.issuer
 
 import sollecitom.libs.swissknife.jwt.domain.*
-import org.jose4j.jwe.JsonWebEncryption
-import org.jose4j.jwe.KeyManagementAlgorithmIdentifiers
 import org.jose4j.jws.JsonWebSignature
 import org.json.JSONObject
 import java.security.KeyPair
@@ -30,28 +28,11 @@ class RSAJoseIssuerAdapter(private val keyPair: KeyPair, private val keyId: Stri
         return jws.compactSerialization
     }
 
-    override fun encryptJwt(innerJwt: String, audience: JwtAudience, contentEncryptionAlgorithm: JwtContentEncryptionAlgorithm): String {
-
-        val jwe = JsonWebEncryption()
-        jwe.algorithmHeaderValue = audience.publicKey.keyManagementAlgorithm
-        jwe.encryptionMethodHeaderParameter = contentEncryptionAlgorithm.value
-        jwe.key = audience.publicKey
-        jwe.keyIdHeaderValue = audience.keyId
-        jwe.contentTypeHeaderValue = OUTER_JWT_CONTENT_TYPE_HEADER_VALUE
-        jwe.payload = innerJwt
-        return jwe.compactSerialization
-    }
+    override fun encryptJwt(innerJwt: String, audience: JwtAudience, contentEncryptionAlgorithm: JwtContentEncryptionAlgorithm) = encryptedJwt(innerJwt = innerJwt, audience = audience, contentEncryptionAlgorithm = contentEncryptionAlgorithm)
 
     private val PublicKey.keySizeInBits: Int get() = (this as RSAPublicKey).modulus.bitLength()
 
-    private val PublicKey.keyManagementAlgorithm: String
-        get() = when (algorithm) {
-            RSA.algorithmName -> KeyManagementAlgorithmIdentifiers.RSA_OAEP_256
-            else -> KeyManagementAlgorithmIdentifiers.ECDH_ES
-        }
-
     companion object {
-        private const val OUTER_JWT_CONTENT_TYPE_HEADER_VALUE = "JWT"
         private val allowedAlgorithms = setOf(RSA)
     }
 }

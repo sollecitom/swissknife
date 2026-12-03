@@ -2,6 +2,7 @@ package sollecitom.libs.swissknife.jwt.jose4j.processor
 
 import sollecitom.libs.swissknife.core.domain.text.Name
 import sollecitom.libs.swissknife.jwt.domain.*
+import sollecitom.libs.swissknife.jwt.jose4j.utils.ensureMLDSAJoseAlgorithmsAreRegistered
 import org.jose4j.jwa.AlgorithmConstraints
 import org.jose4j.jwk.HttpsJwks
 import org.jose4j.jwt.consumer.JwtConsumerBuilder
@@ -13,6 +14,7 @@ fun newJwtProcessor(issuerId: StringOrURI, issuerPublicKey: PublicKey, configura
 
 fun newJwtProcessor(issuer: JwtParty, configuration: JwtProcessor.Configuration = newJwtProcessorConfiguration()): JwtProcessor {
 
+    ensureMLDSAJoseAlgorithmsAreRegistered()
     val builder = JwtConsumerBuilder()
     builder.setExpectedIssuer(issuer.id.value)
     builder.setSkipDefaultAudienceValidation()
@@ -33,6 +35,7 @@ fun newJwtProcessor(issuer: JwtParty, configuration: JwtProcessor.Configuration 
 
 fun newJKSJwtProcessor(issuerName: Name, jksUrl: URI): JwtProcessor {
 
+    ensureMLDSAJoseAlgorithmsAreRegistered()
     val builder = JwtConsumerBuilder()
     builder.setExpectedIssuer(issuerName.value)
     builder.setSkipDefaultAudienceValidation()
@@ -42,6 +45,7 @@ fun newJKSJwtProcessor(issuerName: Name, jksUrl: URI): JwtProcessor {
 
 fun newAudienceSpecificJwtProcessor(audience: JwtAudience, issuerId: StringOrURI, issuerPublicKey: PublicKey, configuration: JwtProcessor.Configuration = newJwtProcessorConfiguration()): JwtProcessor {
 
+    ensureMLDSAJoseAlgorithmsAreRegistered()
     val builder = JwtConsumerBuilder()
     builder.setExpectedIssuer(issuerId.value)
     builder.setVerificationKey(issuerPublicKey)

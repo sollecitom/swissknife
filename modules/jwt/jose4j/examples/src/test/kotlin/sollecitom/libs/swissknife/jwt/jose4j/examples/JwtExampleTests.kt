@@ -8,9 +8,15 @@ import sollecitom.libs.swissknife.core.test.utils.testProvider
 import sollecitom.libs.swissknife.core.utils.CoreDataGenerator
 import sollecitom.libs.swissknife.json.test.utils.containsSameEntriesAs
 import sollecitom.libs.swissknife.jwt.domain.JwtContentEncryptionAlgorithm
+import sollecitom.libs.swissknife.jwt.domain.MLDSA
+import sollecitom.libs.swissknife.jwt.domain.MLDSA.Variant.ML_DSA_44
+import sollecitom.libs.swissknife.jwt.domain.MLDSA.Variant.ML_DSA_65
+import sollecitom.libs.swissknife.jwt.domain.MLDSA.Variant.ML_DSA_87
 import sollecitom.libs.swissknife.jwt.domain.RSA
 import sollecitom.libs.swissknife.jwt.domain.RSA.Variant.RSA_256
 import sollecitom.libs.swissknife.jwt.domain.StringOrURI
+import sollecitom.libs.swissknife.jwt.jose4j.issuer.newMLDSAJwtIssuer
+import sollecitom.libs.swissknife.jwt.jose4j.issuer.newMLDSAKeyPair
 import sollecitom.libs.swissknife.jwt.jose4j.issuer.newRSAJwtIssuer
 import sollecitom.libs.swissknife.jwt.jose4j.processor.newAudienceSpecificJwtProcessor
 import sollecitom.libs.swissknife.jwt.jose4j.processor.newJwtProcessor
@@ -22,6 +28,7 @@ import sollecitom.libs.swissknife.jwt.test.utils.jwtClaimsJson
 import sollecitom.libs.swissknife.jwt.test.utils.newRandomRSAJwtIssuer
 import sollecitom.libs.swissknife.jwt.test.utils.newKeyPair
 import sollecitom.libs.swissknife.jwt.test.utils.newRSAJwtAudience
+import sollecitom.libs.swissknife.jwt.test.utils.newRandomMLDSAJwtIssuer
 import sollecitom.libs.swissknife.jwt.test.utils.newX25519JwtAudience
 import sollecitom.libs.swissknife.kotlin.extensions.time.truncatedToSeconds
 import sollecitom.libs.swissknife.logger.core.LoggingLevel
@@ -35,6 +42,8 @@ import org.jose4j.jwt.JwtClaims
 import org.jose4j.jwt.consumer.InvalidJwtException
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.MethodSource
 import org.junit.jupiter.api.TestInstance
 import org.junit.jupiter.api.TestInstance.Lifecycle.PER_CLASS
 import java.security.KeyPairGenerator
@@ -86,6 +95,51 @@ class JwtExampleTests : CoreDataGenerator by CoreDataGenerator.testProvider {
         assertThat(processedJwt.notBeforeTime).isEqualTo(notBeforeTime.truncatedToSeconds())
         assertThat(processedJwt.getStringListClaimValue(rolesClaim)).containsSameElementsAs(roles)
         assertThat(processedJwt.claimsAsJson).containsSameEntriesAs(claimsJson)
+    }
+
+    @ParameterizedTest
+    @MethodSource("mldsaVariants")
+    fun `ML-DSA JWT issuance and verification`(variant: MLDSA.Variant) {
+
+        val issuer = newRandomMLDSAJwtIssuer(variant = variant, keyId = "issuer key")
+        val processor = newJwtProcessor(issuer.id, issuer.publicKey)
+        val subject = "subject"
+        val issuedJwt = validClaims(issuer.id.value) { it.subject = subject }.let(issuer::issueJwt)
+
+        val processedJwt = processor.readAndVerify(issuedJwt)
+
+        assertThat(processedJwt.subject).isEqualTo(subject)
+        assertThat(processedJwt.issuerId).isEqualTo(issuer.id)
+    }
+
+    @Test
+    fun `an ML-DSA token signed with another key is rejected`() {
+
+        val issuer = newRandomMLDSAJwtIssuer(variant = ML_DSA_65, keyId = "issuer key")
+        val impostor = newRandomMLDSAJwtIssuer(variant = ML_DSA_65, keyId = "impostor key", id = issuer.id)
+        val processor = newJwtProcessor(issuer.id, issuer.publicKey)
+        val issuedJwt = validClaims(issuer.id.value).let(impostor::issueJwt)
+
+        assertThrows<InvalidJwtException> { processor.readAndVerify(issuedJwt) }
+    }
+
+    @Test
+    fun `an ML-DSA token is rejected when the verification key uses another parameter set`() {
+
+        val issuer = newRandomMLDSAJwtIssuer(variant = ML_DSA_44, keyId = "issuer key")
+        val otherParameterSetIssuer = newRandomMLDSAJwtIssuer(variant = ML_DSA_65, keyId = "other key", id = issuer.id)
+        val processor = newJwtProcessor(issuer.id, otherParameterSetIssuer.publicKey)
+        val issuedJwt = validClaims(issuer.id.value).let(issuer::issueJwt)
+
+        assertThrows<InvalidJwtException> { processor.readAndVerify(issuedJwt) }
+    }
+
+    @Test
+    fun `an ML-DSA issuer rejects keys of another parameter set`() {
+
+        val keyPair = newMLDSAKeyPair(ML_DSA_44)
+
+        assertThrows<IllegalArgumentException> { newMLDSAJwtIssuer(keyPair = keyPair, variant = ML_DSA_87, id = StringOrURI("issuer"), keyId = "issuer key") }
     }
 
     @Test
@@ -254,6 +308,8 @@ class JwtExampleTests : CoreDataGenerator by CoreDataGenerator.testProvider {
 
         assertThrows<InvalidJwtException> { processor.readAndVerify("$header.$forgedPayload.$signature") }
     }
+
+    private fun mldsaVariants() = MLDSA.variants.toList()
 
     private fun validClaims(issuerId: String, customize: (JwtClaims) -> Unit = {}) = jwtClaimsJson {
         it.issuer = issuerId
