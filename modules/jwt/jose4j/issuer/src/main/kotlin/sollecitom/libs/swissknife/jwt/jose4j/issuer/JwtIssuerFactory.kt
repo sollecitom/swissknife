@@ -5,18 +5,10 @@ import sollecitom.libs.swissknife.jwt.domain.JwtIssuer
 import sollecitom.libs.swissknife.jwt.domain.RSA
 import sollecitom.libs.swissknife.jwt.domain.StringOrURI
 import sollecitom.libs.swissknife.kotlin.extensions.text.string
-import org.jose4j.jwk.OctetKeyPairJsonWebKey
 import org.jose4j.jwk.OkpJwkGenerator
 import org.jose4j.jwk.RsaJwkGenerator
 import sollecitom.libs.swissknife.core.utils.string
 import java.security.KeyPair
-
-context(generator: RandomGenerator)
-fun newED25519JwtIssuer(keyId: String, id: StringOrURI): JwtIssuer {
-
-    val keyPair = newKeyPair(OctetKeyPairJsonWebKey.SUBTYPE_ED25519)
-    return ED25519JoseIssuerAdapter(keyPair, keyId, id)
-}
 
 fun newRSAJwtIssuer(keyPair: KeyPair, variant: RSA.Variant, id: StringOrURI, keyId: String): JwtIssuer = RSAJoseIssuerAdapter(keyPair, keyId, id, variant)
 
@@ -30,7 +22,7 @@ fun newRSAJwtIssuer(variant: RSA.Variant, keyId: String, id: StringOrURI): JwtIs
 context(random: RandomGenerator)
 fun newRSAKeyPair(keyId: String = random.string(wordLength = 20)): KeyPair {
 
-    val rsaJsonWebKey = RsaJwkGenerator.generateJwk(2048, null, random.secureRandom)
+    val rsaJsonWebKey = RsaJwkGenerator.generateJwk(RSA.minimumKeySizeInBits, null, random.secureRandom)
     rsaJsonWebKey.keyId = keyId
     return KeyPair(rsaJsonWebKey.getRsaPublicKey(), rsaJsonWebKey.rsaPrivateKey)
 }

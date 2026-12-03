@@ -25,8 +25,8 @@ All modules live under `modules/` and are organized by concern area. Each module
 | `openapi/` | OpenAPI specification parsing, building, providing, compliance checking, and request/response validation |
 | `logger/` | Custom logging framework (core engine, SLF4J adapter, JSON formatter) |
 | `logging/` | Standard logging configuration utilities |
-| `jwt/` | JWT domain types and jose4j-based processing/issuing |
-| `cryptography/` | Symmetric encryption domain and Bouncy Castle implementation |
+| `jwt/` | JWT domain types and jose4j-based processing/issuing (algorithm defaults and post-quantum status in `modules/jwt/README.md`) |
+| `cryptography/` | Symmetric encryption, ML-KEM and ML-DSA domain, and Bouncy Castle implementation |
 | `sql/` | SQL connection options, reactive utilities, Liquibase migration, PostgreSQL adapters and containers |
 | `http4k/` | Http4k utility extensions (lenses, headers, server wrappers) |
 | `lens/` | Http4k lens extensions for core domain types and correlation context |

@@ -3,9 +3,7 @@ package sollecitom.libs.swissknife.jwt.jose4j.processor
 import sollecitom.libs.swissknife.core.domain.text.Name
 import sollecitom.libs.swissknife.jwt.domain.*
 import org.jose4j.jwa.AlgorithmConstraints
-import org.jose4j.jwe.KeyManagementAlgorithmIdentifiers
 import org.jose4j.jwk.HttpsJwks
-import org.jose4j.jws.AlgorithmIdentifiers
 import org.jose4j.jwt.consumer.JwtConsumerBuilder
 import org.jose4j.keys.resolvers.HttpsJwksVerificationKeyResolver
 import java.net.URI
@@ -65,4 +63,4 @@ fun newAudienceSpecificJwtProcessor(audience: JwtAudience, issuerId: StringOrURI
     return JoseJwtProcessor(builder.build())
 }
 
-fun newAudienceSpecificJwtProcessor(audience: JwtAudience, issuerId: StringOrURI, issuerPublicKey: PublicKey, acceptableSignatureAlgorithms: Set<String> = setOf(AlgorithmIdentifiers.EDDSA), acceptableEncryptionKeyEstablishmentAlgorithms: Set<String> = setOf(KeyManagementAlgorithmIdentifiers.ECDH_ES), acceptableContentEncryptionAlgorithms: Set<JwtContentEncryptionAlgorithm> = setOf(JwtContentEncryptionAlgorithm.AES_256_CBC_HMAC_SHA_512)): JwtProcessor = newAudienceSpecificJwtProcessor(audience, issuerId, issuerPublicKey, newJwtProcessorConfiguration(acceptableSignatureAlgorithms = acceptableSignatureAlgorithms, acceptableEncryptionKeyEstablishmentAlgorithms = acceptableEncryptionKeyEstablishmentAlgorithms, acceptableContentEncryptionAlgorithms = acceptableContentEncryptionAlgorithms))
+fun newAudienceSpecificJwtProcessor(audience: JwtAudience, issuerId: StringOrURI, issuerPublicKey: PublicKey, acceptableSignatureAlgorithms: Set<String> = newJwtProcessorConfiguration().acceptableSignatureAlgorithms, acceptableEncryptionKeyEstablishmentAlgorithms: Set<String> = newJwtProcessorConfiguration().acceptableEncryptionKeyEstablishmentAlgorithms, acceptableContentEncryptionAlgorithms: Set<JwtContentEncryptionAlgorithm> = newJwtProcessorConfiguration().acceptableContentEncryptionAlgorithms): JwtProcessor = newAudienceSpecificJwtProcessor(audience, issuerId, issuerPublicKey, newJwtProcessorConfiguration(acceptableSignatureAlgorithms = acceptableSignatureAlgorithms, acceptableEncryptionKeyEstablishmentAlgorithms = acceptableEncryptionKeyEstablishmentAlgorithms, acceptableContentEncryptionAlgorithms = acceptableContentEncryptionAlgorithms))

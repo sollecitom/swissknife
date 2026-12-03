@@ -4,6 +4,7 @@ package sollecitom.libs.swissknife.jwt.domain
 object RSA {
 
     const val algorithmName = "RSA"
+    const val minimumKeySizeInBits = 3072
 
     /** RSA signing algorithm variants with their JWA (JSON Web Algorithms) identifiers. */
     sealed class Variant(val name: String) {
