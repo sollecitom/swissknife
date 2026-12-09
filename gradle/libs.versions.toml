@@ -33,7 +33,7 @@ spring-data-r2dbc = "4.2.0"
 liquibase = "5.0.4"
 snakeyaml = "2.7"
 liquibase-slf4j = "5.1.0"
-classgraph = "6.0.2"
+classgraph = "6.0.3"
 opentelemetry = "1.68.0"
 commons-codec = "1.23.0"
 # plugins
