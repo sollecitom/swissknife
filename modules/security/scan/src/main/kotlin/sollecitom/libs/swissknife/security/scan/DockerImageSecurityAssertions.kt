@@ -80,6 +80,9 @@ private fun readAcceptedVulnerabilitiesFile(): String? = System.getProperty("sec
 private fun writeStaleAcceptedVulnerabilitiesFile(staleIds: Set<String>) {
     val path = System.getProperty("securityScan.staleAcceptedVulnerabilitiesFile") ?: return
     File(path).apply { parentFile.mkdirs() }.writeText(staleIds.sorted().joinToString(separator = "") { "$it\n" })
+    System.getenv("WORKSPACE_SCAN_RUN")?.let { run ->
+        if (System.getProperty("securityScan.imageId") != null) File("$path.run").writeText(run)
+    }
 }
 
 /** Parses `.trivyignore` content into a map of CVE ID to its (optional) acceptance reason (the inline `# ...` comment). */

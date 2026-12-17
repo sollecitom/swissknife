@@ -1,5 +1,5 @@
 plugins {
-    id("sollecitom.kotlin-library-conventions")
+    id("sollecitom.kotlin-shared-adapter-conventions")
     id("sollecitom.maven-publish-conventions")
 }
 
@@ -16,7 +16,6 @@ dependencies {
     api(projects.coreDomain)
     api(projects.messagingDomain)
     api(projects.readinessDomain)
-    api(projects.configurationUtils)
     api(projects.jsonUtils)
 
     implementation(projects.loggerCore)

@@ -37,10 +37,11 @@ classgraph = "6.0.3"
 opentelemetry = "1.68.0"
 commons-codec = "1.23.0"
 # plugins
-sollecitom-gradle-plugins = "1.0.58"
+sollecitom-gradle-plugins = "1.0.59"
 palantir-git-plugin = "5.2.0"
 
 [libraries]
+http4k-config = { module = "org.http4k:http4k-config" }
 sollecitom-gradle-plugins-base = { module = "sollecitom.gradle-plugins:base", version.ref = "sollecitom-gradle-plugins" }
 sollecitom-gradle-plugins-kotlin-jvm = { module = "sollecitom.gradle-plugins:kotlin-jvm", version.ref = "sollecitom-gradle-plugins" }
 kotlinx-coroutines-bom = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-bom", version.ref = "kotlinx-coroutines" }

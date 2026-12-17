@@ -1,4 +1,4 @@
 plugins {
-    id("sollecitom.kotlin-library-conventions")
+    id("sollecitom.kotlin-shared-http-adapter-conventions")
     id("sollecitom.maven-publish-conventions")
 }

@@ -1,13 +1,13 @@
 plugins {
-    id("sollecitom.kotlin-library-conventions")
+    id("sollecitom.kotlin-shared-adapter-conventions")
     id("sollecitom.maven-publish-conventions")
 }
 
 dependencies {
+    api(projects.coreDomain)
+    testImplementation(projects.cryptographyImplementationBouncyCastle)
     api(projects.protectedValueDomain)
     api(projects.cryptographyDomain)
-
-    implementation(projects.cryptographyImplementationBouncyCastle)
 
     testImplementation(projects.correlationCoreTestUtils)
     testImplementation(projects.testUtils)

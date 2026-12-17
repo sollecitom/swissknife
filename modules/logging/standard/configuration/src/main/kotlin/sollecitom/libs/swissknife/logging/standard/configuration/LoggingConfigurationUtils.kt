@@ -3,7 +3,7 @@ package sollecitom.libs.swissknife.logging.standard.configuration
 import sollecitom.libs.swissknife.logger.core.JvmLoggerFactory
 import sollecitom.libs.swissknife.logger.core.Log
 import sollecitom.libs.swissknife.logger.core.LoggingLevel
-import org.http4k.config.Environment
+import sollecitom.libs.swissknife.configuration.domain.Environment
 
 fun configureLogging(defaultMinimumLoggingLevel: LoggingLevel = LoggingLevel.INFO, minimumLoggingLevelOverrides: Map<String, LoggingLevel> = defaultMinimumLoggingLevelOverrides) {
 

@@ -1,12 +1,12 @@
 plugins {
-    id("sollecitom.kotlin-library-conventions")
+    id("sollecitom.kotlin-shared-conventions")
     id("sollecitom.maven-publish-conventions")
 }
 
 dependencies {
     api(projects.loggerCore)
     api(projects.loggerJsonFormatter)
-    api(projects.configurationUtils)
+    api(projects.configurationDomain)
 
     testImplementation(projects.testUtils)
     testImplementation(projects.jsonTestUtils)

@@ -1,8 +1,7 @@
 package sollecitom.libs.swissknife.service.domain
 
-import org.http4k.config.Environment
-import org.http4k.config.EnvironmentKey
-import sollecitom.libs.swissknife.configuration.utils.instanceNodeName
+import sollecitom.libs.swissknife.configuration.domain.Environment
+import sollecitom.libs.swissknife.configuration.domain.EnvironmentKey
 import sollecitom.libs.swissknife.core.domain.identity.Id
 import sollecitom.libs.swissknife.core.domain.identity.InstanceInfo
 import sollecitom.libs.swissknife.core.domain.identity.fromString

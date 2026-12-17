@@ -1,5 +1,6 @@
 package sollecitom.libs.swissknife.security.scan
 
+import org.testcontainers.DockerClientFactory
 import org.testcontainers.containers.BindMode
 import org.testcontainers.containers.GenericContainer
 import org.testcontainers.containers.output.OutputFrame
@@ -18,6 +19,8 @@ object TrivyImageScanner {
 
     private const val DEFAULT_TRIVY_IMAGE = "aquasec/trivy"
     private const val DEFAULT_TRIVY_VERSION = "0.77.0"
+    private const val DEFAULT_TRIVY_DIGEST = "sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36"
+    private const val ARCHIVE_PATH = "/tmp/service-image.tar"
 
     /** Trivy's cache directory inside the container: the vulnerability DB and the Java DB both live here. */
     private const val CONTAINER_CACHE_DIRECTORY = "/root/.cache/trivy"
@@ -27,7 +30,7 @@ object TrivyImageScanner {
 
     /**
      * Scans the given Docker [imageName] for vulnerabilities at or above the specified [severities].
-     * Trivy runs as a Docker container (auto-pulled by Testcontainers) with access to the Docker socket.
+     * Trivy reads a read-only image export. The scanner has no access to the host Docker socket.
      *
      * Trivy downloads its vulnerability DB and Java DB on every run unless they are cached, and those downloads
      * dominate the runtime and fail intermittently (typically `unexpected EOF` part-way through the Java DB).
@@ -64,30 +67,41 @@ object TrivyImageScanner {
             if (trivyIgnoreContent != null) {
                 add("--ignorefile"); add("/tmp/.trivyignore")
             }
-            add(imageName)
+            add("--input"); add(ARCHIVE_PATH)
         }
 
-        val trivyImage = "$DEFAULT_TRIVY_IMAGE:$trivyVersion"
-        val outcome = attemptWithRetries(
-            maximumAttempts = maximumAttempts,
-            // A missing image is a real error rather than a flaky download, so there is nothing to gain by retrying.
-            isWorthRetrying = { failed -> isWorthRetrying(failed.output) },
-            beforeRetry = { failed, attemptsLeft ->
-                println("Trivy scan of '$imageName' failed (${failureSummary(failed)}); retrying, $attemptsLeft attempt(s) left.")
-                System.out.flush()
-                Thread.sleep(DELAY_BETWEEN_ATTEMPTS.toMillis())
-            },
-        ) { scanOnce(imageName, trivyImage, command, cacheDirectory, trivyIgnoreContent) }
-        return when (outcome) {
-            is RetryOutcome.Succeeded -> outcome.value
-            is RetryOutcome.GaveUp -> throw TrivyScanFailed(imageName, trivyImage, outcome.attempts, outcome.lastFailure.output, outcome.lastFailure.cause)
+        val trivyImage = when (trivyVersion) {
+            DEFAULT_TRIVY_VERSION -> "$DEFAULT_TRIVY_IMAGE@$DEFAULT_TRIVY_DIGEST"
+            else -> "$DEFAULT_TRIVY_IMAGE:$trivyVersion"
+        }
+        val archive = java.nio.file.Files.createTempFile("security-scan-", ".tar").toFile()
+        try {
+            DockerClientFactory.instance().client().saveImageCmd(imageName).exec().use { input ->
+                archive.outputStream().use { output -> input.copyTo(output) }
+            }
+            val outcome = attemptWithRetries(
+                maximumAttempts = maximumAttempts,
+                // A missing image is a real error rather than a flaky download, so there is nothing to gain by retrying.
+                isWorthRetrying = { failed -> isWorthRetrying(failed.output) },
+                beforeRetry = { failed, attemptsLeft ->
+                    println("Trivy scan of '$imageName' failed (${failureSummary(failed)}); retrying, $attemptsLeft attempt(s) left.")
+                    System.out.flush()
+                    Thread.sleep(DELAY_BETWEEN_ATTEMPTS.toMillis())
+                },
+            ) { scanOnce(archive, imageName, trivyImage, command, cacheDirectory, trivyIgnoreContent) }
+            return when (outcome) {
+                is RetryOutcome.Succeeded -> outcome.value
+                is RetryOutcome.GaveUp -> throw TrivyScanFailed(imageName, trivyImage, outcome.attempts, outcome.lastFailure.output, outcome.lastFailure.cause)
+            }
+        } finally {
+            java.nio.file.Files.deleteIfExists(archive.toPath())
         }
     }
 
-    private fun scanOnce(imageName: String, trivyImage: String, command: List<String>, cacheDirectory: File, trivyIgnoreContent: String?): Attempt<List<Vulnerability>> {
+    private fun scanOnce(archive: File, imageName: String, trivyImage: String, command: List<String>, cacheDirectory: File, trivyIgnoreContent: String?): Attempt<List<Vulnerability>> {
 
         val outputConsumer = ToStringConsumer()
-        val container = newContainer(trivyImage, command, cacheDirectory, trivyIgnoreContent, outputConsumer)
+        val container = newContainer(archive, trivyImage, command, cacheDirectory, trivyIgnoreContent, outputConsumer)
         return try {
             container.start()
             reportOutput(container, outputConsumer).let { parseReport(it, imageName, trivyImage) }.let { Attempt.Succeeded(it) }
@@ -105,9 +119,9 @@ object TrivyImageScanner {
     internal fun defaultCacheDirectory(): File = System.getProperty("securityScan.cacheDirectory")?.let(::File)
         ?: File(System.getProperty("user.home"), ".cache/trivy")
 
-    private fun newContainer(trivyImage: String, command: List<String>, cacheDirectory: File, trivyIgnoreContent: String?, outputConsumer: ToStringConsumer) = GenericContainer(trivyImage).apply {
+    private fun newContainer(archive: File, trivyImage: String, command: List<String>, cacheDirectory: File, trivyIgnoreContent: String?, outputConsumer: ToStringConsumer) = GenericContainer(trivyImage).apply {
         withCommand(*command.toTypedArray())
-        withFileSystemBind("/var/run/docker.sock", "/var/run/docker.sock", BindMode.READ_ONLY)
+        withFileSystemBind(archive.absolutePath, ARCHIVE_PATH, BindMode.READ_ONLY)
         withFileSystemBind(cacheDirectory.absolutePath, CONTAINER_CACHE_DIRECTORY, BindMode.READ_WRITE)
         withStartupCheckStrategy(OneShotStartupCheckStrategy().withTimeout(Duration.ofMinutes(5)))
         withLogConsumer(outputConsumer)
@@ -141,8 +155,21 @@ object TrivyImageScanner {
      * on a security gate. Only a report that genuinely lists no vulnerabilities yields an empty result.
      */
     internal fun parseReport(output: String, imageName: String, trivyImage: String): List<Vulnerability> {
-        extractJson(output) ?: throw TrivyScanFailed(imageName, trivyImage, attempts = 1, output = output, cause = null)
-        return parseVulnerabilities(output)
+        return try {
+            val report = requireNotNull(extractJson(output)) { "Missing Trivy report" }
+            require(report.get("SchemaVersion") == 2) { "Unsupported Trivy schema" }
+            System.getProperty("securityScan.imageId")?.let { expected ->
+                require(report.getJSONObject("Metadata").getString("ImageID") == expected) {
+                    "Scanned image does not match the Jib build of $imageName"
+                }
+            }
+            if (!report.has("Results")) {
+                require(report.getString("ArtifactName").isNotBlank() && report.getString("ArtifactType") == "container_image")
+                emptyList()
+            } else readResults(report)
+        } catch (failure: Exception) {
+            throw TrivyScanFailed(imageName, trivyImage, attempts = 1, output = output, cause = failure)
+        }
     }
 
     internal fun isWorthRetrying(output: String) = !output.contains("unable to find the specified image")
@@ -158,29 +185,27 @@ object TrivyImageScanner {
         // Testcontainers captures stdout and stderr together. Trivy outputs JSON to stdout
         // and log/progress messages to stderr. We need to extract just the JSON object.
         // Trivy's JSON format wraps results in {"Results": [...]}, so find the last top-level JSON object.
-        val jsonText = extractJson(output) ?: return emptyList()
+        return readResults(extractJson(output) ?: return emptyList())
+    }
 
-        val results = try {
-            org.json.JSONObject(jsonText).optJSONArray("Results") ?: return emptyList()
-        } catch (_: Exception) {
-            return emptyList()
-        }
+    private fun readResults(report: org.json.JSONObject): List<Vulnerability> {
+        val results = report.getJSONArray("Results")
 
         val vulnerabilities = mutableListOf<Vulnerability>()
         for (i in 0 until results.length()) {
-            val result = results.optJSONObject(i) ?: continue
-            val target = result.optString("Target", "unknown")
+            val result = results.getJSONObject(i)
+            val target = result.getString("Target")
             val targetClass = result.optString("Class", "unknown")
-            val vulns = result.optJSONArray("Vulnerabilities") ?: continue
+            val vulns = if (result.has("Vulnerabilities")) result.getJSONArray("Vulnerabilities") else continue
             for (j in 0 until vulns.length()) {
-                val vuln = vulns.optJSONObject(j) ?: continue
+                val vuln = vulns.getJSONObject(j)
                 vulnerabilities.add(
                     Vulnerability(
                         id = vuln.getString("VulnerabilityID"),
                         packageName = vuln.getString("PkgName"),
                         installedVersion = vuln.getString("InstalledVersion"),
                         fixedVersion = vuln.optString("FixedVersion", null),
-                        severity = runCatching { Severity.valueOf(vuln.getString("Severity")) }.getOrDefault(Severity.UNKNOWN),
+                        severity = vuln.getString("Severity").let { name -> Severity.entries.find { it.name == name } ?: Severity.UNKNOWN },
                         title = vuln.optString("Title", "No description"),
                         target = target,
                         targetClass = targetClass
@@ -191,7 +216,7 @@ object TrivyImageScanner {
         return vulnerabilities
     }
 
-    private fun extractJson(output: String): String? {
+    private fun extractJson(output: String): org.json.JSONObject? {
         // Find the JSON object by looking for balanced braces starting from the first {
         // that parses and looks like a Trivy report. "Results" is absent from a report with nothing to report,
         // so "SchemaVersion" also identifies one — otherwise a clean scan would look like unreadable output.
@@ -202,7 +227,7 @@ object TrivyImageScanner {
             val candidate = output.substring(braceStart)
             try {
                 val json = org.json.JSONObject(candidate)
-                if (json.has("Results") || json.has("SchemaVersion")) return candidate
+                if (json.has("Results") || json.has("SchemaVersion")) return json
             } catch (_: Exception) {
                 // Not valid JSON starting here, try next {
             }

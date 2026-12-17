@@ -1,10 +1,11 @@
 plugins {
-    id("sollecitom.kotlin-library-conventions")
+    id("sollecitom.kotlin-shared-domain-conventions")
     id("sollecitom.maven-publish-conventions")
 }
 
 dependencies {
-    api(projects.webApiDomain)
+    api(projects.coreDomain)
+    api(projects.configurationDomain)
     api(projects.coreUtils)
 
     testImplementation(projects.testUtils)

@@ -18,6 +18,19 @@ import java.io.File
 @TestInstance(PER_CLASS)
 class TrivyImageScannerTests {
 
+    @Test
+    fun `invalid report structures fail the scan`() {
+        for (body in listOf("{}", "[false]", """[{"Target":"a","Vulnerabilities":"bad"}]""", """[{"Target":"a","Vulnerabilities":[false]}]""")) {
+            assertThrows<TrivyScanFailed> { TrivyImageScanner.parseReport("""{"SchemaVersion":2,"Results":$body}""", "example", "trivy") }
+        }
+    }
+
+    @Test
+    fun `the scan applies the configured severity policy`() {
+        assertThat(scanSeverities("MEDIUM,HIGH")).isEqualTo(setOf(Severity.MEDIUM, Severity.HIGH))
+        assertThrows<IllegalArgumentException> { scanSeverities("INVALID") }
+    }
+
     @Nested
     @TestInstance(PER_CLASS)
     inner class Retrying {

@@ -1,0 +1,40 @@
+package sollecitom.libs.swissknife.configuration.domain
+
+import sollecitom.libs.swissknife.core.domain.networking.RequestedPort
+import sollecitom.libs.swissknife.core.domain.security.Password
+import sollecitom.libs.swissknife.core.domain.text.Name
+import java.net.URI
+
+/** A typed lookup. Parse errors name the key and never echo its value. */
+class Key<out T> internal constructor(val name: String, private val read: (String?) -> T) {
+    val environmentName: String get() = name.replace('.', '_').replace('-', '_').uppercase()
+    operator fun invoke(environment: Environment): T = read(environment[name])
+}
+
+class KeyType<T : Any>(private val parse: (String) -> T) {
+    private fun decode(name: String, value: String): T = try {
+        parse(value)
+    } catch (_: IllegalArgumentException) {
+        throw IllegalArgumentException("Invalid configuration value for '$name'")
+    }
+
+    fun required(name: String) = Key(name) { raw ->
+        decode(name, requireNotNull(raw) { "Missing configuration value for '$name'" })
+    }
+
+    fun optional(name: String) = Key(name) { raw -> raw?.let { decode(name, it) } }
+    fun defaulted(name: String, default: T) = Key(name) { raw -> raw?.let { decode(name, it) } ?: default }
+}
+
+object EnvironmentKey {
+    fun string() = KeyType { value -> value }
+    fun javaURI() = KeyType(URI::create)
+    fun name() = KeyType(::Name)
+    fun password() = KeyType(::Password)
+    private val port = KeyType { RequestedPort(it.toInt()) }
+    val servicePort = port.required("service.port")
+    val healthPort = port.required("health.port")
+    val randomSeed = KeyType(String::toLong).optional("random.seed")
+    val instanceNodeName = name().required("instance.node.name")
+    val instanceGroupName = name().required("instance.group.name")
+}

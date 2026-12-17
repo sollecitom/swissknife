@@ -56,14 +56,18 @@ latest_keycloak=$(fetch_latest_org_tag "keycloak" "keycloak")
 latest_postgres=$(fetch_latest_tag "postgres" "^[0-9]+$")
 latest_nats=$(fetch_latest_tag "nats" "^alpine[0-9.]+$")
 
+if [ -n "$latest_trivy" ] && [ "$latest_trivy" != "$trivy" ] && [ "$(printf '%s\n%s\n' "$trivy" "$latest_trivy" | highest_version)" = "$latest_trivy" ]; then
+    digest=$(curl -fsSL --max-time 30 "https://hub.docker.com/v2/repositories/aquasec/trivy/tags/$latest_trivy" | jq -er '.digest | select(test("^sha256:[0-9a-f]{64}$"))')
+    scanner=modules/security/scan/src/main/kotlin/sollecitom/libs/swissknife/security/scan/TrivyImageScanner.kt
+    sed -i '' -e "s/DEFAULT_TRIVY_DIGEST = \"[^\"]*\"/DEFAULT_TRIVY_DIGEST = \"$digest\"/" \
+        -e "s/DEFAULT_TRIVY_VERSION = \"[^\"]*\"/DEFAULT_TRIVY_VERSION = \"$latest_trivy\"/" "$scanner"
+fi
 update_version "trivy" "$trivy" "$latest_trivy"
 update_version "pulsar" "$pulsar" "$latest_pulsar"
 update_version "keycloak" "$keycloak" "$latest_keycloak"
 update_version "postgres" "$postgres" "$latest_postgres"
 update_version "nats" "$nats" "$latest_nats"
 
-sed -i '' "s/DEFAULT_TRIVY_VERSION = \"[^\"]*\"/DEFAULT_TRIVY_VERSION = \"$(grep '^trivy=' "$props" | cut -d= -f2)\"/" \
-    modules/security/scan/src/main/kotlin/sollecitom/libs/swissknife/security/scan/TrivyImageScanner.kt
 sed -i '' "s/DEFAULT_PULSAR_DOCKER_IMAGE_VERSION = \"[^\"]*\"/DEFAULT_PULSAR_DOCKER_IMAGE_VERSION = \"$(grep '^pulsar=' "$props" | cut -d= -f2)\"/" \
     modules/pulsar/test/utils/src/main/kotlin/sollecitom/libs/swissknife/pulsar/test/utils/PulsarContainerExtensions.kt
 sed -i '' "s/defaultImageVersion = \"[0-9][0-9]*\.[0-9]*\.[0-9]*\"/defaultImageVersion = \"$(grep '^keycloak=' "$props" | cut -d= -f2)\"/" \

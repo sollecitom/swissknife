@@ -30,6 +30,7 @@ interface SqlEntityFilter<ENTITY : Any> {
 
 context(filter: SqlEntityFilter<T>, connected: WithSqlConnectivity)
 suspend fun <T : Any> String.selectPage(pagination: Pagination.Arguments, sortOrder: SortOrder?, bindings: Set<Pair<String, Any?>>, fields: String = "*", mapRow: (Row, RowMetadata) -> Entity<T>): Page<T> = with(filter) {
+    require(pagination.limit > 0) { "Page size must be positive" }
     with(connected) {
         sqlClient.newTransactionManager().newTransactionalOperator(snapshotRead).executeAndAwait<Page<T>> {
 
@@ -38,14 +39,15 @@ suspend fun <T : Any> String.selectPage(pagination: Pagination.Arguments, sortOr
                 .map { row -> row.getValue<Long>("n_records") }
                 .awaitSingle()
             val entities = """
-            SELECT $fields FROM ${this@selectPage} ${pagination.continuationToken.whereClause(sortOrder)} ORDER BY ${sortOrder.orderByClause()} LIMIT ${pagination.limit}
+            SELECT $fields FROM ${this@selectPage} ${pagination.continuationToken.whereClause(sortOrder)} ORDER BY ${sortOrder.orderByClause()} LIMIT ${pagination.limit.toLong() + 1}
         """
                 .execute(listOf(*bindings.toTypedArray(), *pagination.continuationToken.whereQueryBindings()))
                 .map { row, rowMetadata -> mapRow(row, rowMetadata) }
                 .flow().toList()
 
-            val continuationToken = entities.continuationToken(count, pagination)
-            Page(items = entities.map { it.value }, information = Pagination.Information(count, continuationToken))
+            val page = entities.take(pagination.limit)
+            val continuationToken = if (entities.size > pagination.limit) page.continuationToken(count, pagination) else null
+            Page(items = page.map { it.value }, information = Pagination.Information(count, continuationToken))
         }!!
     }
 }

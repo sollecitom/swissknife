@@ -3,6 +3,7 @@ package sollecitom.libs.swissknife.kotlin.extensions.flows
 import assertk.assertThat
 import assertk.assertions.isEqualTo
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
@@ -15,6 +16,18 @@ import kotlin.time.Duration.Companion.milliseconds
 
 @TestInstance(PER_CLASS)
 class FlowChunkingExtensionsTests {
+
+    @Test
+    fun `a full batch arrives before the next item or timer`() = runTest {
+        val source = flow {
+            emit(1)
+            emit(2)
+            kotlinx.coroutines.awaitCancellation()
+        }
+        assertThat(source.chunk(2).first()).isEqualTo(listOf(1, 2))
+        assertThat(source.chunk(2, 100.milliseconds).first()).isEqualTo(listOf(1, 2))
+        assertThat(testScheduler.currentTime).isEqualTo(0L)
+    }
 
     @Test
     suspend fun `chunking by size emits each chunk with its own elements`() {

@@ -1,15 +1,13 @@
 package sollecitom.libs.swissknife.core.utils
 
-import sollecitom.libs.swissknife.configuration.utils.StandardEnvironment
-import sollecitom.libs.swissknife.configuration.utils.randomSeed
 import sollecitom.libs.swissknife.core.domain.identity.factory.UniqueIdFactory
 import sollecitom.libs.swissknife.core.domain.identity.factory.invoke
 import sollecitom.libs.swissknife.kotlin.extensions.number.toByteArray
 import sollecitom.libs.swissknife.kotlin.extensions.time.toJavaClock
 import sollecitom.libs.swissknife.logger.core.loggable.Loggable
 import kotlin.time.Clock
-import org.http4k.config.Environment
-import org.http4k.config.EnvironmentKey
+import sollecitom.libs.swissknife.configuration.domain.Environment
+import sollecitom.libs.swissknife.configuration.domain.EnvironmentKey
 import java.security.SecureRandom
 import kotlin.random.Random
 import kotlin.random.asKotlinRandom
@@ -44,4 +42,4 @@ internal class CoreDataGeneratorProvider(private val environment: Environment, i
 }
 
 /** Creates a [CoreDataGenerator] initialized from the given environment, clock, and optional random seed. */
-fun CoreDataGenerator.Companion.provider(environment: Environment = StandardEnvironment(), clock: Clock? = null, randomSeed: ByteArray? = null): CoreDataGenerator = CoreDataGeneratorProvider(environment = environment, initialisedClock = clock, randomSeed = randomSeed)
+fun CoreDataGenerator.Companion.provider(environment: Environment = Environment.from(System.getProperties(), System.getenv()), clock: Clock? = null, randomSeed: ByteArray? = null): CoreDataGenerator = CoreDataGeneratorProvider(environment = environment, initialisedClock = clock, randomSeed = randomSeed)

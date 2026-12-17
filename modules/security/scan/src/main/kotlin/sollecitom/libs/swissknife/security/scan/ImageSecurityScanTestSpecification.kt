@@ -13,7 +13,7 @@ interface ImageSecurityScanTestSpecification {
     @Timeout(value = 20, unit = MINUTES)
     fun `the Docker image has no unacceptable vulnerabilities`() {
 
-        assertThatImage(imageUnderScan).hasNoUnacceptableVulnerabilities()
+        assertThatImage(imageUnderScan).hasNoUnacceptableVulnerabilities(severities = scanSeverities(System.getProperty("securityScan.severities")))
     }
 
     private val imageUnderScan: String get() = System.getProperty(IMAGE_NAME_PROPERTY) ?: error("$IMAGE_NAME_PROPERTY system property is required")
@@ -22,3 +22,7 @@ interface ImageSecurityScanTestSpecification {
         const val IMAGE_NAME_PROPERTY = "securityScan.imageName"
     }
 }
+
+
+internal fun scanSeverities(value: String?): Set<Severity> =
+    value?.split(',')?.map { Severity.valueOf(it.trim().uppercase()) }?.toSet() ?: setOf(Severity.HIGH, Severity.CRITICAL)

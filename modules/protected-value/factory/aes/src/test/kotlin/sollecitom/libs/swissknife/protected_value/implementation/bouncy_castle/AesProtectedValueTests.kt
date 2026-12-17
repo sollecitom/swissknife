@@ -27,6 +27,27 @@ import org.junit.jupiter.api.TestInstance.Lifecycle.PER_CLASS
 @TestInstance(PER_CLASS)
 private class AesProtectedValueTests : CoreDataGenerator by CoreDataGenerator.provider(), CryptographicKeyGenerator {
 
+    @Test
+    suspend fun `renaming a protected field invalidates authentication`() {
+        val key = newAesKey(variant = AES_256)
+        val factory = ProtectedValueFactory.aes256WithGCM { key }.accessible(ProtectedValue.loggingAccessHook()) { key }
+        val owner = newId.external()
+        val value = factory.protectValue("value", Name("email"), owner, String::toByteArray)
+        val renamed = ProtectedValueData<String, _>(value.value, Name("phone"), owner, value.metadata)
+        val result = runCatching { factory.makeAccessible(renamed, ::String).access(owner) }
+        assertThat(result).failedThrowing<EncryptionMode.GCM.AuthenticationTagMismatch>()
+    }
+
+    @Test
+    suspend fun `existing owner-only ciphertext remains readable`() {
+        val key = newAesKey(variant = AES_256)
+        val factory = ProtectedValueFactory.aes256WithGCM { key }.accessible(ProtectedValue.loggingAccessHook()) { key }
+        val owner = newId.external()
+        val encrypted = key.gcm.encryptWithRandomIV("legacy".toByteArray(), owner.stringValue.toByteArray())
+        val value = ProtectedValueData<String, _>(encrypted.content, Name("email"), owner, encrypted.metadata)
+        assertThat(factory.makeAccessible(value, ::String).access(owner)).isEqualTo("legacy")
+    }
+
     override val cryptographicOperations = CryptographicOperations.bouncyCastle(random = secureRandom)
 
     @Test

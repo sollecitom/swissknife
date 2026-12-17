@@ -10,7 +10,7 @@ import kotlinx.coroutines.selects.select
 import kotlin.time.Duration
 
 /** Batches flow emissions into lists of at most [maxChunkSize] elements. */
-fun <T> Flow<T>.chunk(maxChunkSize: Int): Flow<List<T>> = chunkUntil(aggregateUntil = { _, rawChunk -> rawChunk.size >= maxChunkSize })
+fun <T> Flow<T>.chunk(maxChunkSize: Int): Flow<List<T>> = chunkUntilPrivate(null, null, maxChunkSize)
 
 /** Batches flow emissions while the predicate returns true; flushes the chunk when it returns false. */
 fun <T> Flow<T>.chunkWhile(aggregateWhile: (index: Int, rawChunk: List<T>) -> Boolean): Flow<List<T>> = chunkUntil(aggregateUntil = aggregateWhile.toUntilPredicate())
@@ -19,7 +19,7 @@ fun <T> Flow<T>.chunkWhile(aggregateWhile: (index: Int, rawChunk: List<T>) -> Bo
 fun <T> Flow<T>.chunkUntil(aggregateUntil: (index: Int, rawChunk: List<T>) -> Boolean): Flow<List<T>> = chunkUntilPrivate(maxChunkingPeriod = null, aggregateUntil = aggregateUntil)
 
 /** Batches flow emissions by size or time, whichever comes first. */
-fun <T> Flow<T>.chunk(maxChunkSize: Int, maxChunkingPeriod: Duration): Flow<List<T>> = chunkUntil(aggregateUntil = { _, rawChunk -> rawChunk.size >= maxChunkSize }, maxChunkingPeriod = maxChunkingPeriod)
+fun <T> Flow<T>.chunk(maxChunkSize: Int, maxChunkingPeriod: Duration): Flow<List<T>> = chunkUntilPrivate(maxChunkingPeriod, null, maxChunkSize)
 
 /** Batches flow emissions by time, flushing every [maxChunkingPeriod]. */
 fun <T> Flow<T>.chunk(maxChunkingPeriod: Duration): Flow<List<T>> = chunkUntilPrivate(aggregateUntil = null, maxChunkingPeriod = maxChunkingPeriod)
@@ -28,7 +28,9 @@ fun <T> Flow<T>.chunkWhile(aggregateWhile: (index: Int, rawChunk: List<T>) -> Bo
 
 fun <T> Flow<T>.chunkUntil(aggregateUntil: (index: Int, rawChunk: List<T>) -> Boolean, maxChunkingPeriod: Duration): Flow<List<T>> = chunkUntilPrivate(aggregateUntil = aggregateUntil, maxChunkingPeriod = maxChunkingPeriod)
 
-private fun <T> Flow<T>.chunkUntilPrivate(maxChunkingPeriod: Duration?, aggregateUntil: ((index: Int, rawChunk: List<T>) -> Boolean)?): Flow<List<T>> = flow {
+private fun <T> Flow<T>.chunkUntilPrivate(maxChunkingPeriod: Duration?, aggregateUntil: ((index: Int, rawChunk: List<T>) -> Boolean)?, sizeLimit: Int? = null): Flow<List<T>> = flow {
+    require(sizeLimit == null || sizeLimit > 0)
+    require(maxChunkingPeriod == null || maxChunkingPeriod.isPositive())
 
     coroutineScope {
         val values = buffer(Channel.RENDEZVOUS).produceIn(this)
@@ -52,6 +54,7 @@ private fun <T> Flow<T>.chunkUntilPrivate(maxChunkingPeriod: Duration?, aggregat
                             emitAndClear(chunk)
                         }
                         chunk += value
+                        if (chunk.size == sizeLimit) emitAndClear(chunk)
                         index++
                     }
                     isUpstreamComplete = received.isClosed
@@ -62,7 +65,7 @@ private fun <T> Flow<T>.chunkUntilPrivate(maxChunkingPeriod: Duration?, aggregat
             }
         }
         periodEnds?.cancel()
-        emitAndClear(chunk)
+        if (sizeLimit == null || chunk.isNotEmpty()) emitAndClear(chunk)
     }
 }
 

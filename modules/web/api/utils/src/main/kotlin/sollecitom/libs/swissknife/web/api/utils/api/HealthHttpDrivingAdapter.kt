@@ -3,15 +3,14 @@ package sollecitom.libs.swissknife.web.api.utils.api
 import sollecitom.libs.swissknife.core.domain.networking.Port
 import sollecitom.libs.swissknife.core.domain.networking.RequestedPort
 import sollecitom.libs.swissknife.ddd.domain.hexagonal.DrivingAdapter
-import sollecitom.libs.swissknife.lens.core.extensions.networking.healthPort
 import sollecitom.libs.swissknife.logger.core.loggable.Loggable
 import io.micrometer.prometheusmetrics.PrometheusMeterRegistry
 import org.http4k.k8s.health.DefaultReadinessCheckResultRenderer
 import org.http4k.k8s.health.ReadinessCheck
 import org.http4k.k8s.health.ReadinessCheckResultRenderer
-import org.http4k.config.Environment
-import org.http4k.config.EnvironmentKey
-import org.http4k.lens.BiDiLens
+import sollecitom.libs.swissknife.configuration.domain.Environment
+import sollecitom.libs.swissknife.configuration.domain.EnvironmentKey
+import sollecitom.libs.swissknife.configuration.domain.Key
 
 /** A driving adapter that exposes health/readiness checks and Prometheus metrics on a dedicated HTTP port. */
 class HealthHttpDrivingAdapter(configuration: Configuration, meterRegistry: PrometheusMeterRegistry, checks: Set<ReadinessCheck> = emptySet(), renderer: ReadinessCheckResultRenderer) : DrivingAdapter.WithPortBinding {
@@ -38,7 +37,7 @@ class HealthHttpDrivingAdapter(configuration: Configuration, meterRegistry: Prom
         companion object {
             val requestedPortKey = EnvironmentKey.healthPort
 
-            fun from(environment: Environment, key: BiDiLens<Environment, RequestedPort> = requestedPortKey) = Configuration(requestedPort = key(environment))
+            fun from(environment: Environment, key: Key<RequestedPort> = requestedPortKey) = Configuration(requestedPort = key(environment))
         }
     }
 
