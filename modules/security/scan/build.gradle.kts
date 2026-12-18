@@ -7,4 +7,7 @@ dependencies {
     api(projects.testUtils)
     api(libs.test.containers.junit.jupiter)
     implementation(libs.org.json)
+    implementation(projects.loggerCore)
+    implementation(projects.loggingStandardConfiguration)
+    runtimeOnly(projects.loggerSlf4jAdapter)
 }

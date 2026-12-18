@@ -7,6 +7,7 @@ import org.testcontainers.containers.output.OutputFrame
 import org.testcontainers.containers.output.ToStringConsumer
 import org.testcontainers.containers.startupcheck.OneShotStartupCheckStrategy
 import org.testcontainers.images.builder.Transferable
+import org.testcontainers.utility.DockerImageName
 import java.io.File
 import java.time.Duration
 
@@ -76,12 +77,12 @@ object TrivyImageScanner {
         }
         val archive = java.nio.file.Files.createTempFile("security-scan-", ".tar").toFile()
         try {
-            DockerClientFactory.instance().client().saveImageCmd(imageName).exec().use { input ->
+            DockerClientFactory.instance().client().saveImageCmd(archiveReference(imageName)).exec().use { input ->
                 archive.outputStream().use { output -> input.copyTo(output) }
             }
             val outcome = attemptWithRetries(
                 maximumAttempts = maximumAttempts,
-                // A missing image is a real error rather than a flaky download, so there is nothing to gain by retrying.
+                // Retrying the same archive cannot fix a missing image or multiple image entries.
                 isWorthRetrying = { failed -> isWorthRetrying(failed.output) },
                 beforeRetry = { failed, attemptsLeft ->
                     println("Trivy scan of '$imageName' failed (${failureSummary(failed)}); retrying, $attemptsLeft attempt(s) left.")
@@ -172,7 +173,12 @@ object TrivyImageScanner {
         }
     }
 
-    internal fun isWorthRetrying(output: String) = !output.contains("unable to find the specified image")
+    // Docker save interprets a bare repository as all tags. Trivy requires one image per archive.
+    internal fun archiveReference(imageName: String): String = DockerImageName.parse(imageName).asCanonicalNameString()
+
+    internal fun isWorthRetrying(output: String) =
+        !output.contains("unable to find the specified image") &&
+            !output.contains("tarball must contain only a single image")
 
     private fun failureSummary(failed: Attempt.Failed) = failed.output.lastMeaningfulLine()
         ?: failed.cause.message?.let { "no Trivy output; ${failed.cause.javaClass.simpleName}: ${it.take(200)}" }

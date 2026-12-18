@@ -19,6 +19,28 @@ import java.io.File
 class TrivyImageScannerTests {
 
     @Test
+    fun `a bare repository exports latest only even when the registry has a port`() {
+        for (repository in listOf("service", "ghcr.io/example/service", "localhost:5000/example/service")) {
+            assertThat(TrivyImageScanner.archiveReference(repository)).isEqualTo("$repository:latest")
+        }
+    }
+
+    @Test
+    fun `an explicit tag or digest selects that exact image`() {
+        val repository = "localhost:5000/example/service"
+        val digest = "a".repeat(64)
+        for (reference in listOf("$repository:build-23", "$repository@sha256:$digest")) {
+            assertThat(TrivyImageScanner.archiveReference(reference)).isEqualTo(reference)
+        }
+    }
+
+    @Test
+    fun `retrying a multi-image archive cannot change its contents`() {
+        val output = "unable to open /tmp/service-image.tar as a Docker image: tarball must contain only a single image to be used with tarball.Image"
+        assertThat(TrivyImageScanner.isWorthRetrying(output)).isFalse()
+    }
+
+    @Test
     fun `invalid report structures fail the scan`() {
         for (body in listOf("{}", "[false]", """[{"Target":"a","Vulnerabilities":"bad"}]""", """[{"Target":"a","Vulnerabilities":[false]}]""")) {
             assertThrows<TrivyScanFailed> { TrivyImageScanner.parseReport("""{"SchemaVersion":2,"Results":$body}""", "example", "trivy") }

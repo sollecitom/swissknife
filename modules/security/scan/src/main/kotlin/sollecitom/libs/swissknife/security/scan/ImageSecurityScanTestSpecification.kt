@@ -5,6 +5,8 @@ import org.junit.jupiter.api.TestInstance
 import org.junit.jupiter.api.TestInstance.Lifecycle.PER_CLASS
 import org.junit.jupiter.api.Timeout
 import java.util.concurrent.TimeUnit.MINUTES
+import sollecitom.libs.swissknife.logger.core.LoggingLevel
+import sollecitom.libs.swissknife.logging.standard.configuration.configureLogging
 
 @TestInstance(PER_CLASS)
 interface ImageSecurityScanTestSpecification {
@@ -13,6 +15,7 @@ interface ImageSecurityScanTestSpecification {
     @Timeout(value = 20, unit = MINUTES)
     fun `the Docker image has no unacceptable vulnerabilities`() {
 
+        configureLogging(defaultMinimumLoggingLevel = LoggingLevel.WARN)
         assertThatImage(imageUnderScan).hasNoUnacceptableVulnerabilities(severities = scanSeverities(System.getProperty("securityScan.severities")))
     }
 
