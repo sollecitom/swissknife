@@ -34,20 +34,20 @@ fun Actor.Account.Companion.internalService(id: Id = ids.newId()): Actor.Service
 context(ids: UniqueIdGenerator)
 fun Actor.ServiceAccount.Internal.Companion.create(id: Id = ids.newId()): Actor.ServiceAccount.Internal = Actor.ServiceAccount.Internal(id)
 
-context(_: UniqueIdGenerator, _: TimeGenerator)
+context(ids: UniqueIdGenerator, time: TimeGenerator)
 fun Actor.Companion.direct(account: Actor.Account = Actor.UserAccount.create(), authentication: Authentication = Authentication.credentialsBased()): DirectActor = DirectActor(account, authentication)
 
-context(_: UniqueIdGenerator, _: TimeGenerator)
+context(ids: UniqueIdGenerator, time: TimeGenerator)
 fun DirectActor.Companion.create(account: Actor.Account = Actor.UserAccount.create(), authentication: Authentication = Authentication.credentialsBased()): DirectActor = DirectActor(account, authentication)
 
-context(_: UniqueIdGenerator, _: TimeGenerator)
+context(ids: UniqueIdGenerator, time: TimeGenerator)
 fun Actor.Companion.impersonating(impersonating: Actor.Account = Actor.UserAccount.create(), impersonator: Actor.Account = Actor.UserAccount.create(), authentication: Authentication = Authentication.credentialsBased()): ImpersonatingActor = ImpersonatingActor(impersonator = impersonator, impersonated = impersonating, authentication = authentication)
 
-context(_: UniqueIdGenerator, _: TimeGenerator)
+context(ids: UniqueIdGenerator, time: TimeGenerator)
 fun ImpersonatingActor.Companion.create(impersonating: Actor.Account = Actor.UserAccount.create(), impersonator: Actor.Account = Actor.UserAccount.create(), authentication: Authentication = Authentication.credentialsBased()): ImpersonatingActor = ImpersonatingActor(impersonator = impersonator, impersonated = impersonating, authentication = authentication)
 
-context(_: UniqueIdGenerator, _: TimeGenerator)
+context(ids: UniqueIdGenerator, time: TimeGenerator)
 fun Actor.Companion.onBehalf(account: Actor.Account = Actor.UserAccount.create(), benefitingAccount: Actor.Account = Actor.UserAccount.create(), authentication: Authentication = Authentication.credentialsBased()): ActorOnBehalf = ActorOnBehalf(account = account, benefitingAccount = benefitingAccount, authentication = authentication)
 
-context(_: UniqueIdGenerator, _: TimeGenerator)
+context(ids: UniqueIdGenerator, time: TimeGenerator)
 fun ActorOnBehalf.Companion.create(account: Actor.Account = Actor.UserAccount.create(), benefitingAccount: Actor.Account = Actor.UserAccount.create(), authentication: Authentication = Authentication.credentialsBased()): ActorOnBehalf = ActorOnBehalf(account = account, benefitingAccount = benefitingAccount, authentication = authentication)

@@ -17,13 +17,13 @@ fun <EVENT : Event> Assert<EVENT>.hasType(type: Happening.Type) = given { event 
     assertThat(event.type).isEqualTo(type)
 }
 
-context(context: InvocationContext<*>)
-fun Assert<Event>.hasTheInvocationContextInScope() = hasInvocationContext(context)
+context(invocationContext: InvocationContext<*>)
+fun Assert<Event>.hasTheInvocationContextInScope() = hasInvocationContext(invocationContext)
 
-context(expected: InvocationContext<*>)
+context(invocationContext: InvocationContext<*>)
 fun Assert<Event>.hasTheForkedInvocationContextInScope() = given { event ->
 
-    assertThat(event.context.invocation).isEqualTo(expected.fork(invocation = event.context.invocation.trace.invocation))
+    assertThat(event.context.invocation).isEqualTo(invocationContext.fork(invocation = event.context.invocation.trace.invocation))
 }
 
 fun Assert<Event>.isOriginating() = given { event ->
@@ -47,8 +47,8 @@ fun Assert<Event>.descendsAndOriginatesFrom(parent: Event) = given { event ->
     assertThat(event).originatesFrom(parent)
 }
 
-context(context: InvocationContext<*>)
+context(invocationContext: InvocationContext<*>)
 fun Assert<Event>.isCorrelatedWithTheInvocationContextInScope() = given { event ->
 
-    assertThat(event).hasInvocationContext(context)
+    assertThat(event).hasInvocationContext(invocationContext)
 }

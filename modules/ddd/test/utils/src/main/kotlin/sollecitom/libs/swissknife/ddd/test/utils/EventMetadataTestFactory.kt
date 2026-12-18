@@ -10,5 +10,5 @@ import kotlin.time.Instant
 context(time: TimeGenerator, ids: UniqueIdGenerator)
 fun Event.Metadata.Companion.create(id: Id = ids.newId.external(), timestamp: Instant = time.now(), context: Event.Context = Event.Context.create()) = Event.Metadata(id, timestamp, context)
 
-context(time: TimeGenerator, ids: UniqueIdGenerator, context: InvocationContext<*>)
-fun Event.Metadata.Companion.createWithContext(id: Id = ids.newId.external(), timestamp: Instant = time.now(), parentEventReference: Event.Reference? = null, originatingEventReference: Event.Reference? = null) = Event.Metadata(id, timestamp, Event.Context.create(invocation = context, parent = parentEventReference, originating = originatingEventReference))
+context(time: TimeGenerator, ids: UniqueIdGenerator, invocationContext: InvocationContext<*>)
+fun Event.Metadata.Companion.createWithContext(id: Id = ids.newId.external(), timestamp: Instant = time.now(), parentEventReference: Event.Reference? = null, originatingEventReference: Event.Reference? = null) = Event.Metadata(id, timestamp, Event.Context.create(invocation = invocationContext, parent = parentEventReference, originating = originatingEventReference))

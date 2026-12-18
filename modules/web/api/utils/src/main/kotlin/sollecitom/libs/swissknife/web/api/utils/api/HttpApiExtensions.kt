@@ -14,7 +14,7 @@ import sollecitom.libs.swissknife.core.utils.TimeGenerator
 import sollecitom.libs.swissknife.web.api.domain.endpoint.Endpoint
 
 /** Creates the main [HttpApi] for the given endpoints with request/response filters. Requires [HttpApiDefinition] and [TimeGenerator] in context. */
-context(_: HttpApiDefinition, _: TimeGenerator)
+context(definition: HttpApiDefinition, time: TimeGenerator)
 fun mainHttpApi(endpoints: Set<Endpoint>, requestedPort: RequestedPort, requestFilter: Filter, responseFilter: Filter) = HttpApi(endpoints, requestedPort, requestFilter, responseFilter)
 
 /** Creates an [HttpApi] serving health checks and Prometheus metrics. */

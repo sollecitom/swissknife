@@ -84,13 +84,13 @@ interface Event : Happening, Identifiable, Timestamped, Contextual<Event.Context
 
 val Event.isOriginating: Boolean get() = context.isOriginating
 
-context(context: InvocationContext<*>)
-fun Event.forkContext(): Event.Context = forkContext(invocation = context.trace.invocation)
+context(invocationContext: InvocationContext<*>)
+fun Event.forkContext(): Event.Context = forkContext(invocation = invocationContext.trace.invocation)
 
 context(ids: UniqueIdGenerator, time: TimeGenerator)
 fun Event.forkContext(): Event.Context = forkContext(invocation = InvocationTrace(id = ids.newId(), createdAt = time.now()))
 
-context(_: UniqueIdGenerator, _: TimeGenerator)
+context(ids: UniqueIdGenerator, time: TimeGenerator)
 fun Event.forkInvocationContext() = forkContext().invocation
 
 fun InvocationContext<*>.toEventContext(parentEvent: Event.Reference? = null, originatingEvent: Event.Reference? = null): Event.Context = Event.Context(this, parentEvent, originatingEvent)
@@ -103,7 +103,7 @@ fun Event.originatesFrom(event: Event) = originatesFromEventWithReference(event.
 
 fun <DATA : Event.Data> DATA.asEvent(metadata: Event.Metadata): Event.Composite<DATA> = Event.Composite(data = this, metadata = metadata)
 
-context(_: UniqueIdGenerator, _: TimeGenerator, loggable: Loggable)
+context(ids: UniqueIdGenerator, time: TimeGenerator, loggable: Loggable)
 fun Event.forkAndLogInvocationContext(): InvocationContext<*> {
 
     val forkedContext = forkInvocationContext()

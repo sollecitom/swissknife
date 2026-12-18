@@ -12,12 +12,12 @@ import sollecitom.libs.swissknife.kotlin.extensions.text.string
 import org.jose4j.jwk.OctetKeyPairJsonWebKey
 import sollecitom.libs.swissknife.core.utils.string
 
-context(random: RandomGenerator)
-fun newX25519JwtAudience(keyId: String = random.string(wordLength = 6), id: StringOrURI = Name.random().value.let(::StringOrURI)): JwtAudience {
+context(randomGenerator: RandomGenerator)
+fun newX25519JwtAudience(keyId: String = randomGenerator.string(wordLength = 6), id: StringOrURI = Name.random().value.let(::StringOrURI)): JwtAudience {
 
     val keyPair = newKeyPair(OctetKeyPairJsonWebKey.SUBTYPE_X25519)
     return X25519JoseAudienceAdapter(keyPair, keyId, id)
 }
 
-context(random: RandomGenerator)
-fun newRSAJwtAudience(keyId: String = random.string(wordLength = 6), id: StringOrURI = Name.random().value.let(::StringOrURI)): JwtAudience = RSAJoseAudienceAdapter(newRSAKeyPair(keyId), keyId, id)
+context(randomGenerator: RandomGenerator)
+fun newRSAJwtAudience(keyId: String = randomGenerator.string(wordLength = 6), id: StringOrURI = Name.random().value.let(::StringOrURI)): JwtAudience = RSAJoseAudienceAdapter(newRSAKeyPair(keyId), keyId, id)

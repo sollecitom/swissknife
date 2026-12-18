@@ -7,10 +7,10 @@ import sollecitom.libs.swissknife.correlation.core.domain.toggles.standard.invoc
 import sollecitom.libs.swissknife.logger.core.Logger
 import sollecitom.libs.swissknife.logger.core.LoggingLevel
 
-context(context: InvocationContext<*>)
+context(invocationContext: InvocationContext<*>)
 fun Logger.log(error: Throwable? = null, evaluateMessage: () -> String) {
 
-    log(context.logLevel, error, evaluateMessage)
+    log(invocationContext.logLevel, error, evaluateMessage)
 }
 
 val InvocationContext<*>.logLevel: LoggingLevel

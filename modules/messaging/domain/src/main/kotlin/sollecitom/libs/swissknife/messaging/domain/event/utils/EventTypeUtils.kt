@@ -18,13 +18,13 @@ fun <EVENT : Event> Message<EVENT>.eventType(): Happening.Type {
     return Happening.Type.parse(rawType)
 }
 
-context(_: MessagePropertyNames)
+context(propertyNames: MessagePropertyNames)
 fun <EVENT : Event> Message<EVENT>.hasType(type: Happening.Type): Boolean = eventType() == type
 
-context(_: MessagePropertyNames)
+context(propertyNames: MessagePropertyNames)
 fun <EVENT : Event> Flow<ReceivedMessage<EVENT>>.skipIfTypeIsNot(type: Happening.Type, logger: Logger) = onlyWithTypeIn(setOf(type), logger)
 
-context(_: MessagePropertyNames)
+context(propertyNames: MessagePropertyNames)
 fun <EVENT : Event> Flow<ReceivedMessage<EVENT>>.onlyWithTypeIn(types: Set<Happening.Type>, logger: Logger) = filter {
 
     val needsProcessing = it.eventType() in types
@@ -36,18 +36,18 @@ fun <EVENT : Event> Flow<ReceivedMessage<EVENT>>.onlyWithTypeIn(types: Set<Happe
     needsProcessing
 }
 
-context(_: MessagePropertyNames)
+context(propertyNames: MessagePropertyNames)
 @Suppress("UNCHECKED_CAST")
 fun <EVENT : Event, SUB_TYPE : EVENT> Flow<ReceivedMessage<EVENT>>.onlyWithType(type: Happening.Type, logger: Logger): Flow<ReceivedMessage<SUB_TYPE>> {
 
     return skipIfTypeIsNot(type, logger).map { it as ReceivedMessage<SUB_TYPE> }
 }
 
-context(_: MessagePropertyNames, loggable: Loggable)
+context(propertyNames: MessagePropertyNames, loggable: Loggable)
 fun <EVENT : Event> Flow<ReceivedMessage<EVENT>>.onlyWithTypeIn(types: Set<Happening.Type>) = onlyWithTypeIn(types, loggable.logger)
 
-context(_: MessagePropertyNames, _: Loggable)
+context(propertyNames: MessagePropertyNames, loggable: Loggable)
 fun <EVENT : Event> Flow<ReceivedMessage<EVENT>>.onlyWithTypeIn(type: Happening.Type, vararg otherTypes: Happening.Type) = onlyWithTypeIn(setOf(type) + otherTypes)
 
-context(_: MessagePropertyNames, loggable: Loggable)
+context(propertyNames: MessagePropertyNames, loggable: Loggable)
 fun <EVENT : Event, SUB_TYPE : EVENT> Flow<ReceivedMessage<EVENT>>.onlyWithType(type: Happening.Type) = onlyWithType<EVENT, SUB_TYPE>(type, loggable.logger)

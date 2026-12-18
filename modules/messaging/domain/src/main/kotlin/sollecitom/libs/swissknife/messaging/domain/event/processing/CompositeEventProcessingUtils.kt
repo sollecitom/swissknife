@@ -4,7 +4,7 @@ import sollecitom.libs.swissknife.correlation.core.domain.context.InvocationCont
 import sollecitom.libs.swissknife.ddd.domain.Event
 import sollecitom.libs.swissknife.messaging.domain.message.ReceivedMessage
 
-context(_: InvocationContext<*>)
+context(invocationContext: InvocationContext<*>)
 inline fun <EVENT : Event.Composite<DATA>, DATA : Event.Data> ReceivedMessage<EVENT>.processAsCompositeEvent(action: context(ReceivedMessage<*>) (data: DATA, event: EVENT) -> Unit): EventProcessingResult {
 
     action(this, value.data, value)

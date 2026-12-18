@@ -8,8 +8,8 @@ import sollecitom.libs.swissknife.kotlin.extensions.text.CharacterGroups.lowerca
 import sollecitom.libs.swissknife.kotlin.extensions.text.strings
 import kotlin.random.nextInt
 
-context(random: RandomGenerator)
-fun Text.Companion.random(wordsCount: Int = random.nextInt(2..60), wordLengths: IntRange = 10..30, alphabet: CharRange = lowercaseCaseLetters): Text {
+context(randomGenerator: RandomGenerator)
+fun Text.Companion.random(wordsCount: Int = randomGenerator.nextInt(2..60), wordLengths: IntRange = 10..30, alphabet: CharRange = lowercaseCaseLetters): Text {
 
-    return random.strings(wordLengths, alphabet).take(wordsCount).joinToString(separator = " ").let(::Text)
+    return randomGenerator.strings(wordLengths, alphabet).take(wordsCount).joinToString(separator = " ").let(::Text)
 }

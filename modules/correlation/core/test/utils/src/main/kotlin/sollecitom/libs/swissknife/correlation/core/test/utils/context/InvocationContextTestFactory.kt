@@ -23,7 +23,7 @@ import sollecitom.libs.swissknife.correlation.core.test.utils.trace.create
 import kotlin.time.Instant
 import java.util.*
 
-context(_: UniqueIdGenerator, time: TimeGenerator)
+context(ids: UniqueIdGenerator, time: TimeGenerator)
 fun InvocationContext.Companion.create(
     timeNow: Instant = time.now(),
     access: (Instant) -> Access = { Access.authenticated() },
@@ -37,7 +37,7 @@ fun InvocationContext.Companion.create(
     return InvocationContext(access = access(timeNow), trace = trace(timeNow), toggles = toggles(timeNow), specifiedLocale = specifiedLocale(timeNow), specifiedTargetCustomer = specifiedTargetCustomer(timeNow), specifiedTargetTenant = specifiedTargetTenant(timeNow))
 }
 
-context(_: UniqueIdGenerator, time: TimeGenerator)
+context(ids: UniqueIdGenerator, time: TimeGenerator)
 fun InvocationContext.Companion.authenticated(
     timeNow: Instant = time.now(),
     access: (Instant) -> Access.Authenticated = { Access.authenticated() },
@@ -51,7 +51,7 @@ fun InvocationContext.Companion.authenticated(
     return InvocationContext(access = access(timeNow), trace = trace(timeNow), toggles = toggles(timeNow), specifiedLocale = specifiedLocale(timeNow), specifiedTargetCustomer = specifiedTargetCustomer(timeNow), specifiedTargetTenant = specifiedTargetTenant(timeNow))
 }
 
-context(_: UniqueIdGenerator, time: TimeGenerator)
+context(ids: UniqueIdGenerator, time: TimeGenerator)
 fun InvocationContext.Companion.unauthenticated(
     timeNow: Instant = time.now(),
     access: (Instant) -> Access.Unauthenticated = { Access.unauthenticated() },

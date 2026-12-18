@@ -42,13 +42,13 @@ data class ReceivedMessageSpy<VALUE>(override val id: Message.Id, override val k
     override fun toString() = "ReceivedMessageSpy(id=$id, properties=$properties, topic=$topic, context=$context, wasAcknowledgedSuccessfully=$wasAcknowledgedSuccessfully)"
 }
 
-context(_: UniqueIdGenerator, time: TimeGenerator, _: RandomGenerator)
+context(ids: UniqueIdGenerator, time: TimeGenerator, randomGenerator: RandomGenerator)
 fun <VALUE> ReceivedMessage.Companion.inMemorySpy(value: VALUE, key: String? = Name.random().value, topic: Topic = Topic.create(), partition: Topic.Partition? = null, properties: Map<String, String> = emptyMap(), context: Message.Context = Message.Context(), producerName: Name = Name.random(), id: Message.Id = Message.Id.ulid(topic = topic, partition = partition), publishedAt: Instant = time.now(), acknowledge: suspend (ReceivedMessage<VALUE>) -> Unit = {}) = ReceivedMessageSpy(id = id, key = key, value, properties = properties, context = context, topic = topic, producerName = producerName, publishedAt = publishedAt, acknowledge = acknowledge)
 
-context(_: UniqueIdGenerator, time: TimeGenerator, _: RandomGenerator)
+context(ids: UniqueIdGenerator, time: TimeGenerator, randomGenerator: RandomGenerator)
 fun <VALUE> Message<VALUE>.asReceivedMessageSpy(topic: Topic = Topic.create(), partition: Topic.Partition? = null, producerName: Name = Name.random(), id: Message.Id = Message.Id.ulid(topic = topic, partition = partition), publishedAt: Instant = time.now(), acknowledge: suspend (ReceivedMessage<VALUE>) -> Unit = {}) = ReceivedMessage.inMemorySpy(value = this.value, key = this.key, properties = this.properties, context = this.context, topic = topic, producerName = producerName, id = id, partition = partition, publishedAt = publishedAt, acknowledge = acknowledge)
 
-context(_: UniqueIdGenerator, time: TimeGenerator, _: RandomGenerator, _: MessageConverter<VALUE>)
+context(ids: UniqueIdGenerator, time: TimeGenerator, randomGenerator: RandomGenerator, converter: MessageConverter<VALUE>)
 fun <VALUE> VALUE.asReceivedMessageSpy(topic: Topic = Topic.create(), partition: Topic.Partition? = null, producerName: Name = Name.random(), id: Message.Id = Message.Id.ulid(topic = topic, partition = partition), publishedAt: Instant = time.now(), parentMessageId: Message.Id? = null, originatingMessageId: Message.Id? = null, acknowledge: suspend (ReceivedMessage<VALUE>) -> Unit = {}) = asMessage(parentMessageId = parentMessageId, originatingMessageId = originatingMessageId).asReceivedMessageSpy(topic = topic, producerName = producerName, id = id, partition = partition, publishedAt = publishedAt, acknowledge = acknowledge)
 
 fun Assert<ReceivedMessageSpy<*>>.wasAcknowledgedSuccessfully() = given { message ->

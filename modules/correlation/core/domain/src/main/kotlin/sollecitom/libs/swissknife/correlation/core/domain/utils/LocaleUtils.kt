@@ -5,6 +5,6 @@ import sollecitom.libs.swissknife.correlation.core.domain.context.InvocationCont
 import sollecitom.libs.swissknife.correlation.core.domain.context.localeOrNull
 import java.util.*
 
-context(context: InvocationContext<*>, withLocale: WithDefaultLocale)
+context(invocationContext: InvocationContext<*>, withLocale: WithDefaultLocale)
 val locale: Locale
-    get() = context.localeOrNull ?: withLocale.defaultLocale
+    get() = invocationContext.localeOrNull ?: withLocale.defaultLocale

@@ -4,10 +4,10 @@ import sollecitom.libs.swissknife.core.utils.TimeGenerator
 import kotlin.time.Instant
 import kotlin.time.Duration
 
-context(generator: TimeGenerator)
+context(time: TimeGenerator)
 val Duration.ago: Instant
-    get() = generator.now() - this
+    get() = time.now() - this
 
-context(generator: TimeGenerator)
+context(time: TimeGenerator)
 val Duration.fromNow: Instant
-    get() = generator.now() + this
+    get() = time.now() + this

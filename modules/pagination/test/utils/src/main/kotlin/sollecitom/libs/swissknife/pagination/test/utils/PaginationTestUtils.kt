@@ -10,12 +10,12 @@ import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.isActive
 import sollecitom.libs.swissknife.core.utils.nextInt
 
-context(random: RandomGenerator)
+context(randomGenerator: RandomGenerator)
 fun <T> pagesAsFlow(getPage: suspend (Pagination.Arguments) -> Page<T>): Flow<Pair<Page<T>, Pagination.Arguments>> = flow {
 
     var continuationToken: Name? = null
     while (currentCoroutineContext().isActive) {
-        val limit = random.nextInt(1, 30)
+        val limit = randomGenerator.nextInt(1, 30)
         val arguments = Pagination.Arguments(limit = limit, continuationToken = continuationToken)
         val page = getPage(arguments)
         emit(page to arguments)

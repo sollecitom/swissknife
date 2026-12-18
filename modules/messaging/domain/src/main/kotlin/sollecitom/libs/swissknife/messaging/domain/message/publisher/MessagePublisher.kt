@@ -10,14 +10,14 @@ import sollecitom.libs.swissknife.messaging.domain.message.originatingMessageIdO
 /** Publishes domain values as messages, requiring an [InvocationContext] for tracing. */
 interface MessagePublisher<in VALUE> : Startable, Stoppable {
 
-    context(_: InvocationContext<*>)
+    context(invocationContext: InvocationContext<*>)
     suspend fun publish(value: VALUE, parentMessageId: Message.Id? = null, originatingMessageId: Message.Id? = null)
 
     companion object
 }
 
-context(_: InvocationContext<*>)
+context(invocationContext: InvocationContext<*>)
 suspend fun <VALUE> MessagePublisher<VALUE>.publish(event: VALUE, parent: ReceivedMessage<*>) = publish(value = event, parentMessageId = parent.id, originatingMessageId = parent.originatingMessageIdOrFallback)
 
-context(_: InvocationContext<*>, parentMessage: ReceivedMessage<*>)
+context(invocationContext: InvocationContext<*>, parentMessage: ReceivedMessage<*>)
 suspend fun <VALUE> MessagePublisher<VALUE>.publishWithParentMessageContext(event: VALUE) = publish(event = event, parent = parentMessage)

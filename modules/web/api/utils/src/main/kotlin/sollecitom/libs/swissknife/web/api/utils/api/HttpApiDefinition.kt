@@ -13,8 +13,8 @@ interface HttpApiDefinition {
 }
 
 /** Attaches the serialized [InvocationContext] as a correlation header on this request. */
-context(api: HttpApiDefinition)
-fun Request.withInvocationContext(context: InvocationContext<*>, serializeContext: (InvocationContext<*>) -> String): Request = header(api.headerNames.correlation.invocationContext, serializeContext(context))
+context(definition: HttpApiDefinition)
+fun Request.withInvocationContext(context: InvocationContext<*>, serializeContext: (InvocationContext<*>) -> String): Request = header(definition.headerNames.correlation.invocationContext, serializeContext(context))
 
-context(_: HttpApiDefinition, context: InvocationContext<*>)
-fun Request.withInvocationContext(serializeContext: (InvocationContext<*>) -> String): Request = withInvocationContext(context, serializeContext)
+context(definition: HttpApiDefinition, invocationContext: InvocationContext<*>)
+fun Request.withInvocationContext(serializeContext: (InvocationContext<*>) -> String): Request = withInvocationContext(invocationContext, serializeContext)

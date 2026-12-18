@@ -32,14 +32,14 @@ fun Authentication.Token.Companion.create(validFrom: Instant, validTo: Instant, 
 context(ids: UniqueIdGenerator, time: TimeGenerator)
 fun Authentication.Token.Companion.create(timeNow: Instant = time.now(), id: Id = ids.newId(), validFrom: Instant? = timeNow - 5.minutes, validTo: Instant? = timeNow + 25.minutes): Authentication.Token = Authentication.Token(id = id, validFrom = validFrom, validTo = validTo)
 
-context(_: UniqueIdGenerator, time: TimeGenerator)
+context(ids: UniqueIdGenerator, time: TimeGenerator)
 fun Authentication.Companion.credentialsBased(timeNow: Instant = time.now(), token: Authentication.Token = Authentication.Token.create(timeNow = timeNow), session: SimpleSession = Session.simple()): CredentialsBasedAuthentication = CredentialsBasedAuthentication(token = token, session = session)
 
-context(_: UniqueIdGenerator, time: TimeGenerator)
+context(ids: UniqueIdGenerator, time: TimeGenerator)
 fun Authentication.Companion.federated(timeNow: Instant = time.now(), token: Authentication.Token = Authentication.Token.create(timeNow = timeNow), session: FederatedSession = Session.federated()): FederatedAuthentication = FederatedAuthentication(token = token, session = session)
 
-context(_: UniqueIdGenerator, time: TimeGenerator)
+context(ids: UniqueIdGenerator, time: TimeGenerator)
 fun Authentication.Companion.federated(timeNow: Instant = time.now(), customer: Customer = Customer.create(), tenant: Tenant = Tenant.create(), token: Authentication.Token = Authentication.Token.create(timeNow = timeNow), session: FederatedSession = Session.federated(customer = customer, tenant = tenant)): FederatedAuthentication = FederatedAuthentication(token = token, session = session)
 
-context(_: UniqueIdGenerator, time: TimeGenerator)
+context(ids: UniqueIdGenerator, time: TimeGenerator)
 fun Authentication.Companion.stateless(timeNow: Instant = time.now(), token: Authentication.Token = Authentication.Token.create(timeNow = timeNow)): StatelessAuthentication = StatelessAuthentication(token = token)

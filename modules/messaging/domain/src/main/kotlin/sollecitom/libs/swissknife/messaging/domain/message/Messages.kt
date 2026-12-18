@@ -43,7 +43,7 @@ class MessagesImplementation<out OUT : Event, IN : Event>(private val consumer: 
 }
 
 /** Produces [event] and returns the first message of [successorType] it caused. Messages received before it that don't match are skipped (consumed without being returned). */
-context(_: MessagePropertyNames)
+context(propertyNames: MessagePropertyNames)
 suspend fun <OUT : Event, IN : Event> Messages<OUT, IN>.produceAndSkipToSuccessor(event: IN, successorType: Happening.Type): Pair<Message.Id, ReceivedMessage<OUT>> {
 
     val messageId = produce(event)

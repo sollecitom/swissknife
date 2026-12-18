@@ -15,7 +15,7 @@ import java.security.spec.NamedParameterSpec
 
 fun newRSAJwtIssuer(keyPair: KeyPair, variant: RSA.Variant, id: StringOrURI, keyId: String): JwtIssuer = RSAJoseIssuerAdapter(keyPair, keyId, id, variant)
 
-context(generator: RandomGenerator)
+context(randomGenerator: RandomGenerator)
 fun newRSAJwtIssuer(variant: RSA.Variant, keyId: String, id: StringOrURI): JwtIssuer {
 
     val keyPair = newRSAKeyPair(keyId)
@@ -24,23 +24,23 @@ fun newRSAJwtIssuer(variant: RSA.Variant, keyId: String, id: StringOrURI): JwtIs
 
 fun newMLDSAJwtIssuer(keyPair: KeyPair, variant: MLDSA.Variant, id: StringOrURI, keyId: String): JwtIssuer = MLDSAJoseIssuerAdapter(keyPair, keyId, id, variant)
 
-context(random: RandomGenerator)
+context(randomGenerator: RandomGenerator)
 fun newMLDSAJwtIssuer(variant: MLDSA.Variant, keyId: String, id: StringOrURI): JwtIssuer = newMLDSAJwtIssuer(keyPair = newMLDSAKeyPair(variant), variant = variant, id = id, keyId = keyId)
 
-context(random: RandomGenerator)
-fun newMLDSAKeyPair(variant: MLDSA.Variant): KeyPair = KeyPairGenerator.getInstance(MLDSA.algorithmName).apply { initialize(NamedParameterSpec(variant.name), random.secureRandom) }.generateKeyPair()
+context(randomGenerator: RandomGenerator)
+fun newMLDSAKeyPair(variant: MLDSA.Variant): KeyPair = KeyPairGenerator.getInstance(MLDSA.algorithmName).apply { initialize(NamedParameterSpec(variant.name), randomGenerator.secureRandom) }.generateKeyPair()
 
-context(random: RandomGenerator)
-fun newRSAKeyPair(keyId: String = random.string(wordLength = 20)): KeyPair {
+context(randomGenerator: RandomGenerator)
+fun newRSAKeyPair(keyId: String = randomGenerator.string(wordLength = 20)): KeyPair {
 
-    val rsaJsonWebKey = RsaJwkGenerator.generateJwk(RSA.minimumKeySizeInBits, null, random.secureRandom)
+    val rsaJsonWebKey = RsaJwkGenerator.generateJwk(RSA.minimumKeySizeInBits, null, randomGenerator.secureRandom)
     rsaJsonWebKey.keyId = keyId
     return KeyPair(rsaJsonWebKey.getRsaPublicKey(), rsaJsonWebKey.rsaPrivateKey)
 }
 
-context(generator: RandomGenerator)
+context(randomGenerator: RandomGenerator)
 fun newKeyPair(keyType: String): KeyPair {
 
-    val jwk = OkpJwkGenerator.generateJwk(keyType, null, generator.secureRandom)
+    val jwk = OkpJwkGenerator.generateJwk(keyType, null, randomGenerator.secureRandom)
     return KeyPair(jwk.publicKey, jwk.privateKey)
 }

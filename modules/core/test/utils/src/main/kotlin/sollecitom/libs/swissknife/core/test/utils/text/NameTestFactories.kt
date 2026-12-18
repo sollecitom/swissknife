@@ -6,8 +6,8 @@ import sollecitom.libs.swissknife.core.utils.strings
 import sollecitom.libs.swissknife.kotlin.extensions.text.CharacterGroups.lowercaseCaseLetters
 import sollecitom.libs.swissknife.kotlin.extensions.text.strings
 
-context(random: RandomGenerator)
-fun Name.Companion.random(wordLengths: IntRange = 5..10, alphabet: CharRange = lowercaseCaseLetters): Name = random.strings(wordLengths, alphabet).iterator().next().let(::Name)
+context(randomGenerator: RandomGenerator)
+fun Name.Companion.random(wordLengths: IntRange = 5..10, alphabet: CharRange = lowercaseCaseLetters): Name = randomGenerator.strings(wordLengths, alphabet).iterator().next().let(::Name)
 
-context(random: RandomGenerator)
-fun Name.Companion.random(wordLength: Int, alphabet: CharRange = lowercaseCaseLetters): Name = random.strings(wordLength, alphabet).iterator().next().let(::Name)
+context(randomGenerator: RandomGenerator)
+fun Name.Companion.random(wordLength: Int, alphabet: CharRange = lowercaseCaseLetters): Name = randomGenerator.strings(wordLength, alphabet).iterator().next().let(::Name)
