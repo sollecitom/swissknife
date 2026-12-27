@@ -19,7 +19,6 @@ import sollecitom.libs.swissknife.readiness.domain.ClientAndCheck
 import sollecitom.libs.swissknife.readiness.domain.ReadinessCheckResult
 import sollecitom.libs.swissknife.readiness.domain.checkReadiness
 import sollecitom.libs.swissknife.test.utils.execution.utils.test
-import java.util.concurrent.TimeUnit.MILLISECONDS
 import kotlin.time.Duration.Companion.seconds
 
 @TestInstance(PER_CLASS)
@@ -60,13 +59,25 @@ class PulsarClientAndCheckTests : LifecycleManager by LifecycleManager.standard 
     }
 
     @Test
-    fun `a client that can't reach its broker isn't ready`() = test {
+    fun `a client that can't reach its broker isn't ready once its lookup timeout is up`() = test {
 
-        val environment = Environment.from(mapOf(configuration.brokerUrl to UNREACHABLE_BROKER_URL))
+        val environment = Environment.from(configuration.brokerUrl.name to UNREACHABLE_BROKER_URL, LOOKUP_TIMEOUT_VARIABLE to LOOKUP_TIMEOUT.inWholeMilliseconds.toString())
+        val client = configuration.newClient(environment).withReadinessCheck()
 
-        val readiness = configuration.newClient(environment) { lookupTimeout(GIVING_UP_AFTER.inWholeMilliseconds.toInt(), MILLISECONDS) }.withReadinessCheck().checkReadinessAndShutdown()
+        val readiness = client.checkReadiness(timeout = LONGER_THAN_LOOKUP_TIMEOUT)
 
-        assertThat(readiness).isInstanceOf<ReadinessCheckResult.Failed>()
+        assertThat(readiness).isEqualTo(ReadinessCheckResult.Failed("Failed to connect to 'Apache Pulsar' as part of a readiness check."))
+        stopAll { client.shutdown() }
+    }
+
+    @Test
+    fun `a closed client isn't ready once the readiness timeout is up`() = test {
+
+        val client = configuration.newClient(Environment.from(mapOf(configuration.brokerUrl to pulsar.pulsarBrokerUrl))).apply { close() }
+
+        val readiness = client.withReadinessCheck().checkReadiness(timeout = READINESS_TIMEOUT)
+
+        assertThat(readiness).isEqualTo(ReadinessCheckResult.Failed("Readiness check of 'Apache Pulsar' timed out after $READINESS_TIMEOUT."))
     }
 
     @AfterAll
@@ -78,7 +89,14 @@ class PulsarClientAndCheckTests : LifecycleManager by LifecycleManager.standard 
         // Nothing listens on port 1, so a client using this URL is never ready.
         const val UNREACHABLE_BROKER_URL = "pulsar://localhost:1"
 
-        // How long a client that can't reach its broker keeps looking the topic up before its readiness check fails: short, so the test is quick.
-        val GIVING_UP_AFTER = 1.seconds
+        // The environment variable setting the client's lookup timeout, short here so a client that can't reach its broker gives up quickly.
+        const val LOOKUP_TIMEOUT_VARIABLE = "PULSAR_CONFIGURATION_LOOKUP_TIMEOUT_MS"
+        val LOOKUP_TIMEOUT = 1.seconds
+
+        // Long enough that only the client's lookup timeout can end the check: the readiness timeout firing would give a different failure.
+        val LONGER_THAN_LOOKUP_TIMEOUT = 10.seconds
+
+        // How long a check that never answers runs before it counts as failed: short, so the test is quick.
+        val READINESS_TIMEOUT = 1.seconds
     }
 }

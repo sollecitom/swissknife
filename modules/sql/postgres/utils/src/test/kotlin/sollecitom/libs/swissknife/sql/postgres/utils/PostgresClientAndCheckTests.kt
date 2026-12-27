@@ -4,6 +4,8 @@ import assertk.assertThat
 import assertk.assertions.isEqualTo
 import assertk.assertions.isInstanceOf
 import assertk.assertions.isSameInstanceAs
+import io.r2dbc.pool.PoolingConnectionFactoryProvider.INITIAL_SIZE
+import io.r2dbc.pool.PoolingConnectionFactoryProvider.MAX_SIZE
 import io.r2dbc.spi.ConnectionFactoryOptions.DATABASE
 import kotlinx.coroutines.coroutineScope
 import org.junit.jupiter.api.AfterAll
@@ -22,7 +24,9 @@ import sollecitom.libs.swissknife.sql.postgres.container.newPostgresContainer
 import sollecitom.libs.swissknife.sql.reactive.utils.newClient
 import sollecitom.libs.swissknife.sql.reactive.utils.shutdown
 import sollecitom.libs.swissknife.test.utils.execution.utils.test
+import reactor.core.publisher.Mono
 import java.net.URI
+import kotlin.time.Duration.Companion.seconds
 
 @TestInstance(PER_CLASS)
 class PostgresClientAndCheckTests : LifecycleManager by LifecycleManager.standard {
@@ -72,6 +76,41 @@ class PostgresClientAndCheckTests : LifecycleManager by LifecycleManager.standar
         assertThat(readiness).isInstanceOf<ReadinessCheckResult.Failed>()
     }
 
+    @Test
+    fun `a closed client isn't ready`() = test {
+
+        val client = configuration.newClient(environment(connectionUrl = postgres.connectionOptions().schemeLessURI))
+        stopAll { client.shutdown() }
+
+        val readiness = client.withReadinessCheck().checkReadiness(timeout = READINESS_TIMEOUT)
+
+        assertThat(readiness).isInstanceOf<ReadinessCheckResult.Failed>()
+    }
+
+    @Test
+    fun `a client of an unreachable database isn't ready`() = test {
+
+        val environment = environment(connectionUrl = URI(UNREACHABLE_DATABASE_URL))
+
+        val readiness = configuration.newClient(environment).withReadinessCheck().checkReadinessAndShutdown()
+
+        assertThat(readiness).isInstanceOf<ReadinessCheckResult.Failed>()
+    }
+
+    @Test
+    fun `a client with no free connection isn't ready once the readiness timeout is up`() = test {
+
+        val environment = environment(connectionUrl = postgres.connectionOptions().schemeLessURI)
+        val client = configuration.newClient(environment) { option(INITIAL_SIZE, 1).option(MAX_SIZE, 1) }.withReadinessCheck()
+        val onlyConnection = Mono.from(client.value.connectionFactory.create()).block()!!
+
+        val readiness = client.checkReadiness(timeout = READINESS_TIMEOUT)
+
+        assertThat(readiness).isEqualTo(ReadinessCheckResult.Failed("Readiness check of 'Postgres' timed out after $READINESS_TIMEOUT."))
+        Mono.from(onlyConnection.close()).block()
+        stopAll { client.shutdown() }
+    }
+
     @AfterAll
     fun stopPostgres() = postgres.stop()
 
@@ -82,5 +121,11 @@ class PostgresClientAndCheckTests : LifecycleManager by LifecycleManager.standar
     private companion object {
         // No database of this name exists, so a client connecting to it is never ready.
         const val MISSING_DATABASE = "missing"
+
+        // Nothing listens on port 1, so a client connecting there is never ready.
+        const val UNREACHABLE_DATABASE_URL = "postgresql://localhost:1/database"
+
+        // How long a check that doesn't answer runs before it counts as failed: short, so the tests are quick.
+        val READINESS_TIMEOUT = 1.seconds
     }
 }

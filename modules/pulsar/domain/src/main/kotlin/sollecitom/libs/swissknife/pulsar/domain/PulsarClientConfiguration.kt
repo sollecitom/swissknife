@@ -16,10 +16,14 @@ class PulsarClientConfiguration(val root: String) {
 
     companion object {
 
-        /** The values the client settings take unless the environment sets them, declared here so the policy shows. */
+        /**
+         * The values the client settings take unless the environment sets them, declared here so the policy shows.
+         * The lookup timeout is set explicitly, aligned with the operation timeout: once settings are loaded, Pulsar no longer derives it from the operation timeout, so changing only the operation timeout would leave lookups, readiness checks among them, bound by the previous value.
+         */
         val defaultSettings: Map<String, String> = mapOf(
             "connectionTimeoutMs" to 30.seconds.inWholeMilliseconds.toString(),
             "operationTimeoutMs" to 30.seconds.inWholeMilliseconds.toString(),
+            "lookupTimeoutMs" to 30.seconds.inWholeMilliseconds.toString(),
         )
     }
 }
