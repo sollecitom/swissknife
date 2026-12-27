@@ -61,7 +61,7 @@ class PulsarClientAndCheckTests : LifecycleManager by LifecycleManager.standard 
     @Test
     fun `a client that can't reach its broker isn't ready once its lookup timeout is up`() = test {
 
-        val environment = Environment.from(configuration.brokerUrl.name to UNREACHABLE_BROKER_URL, LOOKUP_TIMEOUT_VARIABLE to LOOKUP_TIMEOUT.inWholeMilliseconds.toString())
+        val environment = Environment.from(configuration.brokerUrl.name to UNREACHABLE_BROKER_URL, configuration.lookupTimeout.name to LOOKUP_TIMEOUT.toString())
         val client = configuration.newClient(environment).withReadinessCheck()
 
         val readiness = client.checkReadiness(timeout = LONGER_THAN_LOOKUP_TIMEOUT)
@@ -89,8 +89,7 @@ class PulsarClientAndCheckTests : LifecycleManager by LifecycleManager.standard 
         // Nothing listens on port 1, so a client using this URL is never ready.
         const val UNREACHABLE_BROKER_URL = "pulsar://localhost:1"
 
-        // The environment variable setting the client's lookup timeout, short here so a client that can't reach its broker gives up quickly.
-        const val LOOKUP_TIMEOUT_VARIABLE = "PULSAR_CONFIGURATION_LOOKUP_TIMEOUT_MS"
+        // The client's lookup timeout, short here so a client that can't reach its broker gives up quickly.
         val LOOKUP_TIMEOUT = 1.seconds
 
         // Long enough that only the client's lookup timeout can end the check: the readiness timeout firing would give a different failure.
