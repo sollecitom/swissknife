@@ -1,19 +1,24 @@
 package sollecitom.libs.swissknife.sql.postgres.utils
 
 import assertk.assertThat
+import assertk.assertions.contains
 import assertk.assertions.isEqualTo
 import assertk.assertions.isInstanceOf
 import assertk.assertions.isLessThan
-import assertk.assertions.isNotInstanceOf
-import assertk.assertions.isNotNull
 import assertk.assertions.isSameInstanceAs
+import assertk.assertions.prop
+import io.r2dbc.pool.PoolingConnectionFactoryProvider.INITIAL_SIZE
+import io.r2dbc.pool.PoolingConnectionFactoryProvider.MAX_SIZE
 import io.r2dbc.spi.ConnectionFactoryOptions.DATABASE
+import io.r2dbc.spi.R2dbcTimeoutException
+import io.r2dbc.spi.Wrapped
 import kotlinx.coroutines.coroutineScope
 import org.junit.jupiter.api.AfterAll
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.TestInstance
 import org.junit.jupiter.api.TestInstance.Lifecycle.PER_CLASS
 import org.springframework.r2dbc.core.DatabaseClient
+import reactor.core.publisher.Mono
 import sollecitom.libs.swissknife.configuration.domain.Environment
 import sollecitom.libs.swissknife.configuration.domain.Key
 import sollecitom.libs.swissknife.core.domain.lifecycle.LifecycleManager
@@ -25,13 +30,12 @@ import sollecitom.libs.swissknife.sql.domain.SqlConnectionConfiguration
 import sollecitom.libs.swissknife.sql.postgres.container.newPostgresContainer
 import sollecitom.libs.swissknife.sql.reactive.utils.newClient
 import sollecitom.libs.swissknife.sql.reactive.utils.shutdown
+import sollecitom.libs.swissknife.test.utils.assertions.failedThrowing
 import sollecitom.libs.swissknife.test.utils.execution.utils.test
-import org.springframework.r2dbc.core.awaitOne
-import reactor.core.publisher.Mono
-import kotlin.coroutines.cancellation.CancellationException
-import kotlin.time.measureTimedValue
 import java.net.URI
 import kotlin.time.Duration.Companion.seconds
+import kotlin.time.measureTimedValue
+import kotlin.time.toJavaDuration
 
 @TestInstance(PER_CLASS)
 class PostgresClientAndCheckTests : LifecycleManager by LifecycleManager.standard {
@@ -103,40 +107,95 @@ class PostgresClientAndCheckTests : LifecycleManager by LifecycleManager.standar
     }
 
     @Test
-    fun `a client whose configured pool has no free connection isn't ready once the readiness timeout is up`() = test {
+    fun `checking the readiness of a client whose configured pool has no free connection`() = test {
 
-        val environment = environment(connectionUrl = postgres.connectionOptions().schemeLessURI, configuration.poolInitialSize to "1", configuration.poolMaximumSize to "1")
+        val environment = environment(connectionUrl = postgres.connectionOptions().schemeLessURI, configuration.poolMaximumSize to "1")
         val client = configuration.newClient(environment).withReadinessCheck()
         val onlyConnection = Mono.from(client.value.connectionFactory.create()).block()!!
 
-        val readiness = client.checkReadiness(timeout = READINESS_TIMEOUT)
+        try {
+            val readiness = client.checkReadiness(timeout = READINESS_TIMEOUT)
 
-        assertThat(readiness).isEqualTo(ReadinessCheckResult.Failed("Readiness check of 'Postgres' timed out after $READINESS_TIMEOUT."))
-        Mono.from(onlyConnection.close()).block()
-        stopAll { client.shutdown() }
+            assertThat(readiness).isInstanceOf<ReadinessCheckResult.Failed>().prop(ReadinessCheckResult.Failed::reason).contains(READINESS_TIMEOUT.toString())
+        } finally {
+            Mono.from(onlyConnection.close()).block()
+            stopAll { client.shutdown() }
+        }
     }
 
     @Test
-    fun `a caller of a client whose pool has no free connection fails once the configured acquire timeout is up`() = test {
+    fun `getting a connection from a client whose configured pool has no free connection`() = test {
 
-        val environment = environment(postgres.connectionOptions().schemeLessURI, configuration.poolInitialSize to "1", configuration.poolMaximumSize to "1", configuration.poolAcquireTimeout to ACQUIRE_TIMEOUT.toString())
+        val environment = environment(postgres.connectionOptions().schemeLessURI, configuration.poolMaximumSize to "1", configuration.poolAcquireTimeout to ACQUIRE_TIMEOUT.toString())
         val client = configuration.newClient(environment)
         val onlyConnection = Mono.from(client.connectionFactory.create()).block()!!
 
-        val (query, waited) = measureTimedValue { runCatching { client.sql(VALIDATION_QUERY).fetch().awaitOne() } }
+        try {
+            val (attempt, waited) = measureTimedValue { runCatching { Mono.from(client.connectionFactory.create()).block() } }
 
-        assertThat(query.exceptionOrNull()).isNotNull().isNotInstanceOf<CancellationException>()
-        assertThat(waited).isLessThan(LONGER_THAN_ACQUIRE_TIMEOUT)
-        Mono.from(onlyConnection.close()).block()
-        stopAll { client.shutdown() }
+            assertThat(attempt).failedThrowing<R2dbcTimeoutException>()
+            assertThat(waited).isLessThan(SHORTER_THAN_THE_DEFAULT_ACQUIRE_TIMEOUT)
+        } finally {
+            Mono.from(onlyConnection.close()).block()
+            stopAll { client.shutdown() }
+        }
+    }
+
+    @Test
+    fun `getting a connection from a client whose customizer sets only the pool's maximum size`() = test {
+
+        val environment = environment(postgres.connectionOptions().schemeLessURI, configuration.poolMaximumSize to "10", configuration.poolAcquireTimeout to ACQUIRE_TIMEOUT.toString())
+        val client = configuration.newClient(environment) { option(MAX_SIZE, 1) }
+        val onlyConnection = Mono.from(client.connectionFactory.create()).block()!!
+
+        try {
+            val attempt = runCatching { Mono.from(client.connectionFactory.create()).block() }
+
+            assertThat(attempt).failedThrowing<R2dbcTimeoutException>()
+        } finally {
+            Mono.from(onlyConnection.close()).block()
+            stopAll { client.shutdown() }
+        }
+    }
+
+    @Test
+    fun `creating a client whose customizer makes its pool start empty`() = test {
+
+        val environment = environment(connectionUrl = postgres.connectionOptions().schemeLessURI)
+
+        val readiness = configuration.newClient(environment) { option(INITIAL_SIZE, 0) }.withReadinessCheck().checkReadinessAndShutdown()
+
+        assertThat(readiness).isEqualTo(ReadinessCheckResult.Passed)
+    }
+
+    @Test
+    fun `creating a client from an environment that sets its connection timeout`() = test {
+
+        val environment = environment(connectionUrl = URI(UNREACHABLE_DATABASE_URL), configuration.connectionTimeout to CONNECTION_TIMEOUT.toString())
+
+        val client = configuration.newClient(environment)
+
+        try {
+            assertThat(client.driverConnectTimeout()).isEqualTo(CONNECTION_TIMEOUT.toJavaDuration())
+        } finally {
+            stopAll { client.shutdown() }
+        }
     }
 
     @AfterAll
     fun stopPostgres() = postgres.stop()
 
+    // The Postgres driver keeps the connection timeout it was configured with only internally, so it's read from there.
+    private fun DatabaseClient.driverConnectTimeout(): java.time.Duration {
+
+        val driver = (connectionFactory as Wrapped<*>).unwrap()!!
+        val configuration = driver.javaClass.getDeclaredField("configuration").apply { isAccessible = true }.get(driver)
+        return configuration.javaClass.getDeclaredMethod("getConnectTimeout").apply { isAccessible = true }.invoke(configuration) as java.time.Duration
+    }
+
     private fun environment(connectionUrl: URI, vararg settings: Pair<Key<*>, String>) = Environment.from(mapOf(configuration.url to connectionUrl.toString(), configuration.username to postgres.username, configuration.password to postgres.password, *settings))
 
-    private suspend fun ClientAndCheck<DatabaseClient>.checkReadinessAndShutdown() = coroutineScope { checkReadiness() }.also { stopAll { this@checkReadinessAndShutdown.shutdown() } }
+    private suspend fun ClientAndCheck<DatabaseClient>.checkReadinessAndShutdown() = coroutineScope { checkReadiness(timeout = LONG_ENOUGH) }.also { stopAll { this@checkReadinessAndShutdown.shutdown() } }
 
     private companion object {
         // No database of this name exists, so a client connecting to it is never ready.
@@ -145,16 +204,19 @@ class PostgresClientAndCheckTests : LifecycleManager by LifecycleManager.standar
         // Nothing listens on port 1, so a client connecting there is never ready.
         const val UNREACHABLE_DATABASE_URL = "postgresql://localhost:1/database"
 
+        // Longer than a check of a running database takes, so only the check's own result decides.
+        val LONG_ENOUGH = 10.seconds
+
         // How long a check that doesn't answer runs before it counts as failed: short, so the tests are quick.
         val READINESS_TIMEOUT = 1.seconds
 
-        // How long a caller waits for a free pooled connection: short, so the test is quick.
+        // How long a caller waits for a free pooled connection: far below the default, so the test is quick.
         val ACQUIRE_TIMEOUT = 1.seconds
 
-        // Long enough that a caller failing within it was bounded by the acquire timeout, short of the test's own timeout, so a caller waiting for ever fails here.
-        val LONGER_THAN_ACQUIRE_TIMEOUT = 10.seconds
+        // Above the configured acquire timeout and below the default one, so a caller failing within it was bounded by the configured one.
+        val SHORTER_THAN_THE_DEFAULT_ACQUIRE_TIMEOUT = 5.seconds
 
-        // Any query: the caller fails getting a connection, before it runs.
-        const val VALIDATION_QUERY = "SELECT 1"
+        // A connection timeout other than the default, so seeing it in the driver shows the setting reached it.
+        val CONNECTION_TIMEOUT = 3.seconds
     }
 }

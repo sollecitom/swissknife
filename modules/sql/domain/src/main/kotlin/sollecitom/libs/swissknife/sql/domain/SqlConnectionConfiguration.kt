@@ -1,68 +1,74 @@
 package sollecitom.libs.swissknife.sql.domain
 
+import sollecitom.libs.swissknife.configuration.domain.ConfigurationProblem.InvalidValue
+import sollecitom.libs.swissknife.configuration.domain.ConfigurationProblem.OutOfRange
+import sollecitom.libs.swissknife.configuration.domain.ConfigurationProblem.SetTwice
 import sollecitom.libs.swissknife.configuration.domain.ConfigurationProblems
 import sollecitom.libs.swissknife.configuration.domain.Environment
 import sollecitom.libs.swissknife.configuration.domain.EnvironmentKey
 import sollecitom.libs.swissknife.configuration.domain.Key
+import sollecitom.libs.swissknife.configuration.domain.UnknownKeys
+import sollecitom.libs.swissknife.configuration.domain.durationsInWholeMilliseconds
+import java.net.URI
+import java.net.URLDecoder
+import java.time.format.DateTimeParseException
+import kotlin.text.Charsets.UTF_8
 import kotlin.time.Duration
-import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
+import kotlin.time.toKotlinDuration
 
 /**
- * Where the configuration of a SQL database client sits in the environment, under [root]: where and as whom it connects, and how its connection pool behaves.
- * Each setting with a default has it here, so the policy shows and any source can change it; durations carry their unit, such as `30s`.
+ * Where the configuration of a SQL database client sits in the environment, under [root]: where and as whom it connects, and how long it waits.
+ * Each setting with a default has it here, so the policy shows and any source can change it; durations carry their unit, such as `5s`, between `1ms` and `Int.MAX_VALUE` milliseconds.
+ * A key under [root] that names no setting here is treated as [unknownKeys] says: by default reported, since other software sets keys under a name like `postgres` (Kubernetes service links set `POSTGRES_PORT` and `POSTGRES_SERVICE_HOST`, the Postgres image reads `POSTGRES_PASSWORD`).
  */
-class SqlConnectionConfiguration(val root: String) {
+class SqlConnectionConfiguration(val root: String, private val unknownKeys: UnknownKeys = UnknownKeys.Report) {
 
+    /** Where the database is, without a scheme, such as `postgresql://host:5432/name?sslmode=require`. Its query options that have a setting here (`connectTimeout`, `maxSize`, `maxAcquireTime`) apply when that setting isn't set, and are refused when it is. */
     val url = EnvironmentKey.javaURI().required("$root.connection.url")
     val username = EnvironmentKey.name().required("$root.authentication.username")
     val password = EnvironmentKey.password().required("$root.authentication.password")
 
-    /** How long opening a connection to the database may take before it fails. */
+    /**
+     * How long opening the TCP connection to the database may take before it fails; it doesn't bound the rest of getting a connection (TLS, authentication).
+     * Getting a pooled connection, opening it included, is bounded by the [poolAcquireTimeout], so a connection timeout longer than that never fires.
+     */
     val connectionTimeout = EnvironmentKey.duration().defaulted("$root.connection.timeout", defaultConnectionTimeout)
 
-    /** How many connections the pool opens when it starts. */
-    val poolInitialSize = EnvironmentKey.int().defaulted("$root.pool.initial.size", defaultPoolInitialSize)
-
-    /** The most connections the pool holds at once; a caller asking for one more waits for one to be released. */
+    /** The most connections the pool holds at once; a caller asking for one more waits for one to be released. The pool derives its other sizes from it unless a customizer sets them. */
     val poolMaximumSize = EnvironmentKey.int().defaulted("$root.pool.maximum.size", defaultPoolMaximumSize)
 
-    /** How long a caller waits for a free pooled connection before it fails, instead of waiting for ever on an exhausted pool. */
+    /** How long a caller waits for a pooled connection, opening a new one included, before it fails, instead of waiting for ever on an exhausted pool. */
     val poolAcquireTimeout = EnvironmentKey.duration().defaulted("$root.pool.acquire.timeout", defaultPoolAcquireTimeout)
 
-    /** How long a connection may stay idle in the pool before the pool closes it. */
-    val poolMaximumIdleTime = EnvironmentKey.duration().defaulted("$root.pool.maximum.idle.time", defaultPoolMaximumIdleTime)
-
-    /** The connection options set in [environment]. Refuses, naming every problem at once, a missing or invalid option and a key under [root] that names no setting here. */
+    /** The connection options set in [environment]. Refuses, naming every problem at once, a missing or invalid option, and a key under [root] that names no setting here if [unknownKeys] refuses them. */
     fun options(environment: Environment): SqlConnectionOptions {
 
         val problems = ConfigurationProblems()
-        problems.addUnknownKeys(environment, root = root, settings = settings)
+        problems.addUnknownKeys(environment, root = root, settings = settings, unknownKeys = unknownKeys)
         val options = problems.options(environment)
-        problems.refuseIfAny()
+        problems.reportAndRefuseIfAny()
         return options!!
     }
 
     /**
-     * The client's connection options, and its connection and pool settings, in [environment], each setting with a default at it unless the environment sets it.
-     * Refuses, naming every problem at once, a missing option, a key under [root] that names no setting here, a value that isn't of its setting's type, a duration or size that isn't positive, and an initial size above the maximum size.
+     * The client's connection options and settings in [environment], each setting with a default at it unless the environment or the URL's query options set it.
+     * Refuses, naming every problem at once, a missing option, a value that isn't of its setting's type or is out of its range, a setting given both by its key and by a URL query option, and a key under [root] that names no setting here if [unknownKeys] refuses them.
      */
     fun clientSettings(environment: Environment): SqlClientSettings {
 
         val problems = ConfigurationProblems()
-        problems.addUnknownKeys(environment, root = root, settings = settings)
+        problems.addUnknownKeys(environment, root = root, settings = settings, unknownKeys = unknownKeys)
         val options = problems.options(environment)
-        val connectionTimeout = problems.positive(connectionTimeout, environment)
-        val poolInitialSize = problems.positive(poolInitialSize, environment)
-        val poolMaximumSize = problems.positive(poolMaximumSize, environment)
-        val poolAcquireTimeout = problems.positive(poolAcquireTimeout, environment)
-        val poolMaximumIdleTime = problems.positive(poolMaximumIdleTime, environment)
-        problems.problemIfAbove(poolInitialSize, poolMaximumSize)
-        problems.refuseIfAny()
-        return SqlClientSettings(options!!, connectionTimeout!!, poolInitialSize!!, poolMaximumSize!!, poolAcquireTimeout!!, poolMaximumIdleTime!!)
+        val urlOptions = options?.schemeLessURI?.queryOptions().orEmpty()
+        val connectionTimeout = problems.settingOrUrlOption(connectionTimeout, CONNECT_TIMEOUT_OPTION, urlOptions, environment, durationsInWholeMilliseconds, ::parseIsoDuration)
+        val poolMaximumSize = problems.settingOrUrlOption(poolMaximumSize, MAX_SIZE_OPTION, urlOptions, environment, positiveSizes, String::toIntOrNull)
+        val poolAcquireTimeout = problems.settingOrUrlOption(poolAcquireTimeout, MAX_ACQUIRE_TIME_OPTION, urlOptions, environment, durationsInWholeMilliseconds, ::parseIsoDuration)
+        problems.reportAndRefuseIfAny()
+        return SqlClientSettings(options!!, connectionTimeout!!, poolMaximumSize!!, poolAcquireTimeout!!)
     }
 
-    private val settings: Set<Key<*>> = setOf(url, username, password, connectionTimeout, poolInitialSize, poolMaximumSize, poolAcquireTimeout, poolMaximumIdleTime)
+    private val settings: Set<Key<*>> = setOf(url, username, password, connectionTimeout, poolMaximumSize, poolAcquireTimeout)
 
     private fun ConfigurationProblems.options(environment: Environment): SqlConnectionOptions? {
 
@@ -75,38 +81,49 @@ class SqlConnectionConfiguration(val root: String) {
         }
     }
 
-    @JvmName("positiveDuration")
-    private fun ConfigurationProblems.positive(key: Key<Duration>, environment: Environment): Duration? = collecting { key(environment) }?.let { value ->
-        value.takeIf { it.isPositive() } ?: null.also { add("'${key.name}' must be positive but was $value") }
-    }
+    private fun <VALUE : Comparable<VALUE>> ConfigurationProblems.settingOrUrlOption(key: Key<VALUE>, option: String, urlOptions: Map<String, String>, environment: Environment, accepted: ClosedRange<VALUE>, parse: (String) -> VALUE?): VALUE? {
 
-    @JvmName("positiveSize")
-    private fun ConfigurationProblems.positive(key: Key<Int>, environment: Environment): Int? = collecting { key(environment) }?.let { value ->
-        value.takeIf { it > 0 } ?: null.also { add("'${key.name}' must be positive but was $value") }
-    }
-
-    private fun ConfigurationProblems.problemIfAbove(initialSize: Int?, maximumSize: Int?) {
-
-        if (initialSize != null && maximumSize != null && initialSize > maximumSize) {
-            add("'${poolInitialSize.name}' must be at most '${poolMaximumSize.name}', $maximumSize, but was $initialSize")
+        val inUrl = urlOptions[option] ?: return within(key, environment, accepted)
+        val name = "${url.name}?$option"
+        if (key.isSetIn(environment)) {
+            return null.also { add(SetTwice(setting = key.name, otherName = name)) }
         }
+        val value = parse(inUrl) ?: return null.also { add(InvalidValue(setting = name)) }
+        return when (value) {
+            in accepted -> value
+            else -> null.also { add(OutOfRange(setting = name, value = inUrl, accepts = "at least ${accepted.start} and at most ${accepted.endInclusive}")) }
+        }
+    }
+
+    private fun URI.queryOptions(): Map<String, String> = rawQuery?.split("&")?.filter(String::isNotEmpty)?.associate { option ->
+        val (name, value) = option.split("=", limit = 2).let { it[0] to it.getOrElse(1) { "" } }
+        URLDecoder.decode(name, UTF_8) to URLDecoder.decode(value, UTF_8)
+    }.orEmpty()
+
+    // The URL's query options are R2DBC's, whose durations are ISO-8601, such as `PT5S`.
+    private fun parseIsoDuration(value: String): Duration? = try {
+        java.time.Duration.parse(value).toKotlinDuration()
+    } catch (_: DateTimeParseException) {
+        null
     }
 
     companion object {
 
-        /** How long opening a connection may take, unless configured otherwise: the time the database driver's network layer allows by default, stated here so it shows. */
-        val defaultConnectionTimeout: Duration = 30.seconds
+        /** How long opening the TCP connection may take, unless configured otherwise: shorter than the [defaultPoolAcquireTimeout], so a connection that can't open fails as such, before the wait for it does. */
+        val defaultConnectionTimeout: Duration = 5.seconds
 
-        /** How many connections the pool opens when it starts, unless configured otherwise: the pool library's own default, stated here so it shows. */
-        const val defaultPoolInitialSize: Int = 10
+        /** The most connections the pool holds at once, unless configured otherwise: the pool library's own default when nothing sets it. */
+        val defaultPoolMaximumSize: Int = 10
 
-        /** The most connections the pool holds at once, unless configured otherwise: the pool library's own default, stated here so it shows. */
-        const val defaultPoolMaximumSize: Int = 10
-
-        /** How long a caller waits for a free pooled connection, unless configured otherwise: bounded, where the pool library would wait for ever. */
+        /** How long a caller waits for a pooled connection, unless configured otherwise: bounded, where the pool library would wait for ever. */
         val defaultPoolAcquireTimeout: Duration = 10.seconds
 
-        /** How long a connection may stay idle in the pool, unless configured otherwise: the pool library's own default, stated here so it shows. */
-        val defaultPoolMaximumIdleTime: Duration = 30.minutes
+        // The pool sizes a pool accepts.
+        private val positiveSizes: IntRange = 1..Int.MAX_VALUE
+
+        // R2DBC's names for the URL query options that have a setting here.
+        private const val CONNECT_TIMEOUT_OPTION = "connectTimeout"
+        private const val MAX_SIZE_OPTION = "maxSize"
+        private const val MAX_ACQUIRE_TIME_OPTION = "maxAcquireTime"
     }
 }

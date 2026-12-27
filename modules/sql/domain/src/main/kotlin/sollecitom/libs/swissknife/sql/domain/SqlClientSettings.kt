@@ -3,10 +3,12 @@ package sollecitom.libs.swissknife.sql.domain
 import kotlin.time.Duration
 
 /**
- * How a SQL database client connects and pools its connections: where and as whom it connects ([connectionOptions]), how long opening a connection may take, how many connections the pool opens at start and holds at most, how long a caller waits for a free one, and how long one may stay idle.
- * [SqlConnectionConfiguration.clientSettings] reads them from an environment.
+ * What a SQL database client is created from: where and as whom it connects ([connectionOptions]), how long opening the TCP connection may take, the most connections its pool holds, and how long a caller waits for one.
+ * [SqlConnectionConfiguration.clientSettings] reads them from an environment. It prints its settings but never the connection options, whose URL may carry credentials.
  */
-data class SqlClientSettings(val connectionOptions: SqlConnectionOptions, val connectionTimeout: Duration, val poolInitialSize: Int, val poolMaximumSize: Int, val poolAcquireTimeout: Duration, val poolMaximumIdleTime: Duration) {
+class SqlClientSettings internal constructor(val connectionOptions: SqlConnectionOptions, val connectionTimeout: Duration, val poolMaximumSize: Int, val poolAcquireTimeout: Duration) {
+
+    override fun toString() = "SQL client settings: connection timeout $connectionTimeout, pool maximum size $poolMaximumSize, pool acquire timeout $poolAcquireTimeout"
 
     companion object
 }

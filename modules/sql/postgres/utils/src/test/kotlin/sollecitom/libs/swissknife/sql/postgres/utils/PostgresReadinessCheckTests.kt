@@ -16,6 +16,7 @@ import reactor.core.publisher.Mono
 import sollecitom.libs.swissknife.readiness.domain.ReadinessCheckResult
 import sollecitom.libs.swissknife.readiness.domain.checkReadiness
 import sollecitom.libs.swissknife.test.utils.execution.utils.test
+import kotlin.time.Duration.Companion.seconds
 
 @TestInstance(PER_CLASS)
 class PostgresReadinessCheckTests {
@@ -26,7 +27,7 @@ class PostgresReadinessCheckTests {
         val check = PostgresReadinessCheck(DatabaseClient.create(NeverConnectingConnectionFactory))
         var result: ReadinessCheckResult? = null
 
-        val checking = launch(start = CoroutineStart.UNDISPATCHED) { result = check.checkReadiness() }
+        val checking = launch(start = CoroutineStart.UNDISPATCHED) { result = check.checkReadiness(timeout = LONG_ENOUGH) }
         checking.cancelAndJoin()
 
         assertThat(result).isNull()
@@ -37,5 +38,10 @@ class PostgresReadinessCheckTests {
         override fun create(): Mono<Connection> = Mono.never()
 
         override fun getMetadata() = ConnectionFactoryMetadata { "PostgreSQL" }
+    }
+
+    private companion object {
+        // Longer than the test takes to cancel the check, so only the cancellation ends it.
+        val LONG_ENOUGH = 10.seconds
     }
 }
