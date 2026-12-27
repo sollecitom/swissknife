@@ -14,7 +14,7 @@ interface ServiceModule : Startable, Stoppable {
 }
 
 /**
- * Starts these modules in order of name, logging each one as it starts.
+ * Starts these modules in order of name, logging each one once it has started.
  * The first failure to start stops the sequence and is thrown; the modules started before it stay started.
  */
 suspend fun Iterable<ServiceModule>.start() = sortedBy { it.name.value }.forEach { module ->
