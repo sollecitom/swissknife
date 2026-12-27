@@ -8,12 +8,19 @@ import sollecitom.libs.swissknife.resource.utils.ResourceLoader
 import java.io.File
 import java.io.InputStream
 import java.io.InputStreamReader
+import java.util.Properties
 
 /** First file wins, then JVM properties, OS variables and the supplied defaults. */
 object StandardEnvironment {
-    operator fun invoke(additionalExternalConfigFiles: List<File> = emptyList(), defaultConfiguration: Environment = Environment.EMPTY): Environment {
+
+    /** The process's configuration: [additionalExternalConfigFiles], first wins, then its JVM properties, its environment variables and [defaultConfiguration]. */
+    operator fun invoke(additionalExternalConfigFiles: List<File> = emptyList(), defaultConfiguration: Environment = Environment.EMPTY): Environment = invoke(additionalExternalConfigFiles, defaultConfiguration, jvmProperties = System.getProperties(), variables = System.getenv())
+
+    /** The configuration of [additionalExternalConfigFiles], first wins, then [jvmProperties], [variables] and [defaultConfiguration], layered as a process's are; a test passes its own instead of the process's. */
+    operator fun invoke(additionalExternalConfigFiles: List<File>, defaultConfiguration: Environment, jvmProperties: Properties, variables: Map<String, String>): Environment {
         val defaults = defaultConfiguration.keys().associateWith { defaultConfiguration[it]!! }
-        val standard = HttpEnvironment.JVM_PROPERTIES overrides HttpEnvironment.ENV overrides MapEnvironment.from(defaults.toProperties())
+        // Built through http4k's own Environment factories: touching its MapEnvironment first fails initialising their classes.
+        val standard = HttpEnvironment.from(jvmProperties.stringPropertyNames().associateWith(jvmProperties::getProperty)) overrides HttpEnvironment.from(variables) overrides HttpEnvironment.from(defaults)
         val composed = additionalExternalConfigFiles.foldRight(standard) { file, fallback ->
             file.inputStream().use(::yaml) overrides fallback
         }

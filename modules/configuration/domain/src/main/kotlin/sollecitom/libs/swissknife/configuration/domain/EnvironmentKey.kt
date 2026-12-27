@@ -6,7 +6,7 @@ import sollecitom.libs.swissknife.core.domain.text.Name
 import java.net.URI
 import kotlin.time.Duration
 
-/** A typed lookup. Parse errors name the key and never echo its value. */
+/** A typed lookup. A missing or unreadable value is refused with a [ConfigurationRefused] naming the key, never echoing the value. */
 class Key<out T> internal constructor(val name: String, private val read: (String?) -> T) {
     val environmentName: String get() = name.replace('.', '_').replace('-', '_').uppercase()
     operator fun invoke(environment: Environment): T = read(environment[name])
@@ -19,11 +19,11 @@ class KeyType<T : Any>(private val parse: (String) -> T) {
     private fun decode(name: String, value: String): T = try {
         parse(value)
     } catch (_: IllegalArgumentException) {
-        throw IllegalArgumentException("invalid configuration value for '$name'")
+        throw ConfigurationRefused(listOf(ConfigurationProblem.InvalidValue(name)))
     }
 
     fun required(name: String) = Key(name) { raw ->
-        decode(name, requireNotNull(raw) { "missing configuration value for '$name'" })
+        decode(name, raw ?: throw ConfigurationRefused(listOf(ConfigurationProblem.MissingValue(name))))
     }
 
     fun optional(name: String) = Key(name) { raw -> raw?.let { decode(name, it) } }

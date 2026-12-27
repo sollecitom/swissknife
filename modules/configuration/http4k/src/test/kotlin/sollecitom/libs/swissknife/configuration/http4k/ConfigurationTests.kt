@@ -1,16 +1,21 @@
 package sollecitom.libs.swissknife.configuration.http4k
 
 import assertk.assertThat
-import assertk.assertions.hasMessage
+import assertk.assertions.containsExactly
+import assertk.assertions.containsExactlyInAnyOrder
 import assertk.assertions.isEqualTo
-import assertk.assertions.isFailure
-import assertk.assertions.isInstanceOf
+import assertk.assertions.prop
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.TestInstance
 import org.junit.jupiter.api.TestInstance.Lifecycle.PER_CLASS
 import org.junit.jupiter.api.io.TempDir
 import java.net.URI
+import sollecitom.libs.swissknife.configuration.domain.ConfigurationProblem
 import sollecitom.libs.swissknife.configuration.domain.ConfigurationProblems
+import sollecitom.libs.swissknife.configuration.domain.ConfigurationRefused
+import sollecitom.libs.swissknife.configuration.domain.UnknownKeys
+import sollecitom.libs.swissknife.test.utils.assertions.failedThrowing
+import java.util.Properties
 import sollecitom.libs.swissknife.configuration.domain.ConfigurationSection
 import sollecitom.libs.swissknife.configuration.domain.Environment
 import sollecitom.libs.swissknife.configuration.domain.EnvironmentKey
@@ -24,18 +29,26 @@ class ConfigurationTests {
     fun `file precedence and typed keys work through the public environment`(@TempDir directory: Path) {
         val first = Files.writeString(directory.resolve("one.yml"), "service:\n  port: 8081\n")
         val second = Files.writeString(directory.resolve("two.yml"), "service:\n  port: 8082\n")
-        val env = StandardEnvironment(listOf(first.toFile(), second.toFile()), Environment.from("SERVICE_PORT" to "8083"))
+        val env = StandardEnvironment(listOf(first.toFile(), second.toFile()), Environment.from("SERVICE_PORT" to "8083"), jvmProperties = Properties(), variables = emptyMap())
         assertThat(EnvironmentKey.servicePort(env).value).isEqualTo(8081)
         assertThat(env["SERVICE_PORT"]).isEqualTo("8081")
     }
 
     @Test
-    fun `a misspelt key under a configured root is refused through the public environment`(@TempDir directory: Path) {
+    fun `attempting to read a misspelt key from a file, a JVM property and a variable under a root that refuses unknown keys`(@TempDir directory: Path) {
+
         val file = Files.writeString(directory.resolve("client.yml"), "client:\n  timeout: 5s\n  timout: 6s\n")
-        val env = StandardEnvironment(listOf(file.toFile()))
+        val jvmProperties = Properties().apply { setProperty("client.tmeout", "7s") }
+        val environment = StandardEnvironment(listOf(file.toFile()), Environment.EMPTY, jvmProperties = jvmProperties, variables = mapOf("CLIENT_TIMEOT" to "8s"))
         val timeout = EnvironmentKey.duration().required("client.timeout")
-        val reading = runCatching { ConfigurationProblems().apply { addUnknownKeys(env, root = "client", settings = setOf(timeout)) }.refuseIfAny() }
-        assertThat(reading).isFailure().hasMessage("'client-timout' names no setting under 'client'; the settings there are client.timeout")
+
+        val attempt = runCatching { ConfigurationProblems().apply { addUnknownKeys(environment, root = "client", settings = setOf(timeout), unknownKeys = UnknownKeys.Refuse) }.reportAndRefuseIfAny() }
+
+        assertThat(attempt).failedThrowing<ConfigurationRefused>().prop(ConfigurationRefused::problems).containsExactlyInAnyOrder(
+            ConfigurationProblem.UnknownSetting(key = "client-timout", root = "client"),
+            ConfigurationProblem.UnknownSetting(key = "client-tmeout", root = "client"),
+            ConfigurationProblem.UnknownSetting(key = "client-timeot", root = "client"),
+        )
     }
 
     @Test
@@ -43,7 +56,7 @@ class ConfigurationTests {
         val defaulted = EnvironmentKey.string().defaulted("choice", "automatic")
         assertThat(defaulted(Environment.EMPTY)).isEqualTo("automatic")
         assertThat(runCatching { EnvironmentKey.randomSeed(Environment.from("RANDOM_SEED" to "secret")) })
-            .isFailure().hasMessage("invalid configuration value for 'random.seed'")
+            .failedThrowing<ConfigurationRefused>().prop(ConfigurationRefused::problems).containsExactly(ConfigurationProblem.InvalidValue(setting = "random.seed"))
     }
 
     @Test
@@ -72,7 +85,7 @@ class ConfigurationTests {
 
         val readingAttempt = runCatching { MyConfiguration.from(environment) }
 
-        assertThat(readingAttempt).isFailure().isInstanceOf<IllegalArgumentException>().hasMessage("invalid configuration value for 'service.port'")
+        assertThat(readingAttempt).failedThrowing<ConfigurationRefused>().prop(ConfigurationRefused::problems).containsExactly(ConfigurationProblem.InvalidValue(setting = "service.port"))
     }
 
     @Test
@@ -84,7 +97,7 @@ class ConfigurationTests {
 
         val readingAttempt = runCatching { MyConfiguration.from(environment) }
 
-        assertThat(readingAttempt).isFailure().isInstanceOf<IllegalArgumentException>().hasMessage("missing configuration value for 'service.port'")
+        assertThat(readingAttempt).failedThrowing<ConfigurationRefused>().prop(ConfigurationRefused::problems).containsExactly(ConfigurationProblem.MissingValue(setting = "service.port"))
     }
 
     @Test
@@ -104,7 +117,7 @@ class ConfigurationTests {
         )
 
         val defaultConfiguration = Environment.from(MyConfigurationAdapter.servicePortKey to "$servicePortValue")
-        val environment = StandardEnvironment(listOf(configurationFilePath.toFile()), defaultConfiguration)
+        val environment = StandardEnvironment(listOf(configurationFilePath.toFile()), defaultConfiguration, jvmProperties = Properties(), variables = emptyMap())
 
         val configuration = MyConfiguration.from(environment)
         val servicePort = configuration.servicePort

@@ -1,0 +1,30 @@
+package sollecitom.libs.swissknife.configuration.domain
+
+/** A problem found reading configuration, naming the setting or key it's about; it prints as a sentence saying so, never printing a value it was given unless it's a bound it falls outside. */
+sealed interface ConfigurationProblem {
+
+    /** A setting with no default that nothing sets. */
+    data class MissingValue(val setting: String) : ConfigurationProblem {
+        override fun toString() = "missing configuration value for '$setting'"
+    }
+
+    /** A value its setting can't read, such as a duration without its unit; the value itself isn't kept, since it may be a secret. */
+    data class InvalidValue(val setting: String) : ConfigurationProblem {
+        override fun toString() = "invalid configuration value for '$setting'"
+    }
+
+    /** A value its setting reads but doesn't accept, such as a timeout of zero, with the values it [accepts]. */
+    data class OutOfRange(val setting: String, val value: String, val accepts: String) : ConfigurationProblem {
+        override fun toString() = "'$setting' must be $accepts but was $value"
+    }
+
+    /** A key under [root], as the environment spells it, that names no setting there. */
+    data class UnknownSetting(val key: String, val root: String) : ConfigurationProblem {
+        override fun toString() = "'$key' names no setting under '$root'"
+    }
+
+    /** One setting given twice, by its [setting] name and by [otherName], such as a library's own name for it. */
+    data class SetTwice(val setting: String, val otherName: String) : ConfigurationProblem {
+        override fun toString() = "'$setting' and '$otherName' set the same setting: set only '$setting'"
+    }
+}

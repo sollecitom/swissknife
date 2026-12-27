@@ -5,5 +5,9 @@ plugins {
 
 dependencies {
     api(projects.coreDomain)
+
+    implementation(projects.loggerCore)
+
     testImplementation(projects.testUtils)
+    testImplementation(projects.loggerTestUtils)
 }
