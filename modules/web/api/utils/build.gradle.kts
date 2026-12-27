@@ -13,6 +13,7 @@ dependencies {
     api(projects.configurationDomain)
     api(projects.correlationLoggingUtils)
     api(projects.dddDomain)
+    api(projects.readinessDomain)
     api(projects.serviceReadinessHttp4k)
     api(projects.webApiDomain)
 

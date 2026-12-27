@@ -13,6 +13,7 @@ import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.TestInstance
 import org.junit.jupiter.api.TestInstance.Lifecycle.PER_CLASS
 import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.seconds
 
 @TestInstance(PER_CLASS)
 class Http4kReadinessCheckTests {
@@ -38,11 +39,21 @@ class Http4kReadinessCheckTests {
     }
 
     @Test
+    fun `several components' checks that don't answer in time report not ready`() {
+
+        val components = setOf(readinessAware(Name("database")) { awaitCancellation() }, readinessAware(Name("broker")) { awaitCancellation() })
+
+        val passes = components.http4kReadinessChecks(timeout = 100.milliseconds).map { check -> check().pass }
+
+        assertThat(passes).isEqualTo(listOf(false, false))
+    }
+
+    @Test
     fun `turning several components into checks`() {
 
         val components = setOf(readinessAware(Name("database")) { ReadinessCheckResult.Passed }, readinessAware(Name("broker")) { ReadinessCheckResult.Failed("unreachable") })
 
-        val passByName = components.http4kReadinessChecks.associate { check -> check.name to check().pass }
+        val passByName = components.http4kReadinessChecks(timeout = LONG_ENOUGH).associate { check -> check.name to check().pass }
 
         assertThat(passByName).isEqualTo(mapOf("database" to true, "broker" to false))
     }
@@ -50,5 +61,10 @@ class Http4kReadinessCheckTests {
     private fun readinessAware(name: Name = Name("check"), check: suspend CoroutineScope.() -> ReadinessCheckResult) = object : ReadinessAware {
         override val readinessCheckName = name
         override val readinessCheck = check
+    }
+
+    private companion object {
+        // Longer than any of these checks takes to answer, so only their own results decide.
+        val LONG_ENOUGH = 5.seconds
     }
 }

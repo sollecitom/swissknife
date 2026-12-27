@@ -16,8 +16,8 @@ fun ReadinessAware.http4kReadinessCheckWithModuleName(moduleName: Name, timeout:
 
 val ReadinessAware.http4kReadinessCheck: Http4kReadinessCheck get() = Http4kReadinessCheckAdapter(adapter = this)
 
-/** One Http4k readiness check for each of these components. */
-val Iterable<ReadinessAware>.http4kReadinessChecks: Set<Http4kReadinessCheck> get() = map { it.http4kReadinessCheck }.toSet()
+/** One Http4k readiness check for each of these components, each counting as failed if it doesn't answer within [timeout]. */
+fun Iterable<ReadinessAware>.http4kReadinessChecks(timeout: Duration): Set<Http4kReadinessCheck> = map { Http4kReadinessCheckAdapter(adapter = it, timeout = timeout) }.toSet()
 
 private class Http4kReadinessCheckAdapter(private val adapter: ReadinessAware, moduleName: Name? = null, private val timeout: Duration = defaultReadinessTimeout) : Http4kReadinessCheck {
 
