@@ -9,7 +9,7 @@ import kotlin.time.Duration.Companion.seconds
 class ProcessHalter(
     private val exit: (status: Int) -> Unit = ::exitProcess,
     private val forceHalt: (status: Int) -> Unit = Runtime.getRuntime()::halt,
-    private val shutdownGracePeriod: Duration = 30.seconds
+    private val shutdownGracePeriod: Duration = defaultShutdownGracePeriod
 ) {
 
     fun halt(reason: Throwable) {
@@ -24,6 +24,11 @@ class ProcessHalter(
 
     companion object : Loggable() {
         const val HALTED_STATUS = 1
+
+        /** How long a halted process waits for an orderly exit before it's forced to stop, unless configured otherwise. */
+        val defaultShutdownGracePeriod = 30.seconds
+
+        // Declared after the default it reads, which would otherwise still be zero.
         val system = ProcessHalter()
     }
 }

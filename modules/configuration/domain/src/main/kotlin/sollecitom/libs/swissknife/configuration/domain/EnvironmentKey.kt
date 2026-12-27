@@ -4,6 +4,7 @@ import sollecitom.libs.swissknife.core.domain.networking.RequestedPort
 import sollecitom.libs.swissknife.core.domain.security.Password
 import sollecitom.libs.swissknife.core.domain.text.Name
 import java.net.URI
+import kotlin.time.Duration
 
 /** A typed lookup. Parse errors name the key and never echo its value. */
 class Key<out T> internal constructor(val name: String, private val read: (String?) -> T) {
@@ -31,6 +32,8 @@ object EnvironmentKey {
     fun javaURI() = KeyType(URI::create)
     fun name() = KeyType(::Name)
     fun password() = KeyType(::Password)
+    /** A duration with its unit, such as `30s`, `1m 30s` or `PT30S`. */
+    fun duration() = KeyType(Duration::parse)
     private val port = KeyType { RequestedPort(it.toInt()) }
     val servicePort = port.required("service.port")
     val healthPort = port.required("health.port")
