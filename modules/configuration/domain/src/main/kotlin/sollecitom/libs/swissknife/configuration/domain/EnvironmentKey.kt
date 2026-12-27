@@ -10,6 +10,9 @@ import kotlin.time.Duration
 class Key<out T> internal constructor(val name: String, private val read: (String?) -> T) {
     val environmentName: String get() = name.replace('.', '_').replace('-', '_').uppercase()
     operator fun invoke(environment: Environment): T = read(environment[name])
+
+    /** Whether [environment] gives this key a value, rather than leaving it to its default. */
+    fun isSetIn(environment: Environment): Boolean = environment[name] != null
 }
 
 class KeyType<T : Any>(private val parse: (String) -> T) {
@@ -34,6 +37,8 @@ object EnvironmentKey {
     fun password() = KeyType(::Password)
     /** A duration with its unit, such as `30s`, `1m 30s` or `PT30S`. */
     fun duration() = KeyType(Duration::parse)
+    /** A whole number, such as a size or a count. */
+    fun int() = KeyType(String::toInt)
     private val port = KeyType { RequestedPort(it.toInt()) }
     val servicePort = port.required("service.port")
     val healthPort = port.required("health.port")
