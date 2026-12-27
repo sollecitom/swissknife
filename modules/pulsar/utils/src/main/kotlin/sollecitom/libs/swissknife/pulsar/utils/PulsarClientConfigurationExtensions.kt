@@ -22,5 +22,5 @@ private fun PulsarClientSettings.clientBuilder(): ClientBuilder = PulsarClient.b
     .operationTimeout(operationTimeout.inWholePulsarMilliseconds, MILLISECONDS)
     .lookupTimeout(lookupTimeout.inWholePulsarMilliseconds, MILLISECONDS)
 
-// The settings refuse a timeout too long for an Int of milliseconds, so this never overflows.
+// The settings accept only timeouts from 1ms to Int.MAX_VALUE milliseconds, so this is never 0 and never overflows.
 private val Duration.inWholePulsarMilliseconds: Int get() = inWholeMilliseconds.toInt()

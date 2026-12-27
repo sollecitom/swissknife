@@ -5,9 +5,11 @@ import kotlin.time.Duration
 
 /**
  * What a Pulsar client is created from: the [brokerUrl], its timeouts, and [otherSettings], the rest of Pulsar's own client settings, by the names Pulsar's `ClientBuilder.loadConf` accepts.
- * [PulsarClientConfiguration.settings] reads them from an environment.
+ * [PulsarClientConfiguration.settings] reads them from an environment. It prints the names of [otherSettings] but never their values, which may be credentials such as `authParams`.
  */
-data class PulsarClientSettings(val brokerUrl: URI, val connectionTimeout: Duration, val operationTimeout: Duration, val lookupTimeout: Duration, val otherSettings: Map<String, String>) {
+class PulsarClientSettings internal constructor(val brokerUrl: URI, val connectionTimeout: Duration, val operationTimeout: Duration, val lookupTimeout: Duration, val otherSettings: Map<String, String>) {
+
+    override fun toString() = "Pulsar client settings: broker $brokerUrl, connection timeout $connectionTimeout, operation timeout $operationTimeout, lookup timeout $lookupTimeout, other settings ${otherSettings.keys.sorted()}"
 
     companion object {
 

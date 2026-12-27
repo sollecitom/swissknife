@@ -83,7 +83,7 @@ class PulsarClientAndCheckTests : LifecycleManager by LifecycleManager.standard 
     @AfterAll
     fun stopPulsar() = pulsar.stop()
 
-    private suspend fun ClientAndCheck<PulsarClient>.checkReadinessAndShutdown() = coroutineScope { checkReadiness() }.also { stopAll { this@checkReadinessAndShutdown.shutdown() } }
+    private suspend fun ClientAndCheck<PulsarClient>.checkReadinessAndShutdown() = coroutineScope { checkReadiness(timeout = LONG_ENOUGH) }.also { stopAll { this@checkReadinessAndShutdown.shutdown() } }
 
     private companion object {
         // Nothing listens on port 1, so a client using this URL is never ready.
@@ -94,6 +94,9 @@ class PulsarClientAndCheckTests : LifecycleManager by LifecycleManager.standard 
 
         // Long enough that only the client's lookup timeout can end the check: the readiness timeout firing would give a different failure.
         val LONGER_THAN_LOOKUP_TIMEOUT = 10.seconds
+
+        // Longer than a check of a running broker takes, so only the check's own result decides.
+        val LONG_ENOUGH = 10.seconds
 
         // How long a check that never answers runs before it counts as failed: short, so the test is quick.
         val READINESS_TIMEOUT = 1.seconds

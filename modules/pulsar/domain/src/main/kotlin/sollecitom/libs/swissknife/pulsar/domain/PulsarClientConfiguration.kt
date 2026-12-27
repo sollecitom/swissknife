@@ -1,19 +1,25 @@
 package sollecitom.libs.swissknife.pulsar.domain
 
+import sollecitom.libs.swissknife.configuration.domain.ConfigurationProblem.InvalidValue
+import sollecitom.libs.swissknife.configuration.domain.ConfigurationProblem.OutOfRange
+import sollecitom.libs.swissknife.configuration.domain.ConfigurationProblem.SetTwice
 import sollecitom.libs.swissknife.configuration.domain.ConfigurationProblems
 import sollecitom.libs.swissknife.configuration.domain.Environment
 import sollecitom.libs.swissknife.configuration.domain.EnvironmentKey
 import sollecitom.libs.swissknife.configuration.domain.Key
-import sollecitom.libs.swissknife.configuration.domain.configurationPropertiesUnderRoot
+import sollecitom.libs.swissknife.configuration.domain.UnknownKeys
+import sollecitom.libs.swissknife.configuration.domain.durationsInWholeMilliseconds
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 
 /**
  * Where the configuration of a Pulsar client sits in the environment, under [root]: the broker's URL, the client's timeouts, and any other of Pulsar's own client settings under [settingsRoot].
- * Each timeout is a duration with its unit, such as `30s`, and has its default here, so the policy shows and any source can change it.
+ * Each timeout is a duration with its unit, such as `30s`, between `1ms` and `Int.MAX_VALUE` milliseconds, and has its default here, so the policy shows and any source can change it.
+ * A key under [root] that names no setting here is treated as [unknownKeys] says: by default reported, since other software sets keys under a name like `pulsar` (Kubernetes service links set `PULSAR_BROKER_PORT` and the like, Pulsar's own JVM properties sit under `pulsar.`).
+ * Pulsar's own settings under [settingsRoot] are always refused when Pulsar doesn't know them.
  */
-class PulsarClientConfiguration(val root: String) {
+class PulsarClientConfiguration(val root: String, private val unknownKeys: UnknownKeys = UnknownKeys.Report) {
 
     /** The URL of the broker the client connects to. */
     val brokerUrl = EnvironmentKey.javaURI().required("$root.broker.url")
@@ -35,44 +41,40 @@ class PulsarClientConfiguration(val root: String) {
 
     /**
      * The client's settings in [environment], each typed one at its default unless the environment sets it.
-     * Refuses, naming every problem at once, a key under [root] that names no setting here, a setting Pulsar doesn't know, a timeout that isn't positive or is too long for Pulsar, and a setting given both by its key here and by Pulsar's own name under [settingsRoot].
-     * A setting given only by Pulsar's own name, a timeout in milliseconds, still applies.
+     * Refuses, naming every problem at once, a setting Pulsar doesn't know under [settingsRoot], a timeout outside its range, and a setting given both by its key here and by Pulsar's own name, `serviceUrl` for [brokerUrl] among them.
+     * A timeout given only by Pulsar's own name, in milliseconds, still applies; [brokerUrl] is required, so `serviceUrl` is always refused.
      */
     fun settings(environment: Environment): PulsarClientSettings {
 
         val problems = ConfigurationProblems()
-        problems.addUnknownKeys(environment, root = root, settings = setOf(brokerUrl, connectionTimeout, operationTimeout, lookupTimeout), nestedRoots = setOf(settingsRoot))
-        val given = problems.collecting { environment.configurationPropertiesUnderRoot(root = settingsRoot, knownNames = PulsarClientSettings.names) }.orEmpty()
+        problems.addUnknownKeys(environment, root = root, settings = setOf(brokerUrl, connectionTimeout, operationTimeout, lookupTimeout), unknownKeys = unknownKeys, nestedRoots = setOf(settingsRoot))
+        val given = problems.propertiesUnderRoot(environment, root = settingsRoot, knownNames = PulsarClientSettings.names)
         val brokerUrl = problems.brokerUrl(environment, given)
         val connectionTimeout = problems.timeout(connectionTimeout, CONNECTION_TIMEOUT_NAME, environment, given)
         val operationTimeout = problems.timeout(operationTimeout, OPERATION_TIMEOUT_NAME, environment, given)
         val lookupTimeout = problems.timeout(lookupTimeout, LOOKUP_TIMEOUT_NAME, environment, given)
-        problems.refuseIfAny()
+        problems.reportAndRefuseIfAny()
         return PulsarClientSettings(brokerUrl!!, connectionTimeout!!, operationTimeout!!, lookupTimeout!!, otherSettings = given - typedPulsarNames)
     }
 
     private fun ConfigurationProblems.brokerUrl(environment: Environment, given: Map<String, String>) = when {
-        SERVICE_URL_NAME in given && brokerUrl.isSetIn(environment) -> null.also { add(givenTwice(brokerUrl, SERVICE_URL_NAME)) }
+        SERVICE_URL_NAME in given && brokerUrl.isSetIn(environment) -> null.also { add(SetTwice(setting = brokerUrl.name, otherName = "$settingsRoot.$SERVICE_URL_NAME")) }
         else -> collecting { brokerUrl(environment) }
     }
 
     private fun ConfigurationProblems.timeout(key: Key<Duration>, pulsarName: String, environment: Environment, given: Map<String, String>): Duration? {
 
-        val givenInMilliseconds = given[pulsarName] ?: return collecting { key(environment) }?.let { accepted(it, key.name) }
-        if (key.isSetIn(environment)) {
-            return null.also { add(givenTwice(key, pulsarName)) }
-        }
+        val givenInMilliseconds = given[pulsarName] ?: return within(key, environment, accepted = durationsInWholeMilliseconds)
         val name = "$settingsRoot.$pulsarName"
-        val timeout = givenInMilliseconds.toLongOrNull()?.milliseconds ?: return null.also { add("invalid configuration value for '$name'") }
-        return accepted(timeout, name)
+        if (key.isSetIn(environment)) {
+            return null.also { add(SetTwice(setting = key.name, otherName = name)) }
+        }
+        val timeout = givenInMilliseconds.toLongOrNull()?.milliseconds ?: return null.also { add(InvalidValue(setting = name)) }
+        return when (timeout) {
+            in durationsInWholeMilliseconds -> timeout
+            else -> null.also { add(OutOfRange(setting = name, value = givenInMilliseconds, accepts = "at least 1 and at most ${Int.MAX_VALUE}")) }
+        }
     }
-
-    private fun ConfigurationProblems.accepted(timeout: Duration, name: String): Duration? = when {
-        timeout.isPositive() && timeout <= longestTimeout -> timeout
-        else -> null.also { add("'$name' must be positive and at most $longestTimeout but was $timeout") }
-    }
-
-    private fun givenTwice(key: Key<*>, pulsarName: String) = "'${key.name}' and '$settingsRoot.$pulsarName' set the same setting: set only '${key.name}'"
 
     companion object {
 
@@ -84,9 +86,6 @@ class PulsarClientConfiguration(val root: String) {
 
         /** How long a client waits for a topic lookup, unless configured otherwise: the same as the [defaultOperationTimeout], stated on its own since Pulsar doesn't derive one from the other once settings are loaded. */
         val defaultLookupTimeout: Duration = defaultOperationTimeout
-
-        // Pulsar takes its timeouts as a whole number of milliseconds that fits in an Int.
-        private val longestTimeout: Duration = Int.MAX_VALUE.milliseconds
 
         // Pulsar's own names for the settings that have typed keys here.
         private const val SERVICE_URL_NAME = "serviceUrl"
