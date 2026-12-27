@@ -5,7 +5,7 @@ import assertk.assertions.containsOnly
 import assertk.assertions.isEqualTo
 import assertk.assertions.isNull
 import sollecitom.libs.swissknife.core.test.utils.testProvider
-import sollecitom.libs.swissknife.core.utils.CoreDataGenerator
+import sollecitom.libs.swissknife.core.utils.Generators
 import sollecitom.libs.swissknife.json.test.utils.containsSameEntriesAs
 import sollecitom.libs.swissknife.jwt.domain.JwtContentEncryptionAlgorithm
 import sollecitom.libs.swissknife.jwt.domain.MLDSA
@@ -52,7 +52,7 @@ import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 
 @TestInstance(PER_CLASS)
-class JwtExampleTests : CoreDataGenerator by CoreDataGenerator.testProvider {
+class JwtExampleTests : Generators by Generators.testProvider {
 
     init {
         configureLogging(defaultMinimumLoggingLevel = LoggingLevel.INFO)

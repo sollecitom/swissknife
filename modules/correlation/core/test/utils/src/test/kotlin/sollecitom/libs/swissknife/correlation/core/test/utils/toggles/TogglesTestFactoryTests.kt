@@ -2,7 +2,7 @@ package sollecitom.libs.swissknife.correlation.core.test.utils.toggles
 
 import assertk.assertThat
 import sollecitom.libs.swissknife.core.test.utils.testProvider
-import sollecitom.libs.swissknife.core.utils.CoreDataGenerator
+import sollecitom.libs.swissknife.core.utils.Generators
 import sollecitom.libs.swissknife.correlation.core.domain.toggles.BooleanToggleValue
 import sollecitom.libs.swissknife.correlation.core.domain.toggles.DecimalToggleValue
 import sollecitom.libs.swissknife.correlation.core.domain.toggles.EnumToggleValue
@@ -14,7 +14,7 @@ import org.junit.jupiter.api.TestInstance.Lifecycle.PER_CLASS
 import sollecitom.libs.swissknife.core.domain.identity.factory.invoke
 
 @TestInstance(PER_CLASS)
-class TogglesTestFactoryTests : CoreDataGenerator by CoreDataGenerator.testProvider {
+class TogglesTestFactoryTests : Generators by Generators.testProvider {
 
     @Test
     fun `with given values`() {

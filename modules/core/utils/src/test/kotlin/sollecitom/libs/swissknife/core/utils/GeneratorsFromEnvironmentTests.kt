@@ -13,7 +13,7 @@ import kotlin.time.Clock
 import kotlin.time.Instant
 
 @TestInstance(PER_CLASS)
-class CoreDataGeneratorProviderTests {
+class GeneratorsFromEnvironmentTests {
 
     private val fixedClock = object : Clock {
         override fun now() = Instant.parse("2026-10-07T12:00:00Z")
@@ -24,8 +24,8 @@ class CoreDataGeneratorProviderTests {
 
         val seed = 42L.toByteArray()
 
-        val first = CoreDataGenerator.provider(environment = Environment.EMPTY, clock = fixedClock, randomSeed = seed).newId.let { listOf(it(), it.external()) }
-        val second = CoreDataGenerator.provider(environment = Environment.EMPTY, clock = fixedClock, randomSeed = seed).newId.let { listOf(it(), it.external()) }
+        val first = Generators.from(environment = Environment.EMPTY, clock = fixedClock, randomSeed = seed).newId.let { listOf(it(), it.external()) }
+        val second = Generators.from(environment = Environment.EMPTY, clock = fixedClock, randomSeed = seed).newId.let { listOf(it(), it.external()) }
 
         assertThat(first).isEqualTo(second)
     }
@@ -35,8 +35,8 @@ class CoreDataGeneratorProviderTests {
 
         val environment = Environment.from("random.seed" to "42")
 
-        val first = CoreDataGenerator.provider(environment = environment, clock = fixedClock).newId()
-        val second = CoreDataGenerator.provider(environment = environment, clock = fixedClock).newId()
+        val first = Generators.from(environment = environment, clock = fixedClock).newId()
+        val second = Generators.from(environment = environment, clock = fixedClock).newId()
 
         assertThat(first).isEqualTo(second)
     }
@@ -44,8 +44,8 @@ class CoreDataGeneratorProviderTests {
     @Test
     fun `without a configured seed ids are not reproducible`() {
 
-        val first = CoreDataGenerator.provider(environment = Environment.EMPTY, clock = fixedClock).newId.let { listOf(it(), it.external()) }
-        val second = CoreDataGenerator.provider(environment = Environment.EMPTY, clock = fixedClock).newId.let { listOf(it(), it.external()) }
+        val first = Generators.from(environment = Environment.EMPTY, clock = fixedClock).newId.let { listOf(it(), it.external()) }
+        val second = Generators.from(environment = Environment.EMPTY, clock = fixedClock).newId.let { listOf(it(), it.external()) }
 
         assertThat(first[0]).isNotEqualTo(second[0])
         assertThat(first[1]).isNotEqualTo(second[1])

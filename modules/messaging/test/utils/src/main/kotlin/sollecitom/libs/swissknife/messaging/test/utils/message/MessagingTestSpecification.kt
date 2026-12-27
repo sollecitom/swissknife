@@ -5,7 +5,7 @@ import assertk.assertions.hasSameSizeAs
 import assertk.assertions.isEqualTo
 import sollecitom.libs.swissknife.core.domain.text.Name
 import sollecitom.libs.swissknife.core.test.utils.text.random
-import sollecitom.libs.swissknife.core.utils.CoreDataGenerator
+import sollecitom.libs.swissknife.core.utils.Generators
 import sollecitom.libs.swissknife.messaging.domain.message.Message
 import sollecitom.libs.swissknife.messaging.domain.message.OutboundMessage
 import sollecitom.libs.swissknife.messaging.domain.message.consumer.MessageConsumer
@@ -22,7 +22,7 @@ import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
 
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
-interface MessagingTestSpecification : CoreDataGenerator {
+interface MessagingTestSpecification : Generators {
 
     val timeout: Duration get() = 30.seconds
 

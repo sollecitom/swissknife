@@ -13,7 +13,7 @@ import kotlin.random.Random
 import kotlin.random.asKotlinRandom
 import java.time.Clock as JavaClock
 
-internal class CoreDataGeneratorProvider(private val environment: Environment, initialisedClock: Clock? = null, randomSeed: ByteArray? = null) : Loggable(), CoreDataGenerator {
+internal class GeneratorsFromEnvironment(private val environment: Environment, initialisedClock: Clock? = null, randomSeed: ByteArray? = null) : Loggable(), Generators {
 
     override val secureRandom: SecureRandom = (randomSeed ?: configuredSeed())?.let(::seededSecureRandom) ?: SecureRandom()
     override val random: Random = secureRandom.asKotlinRandom()
@@ -41,5 +41,5 @@ internal class CoreDataGeneratorProvider(private val environment: Environment, i
     }
 }
 
-/** Creates a [CoreDataGenerator] initialized from the given environment, clock, and optional random seed. */
-fun CoreDataGenerator.Companion.provider(environment: Environment = Environment.from(System.getProperties(), System.getenv()), clock: Clock? = null, randomSeed: ByteArray? = null): CoreDataGenerator = CoreDataGeneratorProvider(environment = environment, initialisedClock = clock, randomSeed = randomSeed)
+/** Creates a [Generators] initialized from the given environment, clock, and optional random seed. */
+fun Generators.Companion.from(environment: Environment = Environment.from(System.getProperties(), System.getenv()), clock: Clock? = null, randomSeed: ByteArray? = null): Generators = GeneratorsFromEnvironment(environment = environment, initialisedClock = clock, randomSeed = randomSeed)

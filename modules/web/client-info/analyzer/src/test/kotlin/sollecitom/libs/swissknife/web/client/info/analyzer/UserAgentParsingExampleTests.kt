@@ -5,13 +5,13 @@ import assertk.assertions.isEqualTo
 import assertk.assertions.isNotNull
 import assertk.assertions.isNull
 import sollecitom.libs.swissknife.core.test.utils.testProvider
-import sollecitom.libs.swissknife.core.utils.CoreDataGenerator
+import sollecitom.libs.swissknife.core.utils.Generators
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.TestInstance
 import org.junit.jupiter.api.TestInstance.Lifecycle.PER_CLASS
 
 @TestInstance(PER_CLASS)
-class ParsingTheOriginExampleTests : CoreDataGenerator by CoreDataGenerator.testProvider {
+class ParsingTheOriginExampleTests : Generators by Generators.testProvider {
 
     private val analyzer = ClientInfoAnalyzer.instance
 

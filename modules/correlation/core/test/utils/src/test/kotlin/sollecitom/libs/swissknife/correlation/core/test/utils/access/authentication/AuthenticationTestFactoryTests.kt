@@ -3,7 +3,7 @@ package sollecitom.libs.swissknife.correlation.core.test.utils.access.authentica
 import assertk.assertThat
 import assertk.assertions.isEqualTo
 import sollecitom.libs.swissknife.core.test.utils.testProvider
-import sollecitom.libs.swissknife.core.utils.CoreDataGenerator
+import sollecitom.libs.swissknife.core.utils.Generators
 import sollecitom.libs.swissknife.correlation.core.domain.access.authentication.Authentication
 import sollecitom.libs.swissknife.correlation.core.domain.access.customer.Customer
 import sollecitom.libs.swissknife.correlation.core.domain.access.session.Session
@@ -20,7 +20,7 @@ import kotlin.time.Duration.Companion.hours
 import kotlin.time.Duration.Companion.minutes
 
 @TestInstance(PER_CLASS)
-class AuthenticationTestFactoryTests : CoreDataGenerator by CoreDataGenerator.testProvider {
+class AuthenticationTestFactoryTests : Generators by Generators.testProvider {
 
     @Nested
     inner class Token {

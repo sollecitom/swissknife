@@ -6,8 +6,8 @@ import assertk.assertions.isEqualTo
 import assertk.assertions.isNotEqualTo
 import assertk.assertions.containsExactly
 import sollecitom.libs.swissknife.core.domain.text.Name
-import sollecitom.libs.swissknife.core.utils.CoreDataGenerator
-import sollecitom.libs.swissknife.core.utils.provider
+import sollecitom.libs.swissknife.core.utils.Generators
+import sollecitom.libs.swissknife.core.utils.from
 import sollecitom.libs.swissknife.cryptography.domain.factory.CryptographicOperations
 import sollecitom.libs.swissknife.cryptography.domain.key.generator.CryptographicKeyGenerator
 import sollecitom.libs.swissknife.cryptography.domain.key.generator.newAesKey
@@ -25,7 +25,7 @@ import org.junit.jupiter.api.TestInstance
 import org.junit.jupiter.api.TestInstance.Lifecycle.PER_CLASS
 
 @TestInstance(PER_CLASS)
-private class AesProtectedValueTests : CoreDataGenerator by CoreDataGenerator.provider(), CryptographicKeyGenerator {
+private class AesProtectedValueTests : Generators by Generators.from(), CryptographicKeyGenerator {
 
     @Test
     suspend fun `renaming a protected field invalidates authentication`() {

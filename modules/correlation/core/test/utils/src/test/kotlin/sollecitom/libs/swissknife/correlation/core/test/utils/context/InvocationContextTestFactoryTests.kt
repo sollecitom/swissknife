@@ -6,7 +6,7 @@ import assertk.assertions.isNotNull
 import assertk.assertions.isNull
 import sollecitom.libs.swissknife.core.domain.text.Name
 import sollecitom.libs.swissknife.core.test.utils.testProvider
-import sollecitom.libs.swissknife.core.utils.CoreDataGenerator
+import sollecitom.libs.swissknife.core.utils.Generators
 import sollecitom.libs.swissknife.correlation.core.domain.access.Access
 import sollecitom.libs.swissknife.correlation.core.domain.access.actor.Actor
 import sollecitom.libs.swissknife.correlation.core.domain.access.customer.Customer
@@ -33,7 +33,7 @@ import sollecitom.libs.swissknife.core.domain.identity.factory.invoke
 import java.util.*
 
 @TestInstance(PER_CLASS)
-class InvocationContextTestFactoryTests : CoreDataGenerator by CoreDataGenerator.testProvider {
+class InvocationContextTestFactoryTests : Generators by Generators.testProvider {
 
     @Test
     fun `customizing the trace`() {

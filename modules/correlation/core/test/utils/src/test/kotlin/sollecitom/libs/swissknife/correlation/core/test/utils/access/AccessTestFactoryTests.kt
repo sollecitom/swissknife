@@ -4,7 +4,7 @@ import assertk.assertThat
 import assertk.assertions.*
 import sollecitom.libs.swissknife.core.domain.networking.IpAddress
 import sollecitom.libs.swissknife.core.test.utils.testProvider
-import sollecitom.libs.swissknife.core.utils.CoreDataGenerator
+import sollecitom.libs.swissknife.core.utils.Generators
 import sollecitom.libs.swissknife.correlation.core.domain.access.Access
 import sollecitom.libs.swissknife.correlation.core.domain.access.actor.Actor
 import sollecitom.libs.swissknife.correlation.core.domain.access.authenticatedOrFailure
@@ -26,7 +26,7 @@ import org.junit.jupiter.api.TestInstance
 import org.junit.jupiter.api.TestInstance.Lifecycle.PER_CLASS
 
 @TestInstance(PER_CLASS)
-private class AccessExampleTests : CoreDataGenerator by CoreDataGenerator.testProvider {
+private class AccessExampleTests : Generators by Generators.testProvider {
 
     @Nested
     inner class Authenticated {

@@ -14,8 +14,8 @@ import org.junit.jupiter.api.TestInstance
 import org.junit.jupiter.api.TestInstance.Lifecycle.PER_CLASS
 import sollecitom.libs.swissknife.core.domain.text.Name
 import sollecitom.libs.swissknife.core.test.utils.text.random
-import sollecitom.libs.swissknife.core.utils.CoreDataGenerator
-import sollecitom.libs.swissknife.core.utils.provider
+import sollecitom.libs.swissknife.core.utils.Generators
+import sollecitom.libs.swissknife.core.utils.from
 import sollecitom.libs.swissknife.messaging.domain.message.consumer.MessageConsumer
 import sollecitom.libs.swissknife.messaging.domain.message.producer.MessageProducer
 import sollecitom.libs.swissknife.messaging.domain.topic.Topic
@@ -31,7 +31,7 @@ import sollecitom.libs.swissknife.test.utils.execution.utils.test
 import kotlin.time.Duration.Companion.seconds
 
 @TestInstance(PER_CLASS)
-class PulsarMessagingTests : MessagingTestSpecification, CoreDataGenerator by CoreDataGenerator.provider() {
+class PulsarMessagingTests : MessagingTestSpecification, Generators by Generators.from() {
 
     private val pulsar = newPulsarContainer().apply { start() }
     private val client = pulsar.client()
