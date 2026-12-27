@@ -1,0 +1,79 @@
+package sollecitom.libs.swissknife.service.domain
+
+import assertk.assertThat
+import assertk.assertions.containsExactly
+import assertk.assertions.isEqualTo
+import kotlinx.coroutines.test.runTest
+import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.TestInstance
+import org.junit.jupiter.api.TestInstance.Lifecycle.PER_CLASS
+import sollecitom.libs.swissknife.core.domain.text.Name
+import sollecitom.libs.swissknife.test.utils.assertions.failedThrowing
+import java.util.concurrent.ConcurrentLinkedQueue
+
+@TestInstance(PER_CLASS)
+class ServiceModulesLifecycleTests {
+
+    @Test
+    fun `starting modules`() = runTest {
+
+        val started = ConcurrentLinkedQueue<String>()
+        val modules = setOf(RecordingModule("payments", started = started), RecordingModule("accounts", started = started), RecordingModule("deposits", started = started))
+
+        modules.start()
+
+        assertThat(started.toList()).containsExactly("accounts", "deposits", "payments")
+    }
+
+    @Test
+    fun `starting modules when one fails to start`() = runTest {
+
+        val started = ConcurrentLinkedQueue<String>()
+        val failure = IllegalStateException("Boom")
+        val modules = setOf(RecordingModule("payments", started = started), RecordingModule("deposits", started = started, failureToStart = failure), RecordingModule("accounts", started = started))
+
+        val attempt = runCatching { modules.start() }
+
+        assertThat(attempt).failedThrowing<IllegalStateException>().isEqualTo(failure)
+        assertThat(started.toList()).containsExactly("accounts")
+    }
+
+    @Test
+    fun `shutting down modules`() = runTest {
+
+        val stopped = ConcurrentLinkedQueue<String>()
+        val modules = setOf(RecordingModule("deposits", stopped = stopped), RecordingModule("accounts", stopped = stopped), RecordingModule("payments", stopped = stopped))
+
+        modules.shutdown()
+
+        assertThat(stopped.toList()).containsExactly("payments", "deposits", "accounts")
+    }
+
+    @Test
+    fun `shutting down modules when one fails to stop`() = runTest {
+
+        val stopped = ConcurrentLinkedQueue<String>()
+        val modules = setOf(RecordingModule("payments", stopped = stopped), RecordingModule("deposits", stopped = stopped, failureToStop = IllegalStateException("Boom")), RecordingModule("accounts", stopped = stopped))
+
+        modules.shutdown()
+
+        assertThat(stopped.toList()).containsExactly("payments", "accounts")
+    }
+
+    private class RecordingModule(name: String, private val started: MutableCollection<String> = mutableListOf(), private val stopped: MutableCollection<String> = mutableListOf(), private val failureToStart: Exception? = null, private val failureToStop: Exception? = null) : ServiceModule {
+
+        override val name = Name(name)
+
+        override suspend fun start() {
+
+            failureToStart?.let { throw it }
+            started += name.value
+        }
+
+        override suspend fun stop() {
+
+            failureToStop?.let { throw it }
+            stopped += name.value
+        }
+    }
+}

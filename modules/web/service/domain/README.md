@@ -1,3 +1,3 @@
 # Web Service Domain
 
-Web service abstractions: `WebService` and `WebInterface` interfaces defining the contract for services with HTTP interfaces, and the `WithWebInterface` composition trait.
+Web service abstractions: `WebService`, a modular service (`ModuleHost`) with an HTTP interface, `WebInterface` for its network coordinates, and the `WithWebInterface` composition trait.

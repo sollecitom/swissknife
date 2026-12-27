@@ -6,4 +6,9 @@ plugins {
 dependencies {
     api(projects.serviceDomain)
     api(projects.webApiDomain)
+    api(projects.openapiProvider)
+
+    implementation(projects.webOpenapiUtils)
+
+    testImplementation(projects.testUtils)
 }
