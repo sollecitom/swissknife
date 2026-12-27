@@ -1,6 +1,7 @@
 package sollecitom.libs.swissknife.service.readiness.http4k
 
 import assertk.assertThat
+import assertk.assertions.isEqualTo
 import assertk.assertions.isFalse
 import assertk.assertions.isTrue
 import kotlinx.coroutines.awaitCancellation
@@ -36,8 +37,18 @@ class Http4kReadinessCheckTests {
         assertThat(result.pass).isTrue()
     }
 
-    private fun readinessAware(check: suspend CoroutineScope.() -> ReadinessCheckResult) = object : ReadinessAware {
-        override val readinessCheckName = Name("check")
+    @Test
+    fun `turning several components into checks`() {
+
+        val components = setOf(readinessAware(Name("database")) { ReadinessCheckResult.Passed }, readinessAware(Name("broker")) { ReadinessCheckResult.Failed("unreachable") })
+
+        val passByName = components.http4kReadinessChecks.associate { check -> check.name to check().pass }
+
+        assertThat(passByName).isEqualTo(mapOf("database" to true, "broker" to false))
+    }
+
+    private fun readinessAware(name: Name = Name("check"), check: suspend CoroutineScope.() -> ReadinessCheckResult) = object : ReadinessAware {
+        override val readinessCheckName = name
         override val readinessCheck = check
     }
 }
