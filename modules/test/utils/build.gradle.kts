@@ -14,4 +14,6 @@ dependencies {
     runtimeOnly(libs.junit.jupiter.engine)
     runtimeOnly(libs.junit.platform.launcher)
     runtimeOnly(libs.kotlin.reflect)
+    // Every test JVM using these utilities gets logging configured once, before any test, so no test configures it itself.
+    runtimeOnly(projects.loggingStandardTestConfiguration)
 }

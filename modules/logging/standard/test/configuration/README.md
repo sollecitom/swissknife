@@ -2,7 +2,7 @@
 
 Configures the standard logging (`configureLogging()` from `logging-standard-configuration`) once per test JVM, before any test runs, so no test changes the process-wide logging configuration itself. `TestLoggingConfiguration` is a JUnit Platform `LauncherSessionListener`, registered as a service provider, so it runs wherever this module is on a test runtime classpath.
 
-Add it as a runtime-only dependency of each test source set:
+`test-utils` carries it as a runtime dependency, and so does `security-scan`, so any test source set using either gets it with nothing to add. Only a test source set using neither adds it itself, runtime-only:
 
 ```kotlin
 dependencies {
