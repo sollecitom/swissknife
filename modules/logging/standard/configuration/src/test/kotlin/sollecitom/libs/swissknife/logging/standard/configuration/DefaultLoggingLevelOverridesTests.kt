@@ -7,6 +7,7 @@ import org.junit.jupiter.api.TestInstance
 import org.junit.jupiter.api.TestInstance.Lifecycle.PER_CLASS
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.ValueSource
+import sollecitom.libs.swissknife.configuration.domain.Environment
 import sollecitom.libs.swissknife.logger.core.LoggingLevel
 import sollecitom.libs.swissknife.logger.core.defaults.DefaultLoggerFactory
 
@@ -20,7 +21,7 @@ class DefaultLoggingLevelOverridesTests {
 
         val loggerFactory = DefaultLoggerFactory()
 
-        configureLogging(loggerFactory = loggerFactory)
+        configureLogging(Environment.EMPTY, loggerFactory = loggerFactory)
 
         val isEnabled = loggerFactory.isEnabledForLoggerName
         val warningsLogged = LoggingLevel.WARN.isEnabled(loggerName)

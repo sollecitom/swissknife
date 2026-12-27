@@ -12,7 +12,6 @@ import sollecitom.libs.swissknife.logger.core.LoggingContext
 import sollecitom.libs.swissknife.logger.core.LoggingLevel
 import sollecitom.libs.swissknife.logger.json.formatter.jsonSchema
 import sollecitom.libs.swissknife.logging.standard.configuration.LogFormat.JSON
-import sollecitom.libs.swissknife.logging.standard.configuration.LogFormat.PLAIN
 import kotlin.time.Clock
 
 /* Each test reads its configuration from an environment of its own, and checks the format it selected on an entry, so none changes the process-wide logging configuration, system properties or standard output. */
@@ -20,20 +19,10 @@ import kotlin.time.Clock
 class StandardLoggingTests {
 
     @Test
-    fun `selecting the JSON format option explicitly`() {
+    fun `selecting the JSON format by the log format setting`() {
 
-        val customizer = StandardLoggingConfiguration(environment = Environment.EMPTY, defaultLogFormat = JSON)
-
-        val formatted = JSONObject(customizer.format(anEntry()))
-
-        assertThat(formatted).compliesWith(LogEntry.jsonSchema)
-    }
-
-    @Test
-    fun `selecting the JSON format option by using the log format setting`() {
-
-        val environment = Environment.from(StandardLoggingConfiguration.logFormat.environmentName to "json")
-        val customizer = StandardLoggingConfiguration(environment = environment, defaultLogFormat = PLAIN)
+        val environment = Environment.from(StandardLoggingConfiguration.logFormat.environmentName to JSON.configurationValue)
+        val customizer = StandardLoggingConfiguration(environment)
 
         val formatted = JSONObject(customizer.format(anEntry()))
 

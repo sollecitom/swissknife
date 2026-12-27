@@ -1,65 +1,65 @@
 package sollecitom.libs.swissknife.logging.standard.configuration
 
 import assertk.assertThat
+import assertk.assertions.containsExactlyInAnyOrder
 import assertk.assertions.isEqualTo
-import assertk.assertions.messageContains
-import sollecitom.libs.swissknife.configuration.domain.Environment
-import sollecitom.libs.swissknife.logger.core.LoggingLevel
-import sollecitom.libs.swissknife.test.utils.assertions.failedThrowing
+import assertk.assertions.prop
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.TestInstance
 import org.junit.jupiter.api.TestInstance.Lifecycle.PER_CLASS
+import sollecitom.libs.swissknife.configuration.domain.ConfigurationProblem.InvalidValue
+import sollecitom.libs.swissknife.configuration.domain.ConfigurationRefused
+import sollecitom.libs.swissknife.configuration.domain.Environment
+import sollecitom.libs.swissknife.logger.core.LoggingLevel
+import sollecitom.libs.swissknife.test.utils.assertions.failedThrowing
 
 @TestInstance(PER_CLASS)
 class LoggingLevelConfigurationTests {
 
     @Test
-    fun `configured overrides are trimmed, case-insensitive, and merged over the defaults`() {
+    fun `configuring per-logger levels, spaced and in lower case, over the default ones`() {
 
-        val environment = Environment.from("LOGGING_LEVELS" to " com.foo = debug , org.eclipse.jetty=error ")
-        val defaults = mapOf("org.eclipse.jetty" to LoggingLevel.WARN, "org.apache.hc" to LoggingLevel.WARN)
+        val environment = Environment.from(StandardLoggingConfiguration.minimumLoggingLevelOverrides.environmentName to " com.foo = debug , org.eclipse.jetty=error ")
 
-        val customizer = StandardLoggingConfiguration(environment = environment, defaultMinimumLoggingLevelOverrides = defaults)
+        val customizer = StandardLoggingConfiguration(environment)
 
-        assertThat(customizer.minimumLoggingLevelOverrides).isEqualTo(mapOf("org.eclipse.jetty" to LoggingLevel.ERROR, "org.apache.hc" to LoggingLevel.WARN, "com.foo" to LoggingLevel.DEBUG))
+        assertThat(customizer.minimumLoggingLevelOverrides).isEqualTo(StandardLoggingConfiguration.defaultMinimumLoggingLevelOverrides + mapOf("org.eclipse.jetty" to LoggingLevel.ERROR, "com.foo" to LoggingLevel.DEBUG))
     }
 
     @Test
-    fun `the default level is trimmed and case-insensitive`() {
+    fun `configuring the default level, spaced and in lower case`() {
 
-        val environment = Environment.from("LOGGING_LEVEL_DEFAULT" to " warn ")
+        val environment = Environment.from(StandardLoggingConfiguration.minimumLoggingLevel.environmentName to " warn ")
 
-        val customizer = StandardLoggingConfiguration(environment = environment)
+        val customizer = StandardLoggingConfiguration(environment)
 
         assertThat(customizer.minimumLoggingLevel).isEqualTo(LoggingLevel.WARN)
     }
 
     @Test
-    fun `the default level falls back to the caller's when the environment doesn't set it`() {
+    fun `configuring logging from an environment that sets nothing`() {
 
-        val customizer = StandardLoggingConfiguration(environment = Environment.EMPTY, defaultMinimumLoggingLevel = LoggingLevel.DEBUG)
+        val customizer = StandardLoggingConfiguration(Environment.EMPTY)
 
-        assertThat(customizer.minimumLoggingLevel).isEqualTo(LoggingLevel.DEBUG)
+        assertThat(customizer.minimumLoggingLevel).isEqualTo(StandardLoggingConfiguration.defaultMinimumLoggingLevel)
+        assertThat(customizer.minimumLoggingLevelOverrides).isEqualTo(StandardLoggingConfiguration.defaultMinimumLoggingLevelOverrides)
     }
 
     @Test
-    fun `an override without a level is refused, naming the setting`() {
+    fun `attempting to configure an empty default level, an override without a level and an unknown format`() {
 
-        val environment = Environment.from(StandardLoggingConfiguration.minimumLoggingLevelOverrides.environmentName to "com.foo")
+        val environment = Environment.from(
+            StandardLoggingConfiguration.minimumLoggingLevel.environmentName to " ",
+            StandardLoggingConfiguration.minimumLoggingLevelOverrides.environmentName to "com.foo",
+            StandardLoggingConfiguration.logFormat.environmentName to "xml",
+        )
 
-        val result = runCatching { StandardLoggingConfiguration(environment = environment) }
+        val attempt = runCatching { StandardLoggingConfiguration(environment) }
 
-        assertThat(result).failedThrowing<IllegalArgumentException>().messageContains("invalid configuration value for 'logging.levels'")
-    }
-
-    @Test
-    fun `every invalid setting is named at once`() {
-
-        val environment = Environment.from("LOGGING_LEVEL_DEFAULT" to "loud", "LOGGING_FORMAT" to "xml")
-
-        val result = runCatching { StandardLoggingConfiguration(environment = environment) }
-
-        assertThat(result).failedThrowing<IllegalArgumentException>().messageContains("invalid configuration value for 'logging.level.default'")
-        assertThat(result).failedThrowing<IllegalArgumentException>().messageContains("invalid configuration value for 'logging.format'")
+        assertThat(attempt).failedThrowing<ConfigurationRefused>().prop(ConfigurationRefused::problems).containsExactlyInAnyOrder(
+            InvalidValue(setting = "logging.level.default"),
+            InvalidValue(setting = "logging.levels"),
+            InvalidValue(setting = "logging.format"),
+        )
     }
 }
