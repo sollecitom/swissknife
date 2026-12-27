@@ -113,16 +113,5 @@ class ConfigurationProblemsTests {
 
             assertThat(attempt).failedThrowing<ConfigurationRefused>().prop(ConfigurationRefused::problems).containsExactly(OutOfRange(setting = "client.timeout", value = "0s", accepts = "at least 1s and at most 10s"))
         }
-
-        @Test
-        fun `attempting to read a duration that isn't positive`() {
-
-            val environment = Environment.from("CLIENT_TIMEOUT" to "-1s")
-            val problems = ConfigurationProblems()
-
-            val attempt = runCatching { problems.positive(timeout, environment).also { problems.reportAndRefuseIfAny() } }
-
-            assertThat(attempt).failedThrowing<ConfigurationRefused>().prop(ConfigurationRefused::problems).containsExactly(OutOfRange(setting = "client.timeout", value = "-1s", accepts = "positive"))
-        }
     }
 }

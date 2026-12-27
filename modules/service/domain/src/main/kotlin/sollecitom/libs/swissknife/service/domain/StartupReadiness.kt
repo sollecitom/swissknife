@@ -4,6 +4,7 @@ import sollecitom.libs.swissknife.configuration.domain.ConfigurationProblems
 import sollecitom.libs.swissknife.configuration.domain.Environment
 import sollecitom.libs.swissknife.configuration.domain.EnvironmentKey
 import sollecitom.libs.swissknife.configuration.domain.Key
+import sollecitom.libs.swissknife.configuration.domain.durationsInWholeMilliseconds
 import sollecitom.libs.swissknife.readiness.domain.ReadinessAware
 import sollecitom.libs.swissknife.readiness.domain.ReadinessCheckResult
 import sollecitom.libs.swissknife.readiness.domain.checkReadiness
@@ -24,14 +25,14 @@ val EnvironmentKey.startupReadinessTimeout: Key<Duration> get() = startupReadine
 
 /**
  * Checks the readiness of all these driven adapters at once, as a starting service does, each counting as failed if it doesn't answer within the [startupReadinessTimeout] [environment] sets.
- * Refuses a timeout that isn't positive, before checking anything.
+ * Refuses a timeout outside `1ms` to `Int.MAX_VALUE` milliseconds, `Infinity` among them, before checking anything, so a check never waits for ever.
  */
 suspend fun Iterable<ReadinessAware>.checkStartupReadiness(environment: Environment): ReadinessCheckResult = checkReadiness(timeout = startupReadinessTimeoutIn(environment))
 
 private fun startupReadinessTimeoutIn(environment: Environment): Duration {
 
     val problems = ConfigurationProblems()
-    val timeout = problems.positive(EnvironmentKey.startupReadinessTimeout, environment)
+    val timeout = problems.within(EnvironmentKey.startupReadinessTimeout, environment, accepted = durationsInWholeMilliseconds)
     problems.reportAndRefuseIfAny()
     return timeout!!
 }

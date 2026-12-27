@@ -12,6 +12,7 @@ import sollecitom.libs.swissknife.configuration.domain.ConfigurationProblems
 import sollecitom.libs.swissknife.configuration.domain.Environment
 import sollecitom.libs.swissknife.configuration.domain.EnvironmentKey
 import sollecitom.libs.swissknife.configuration.domain.Key
+import sollecitom.libs.swissknife.configuration.domain.durationsInWholeMilliseconds
 import sollecitom.libs.swissknife.readiness.domain.ReadinessAware
 import sollecitom.libs.swissknife.service.readiness.http4k.http4kReadinessCheckOfAll
 import kotlin.time.Duration
@@ -40,12 +41,12 @@ class HealthHttpDrivingAdapter internal constructor(configuration: Configuration
         companion object {
             val requestedPortKey = EnvironmentKey.healthPort
 
-            /** The configuration [environment] sets, refusing, every problem at once, a missing or invalid port and a readiness timeout that isn't positive. */
+            /** The configuration [environment] sets, refusing, every problem at once, a missing or invalid port and a readiness timeout outside `1ms` to `Int.MAX_VALUE` milliseconds, `Infinity` among them. */
             fun from(environment: Environment): Configuration {
 
                 val problems = ConfigurationProblems()
                 val requestedPort = problems.collecting { requestedPortKey(environment) }
-                val readinessTimeout = problems.positive(EnvironmentKey.healthReadinessTimeout, environment)
+                val readinessTimeout = problems.within(EnvironmentKey.healthReadinessTimeout, environment, accepted = durationsInWholeMilliseconds)
                 problems.reportAndRefuseIfAny()
                 return Configuration(requestedPort = requestedPort!!, readinessTimeout = readinessTimeout!!)
             }

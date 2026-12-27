@@ -3,7 +3,6 @@ package sollecitom.libs.swissknife.configuration.domain
 import sollecitom.libs.swissknife.configuration.domain.ConfigurationProblem.OutOfRange
 import sollecitom.libs.swissknife.configuration.domain.ConfigurationProblem.UnknownSetting
 import sollecitom.libs.swissknife.logger.core.loggable.Loggable
-import kotlin.time.Duration
 
 /**
  * The problems found while reading a group of settings, so each is named at once instead of one per start.
@@ -32,14 +31,6 @@ class ConfigurationProblems {
         when (value) {
             in accepted -> value
             else -> null.also { add(OutOfRange(setting = key.name, value = value.toString(), accepts = "at least ${accepted.start} and at most ${accepted.endInclusive}")) }
-        }
-    }
-
-    /** The duration [key] has in [environment], or nothing if it has none it can read or it isn't positive, recording why. */
-    fun positive(key: Key<Duration>, environment: Environment): Duration? = collecting { key(environment) }?.let { value ->
-        when {
-            value.isPositive() -> value
-            else -> null.also { add(OutOfRange(setting = key.name, value = value.toString(), accepts = "positive")) }
         }
     }
 

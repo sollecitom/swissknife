@@ -63,7 +63,18 @@ class StartupReadinessTests {
 
         val attempt = runCatching { adapters.checkStartupReadiness(environment) }
 
-        assertThat(attempt).failedThrowing<ConfigurationRefused>().prop(ConfigurationRefused::problems).containsExactly(OutOfRange(setting = "startup.readiness.timeout", value = "0s", accepts = "positive"))
+        assertThat(attempt).failedThrowing<ConfigurationRefused>().prop(ConfigurationRefused::problems).containsExactly(OutOfRange(setting = "startup.readiness.timeout", value = "0s", accepts = ACCEPTED_TIMEOUTS))
+    }
+
+    @Test
+    fun `attempting to check startup readiness with an unbounded timeout`() = test {
+
+        val environment = Environment.from(EnvironmentKey.startupReadinessTimeout.name to UNBOUNDED)
+        val adapters = setOf(readinessAware { ReadinessCheckResult.Passed })
+
+        val attempt = runCatching { adapters.checkStartupReadiness(environment) }
+
+        assertThat(attempt).failedThrowing<ConfigurationRefused>().prop(ConfigurationRefused::problems).containsExactly(OutOfRange(setting = "startup.readiness.timeout", value = UNBOUNDED, accepts = ACCEPTED_TIMEOUTS))
     }
 
     private fun readinessAware(check: suspend CoroutineScope.() -> ReadinessCheckResult) = object : ReadinessAware {
@@ -74,5 +85,11 @@ class StartupReadinessTests {
     private companion object {
         // Far shorter than the default and than the test's own timeout, so only the configured bound can end the check.
         val CONFIGURED_TIMEOUT = 300.milliseconds
+
+        // A duration that never ends, as the environment writes it.
+        const val UNBOUNDED = "Infinity"
+
+        // The range a readiness timeout accepts, as a refusal states it.
+        const val ACCEPTED_TIMEOUTS = "at least 1ms and at most 24d 20h 31m 23.647s"
     }
 }

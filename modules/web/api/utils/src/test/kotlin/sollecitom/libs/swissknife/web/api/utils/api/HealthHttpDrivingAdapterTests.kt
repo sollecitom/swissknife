@@ -1,6 +1,7 @@
 package sollecitom.libs.swissknife.web.api.utils.api
 
 import assertk.assertThat
+import assertk.assertions.containsExactly
 import assertk.assertions.containsExactlyInAnyOrder
 import assertk.assertions.isEqualTo
 import assertk.assertions.isLessThan
@@ -49,8 +50,18 @@ class HealthHttpDrivingAdapterTests {
 
         assertThat(attempt).failedThrowing<ConfigurationRefused>().prop(ConfigurationRefused::problems).containsExactlyInAnyOrder(
             InvalidValue(setting = "health.port"),
-            OutOfRange(setting = "health.readiness.timeout", value = "0s", accepts = "positive"),
+            OutOfRange(setting = "health.readiness.timeout", value = "0s", accepts = ACCEPTED_TIMEOUTS),
         )
+    }
+
+    @Test
+    fun `attempting to read a configuration with an unbounded readiness timeout`() {
+
+        val environment = Environment.from(EnvironmentKey.healthPort.name to RANDOM_PORT, EnvironmentKey.healthReadinessTimeout.name to UNBOUNDED)
+
+        val attempt = runCatching { HealthHttpDrivingAdapter.Configuration.from(environment) }
+
+        assertThat(attempt).failedThrowing<ConfigurationRefused>().prop(ConfigurationRefused::problems).containsExactly(OutOfRange(setting = "health.readiness.timeout", value = UNBOUNDED, accepts = ACCEPTED_TIMEOUTS))
     }
 
     @Test
@@ -82,6 +93,12 @@ class HealthHttpDrivingAdapterTests {
 
         // Short, so a check that never answers fails quickly; with the checks run one after another, or at the default bound, the request would take longer than the default.
         val READINESS_TIMEOUT = 1.seconds
+
+        // A duration that never ends, as the environment writes it.
+        const val UNBOUNDED = "Infinity"
+
+        // The range a readiness timeout accepts, as a refusal states it.
+        const val ACCEPTED_TIMEOUTS = "at least 1ms and at most 24d 20h 31m 23.647s"
 
         // More checks than the default bound has seconds, so running them one after another would take longer than it.
         const val UNANSWERING_CHECKS = 6
