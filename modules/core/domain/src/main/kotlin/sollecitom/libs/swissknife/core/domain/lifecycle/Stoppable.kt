@@ -1,8 +1,8 @@
 package sollecitom.libs.swissknife.core.domain.lifecycle
 
+import kotlinx.coroutines.runBlocking
 import sollecitom.libs.swissknife.kotlin.extensions.runtime.addShutdownHook
 import sollecitom.libs.swissknife.logger.extensions.logger
-import kotlinx.coroutines.runBlocking
 
 /** A component with an async lifecycle stop phase. */
 interface Stoppable {
@@ -10,22 +10,27 @@ interface Stoppable {
     suspend fun stop() {}
 }
 
-/**
- * Stops this component, logging under its own name that it's stopping, then that it stopped or failed to stop.
- * A failure to stop is logged and swallowed, so whatever stops next still stops; cancellation is rethrown.
- */
-suspend fun Stoppable.shutdown() = logger.logShutdown { stop() }
+/** Stops this component as a step of the shutdown in progress, logging under the component's own name, the same logger its own `companion object : Loggable()` uses. */
+context(shutdown: ShutdownScope)
+suspend fun Stoppable.shutdown() = shutdown.stopping(this) { stop() }
 
-/** Stops this component blocking the current thread. */
+/** Stops this component blocking the current thread. A failure to stop is thrown, as from [Stoppable.stop]. */
 fun Stoppable.stopBlocking() {
 
     runBlocking { stop() }
 }
 
-/** Registers a JVM shutdown hook that calls [stop] on this component, logging under the component's own name that the hook ran. Returns the receiver for chaining. */
-fun <S : Stoppable> S.stopOnJvmShutdown(): S = apply {
+/**
+ * Registers a JVM shutdown hook that calls [stop] on this component, logging under the component's own name that the hook ran. Returns the receiver for chaining.
+ * A failure to stop is logged there too, instead of escaping the hook, as nothing could handle it while the JVM shuts down.
+ */
+fun <COMPONENT : Stoppable> COMPONENT.stopOnJvmShutdown(): COMPONENT = apply {
     Runtime.getRuntime().addShutdownHook {
         logger.info { "JVM graceful shutdown hook invoked by the orchestrator" }
-        stop()
+        try {
+            stop()
+        } catch (failure: Exception) {
+            logger.error(error = failure) { "Failed to stop" }
+        }
     }
 }

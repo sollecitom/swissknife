@@ -72,6 +72,9 @@ A cross-cutting concern carried through every operation, containing:
 - Access information (actor, tenant, authentication, authorization)
 - Toggle values for feature flags
 
+### Managed Shutdown
+A service stops its components through a `LifecycleManager` it supplies (`core-domain`), usually `LifecycleManager by LifecycleManager.standard`, so the policy for stopping, logging and failing lives in one named place rather than in each `shutdown()` helper. `stopAll { … }` runs its steps without cancellation; each component's `shutdown()` extension is a step, taking the shutdown as a context parameter, so it can only be called inside `stopAll`. Every step runs, each logged under its component's name, and the failures are thrown together at the end as one `ShutdownFailedException`. A library wrapping a third-party client gives it a `shutdown()` step logging under the client's interface (`stopping(client, namedAfter = PulsarClient::class) { … }`). No `Logger` appears in this API.
+
 ### Compliance Checking
 A generic pattern used across the codebase: define `ComplianceRule` instances, group them into `ComplianceRuleSet`, and run them via `ComplianceChecker`. Applied to JSON schemas, Avro schemas, and OpenAPI specifications.
 
@@ -89,7 +92,7 @@ Reusable test contracts defined as interfaces with default test methods. Impleme
 ### Helpers only shared library code needs
 A helper that only shared library code uses lives in a module that code consumes with `implementation` scope, never as public members on shared types. Members on a shared type reach every implementation and every consumer: they show in completion everywhere, clash when a class delegates two such types, and can silently change what a name means inside classes and scope functions. An `implementation` dependency keeps the helper off consumers' compile classpath.
 
-Example: `Stoppable.shutdown()` and `modules.start()` log under the component they act on through `Any.logger` from `logger-extensions`, which `core-domain` and `service-domain` take with `implementation` scope. `Startable` and `Stoppable` carry no logger, and a component logs through its own `companion object : Loggable()`, which shares the same logger. A file importing `Any.logger` declares no class with its own `Loggable` companion, because a plain `logger` there binds to the extension (see `modules/logger/extensions/README.md`).
+Example: `modules.start()` and `stopOnJvmShutdown()` log under the component they act on through `Any.logger` from `logger-extensions`, which `core-domain` and `service-domain` take with `implementation` scope. `Startable` and `Stoppable` carry no logger, and a component logs through its own `companion object : Loggable()`, which shares the same logger. A file importing `Any.logger` declares no class with its own `Loggable` companion, because a plain `logger` there binds to the extension (see `modules/logger/extensions/README.md`).
 
 ### How to Add a New Module
 1. Create the directory structure: `modules/{area}/{sub-area}/{role}/`

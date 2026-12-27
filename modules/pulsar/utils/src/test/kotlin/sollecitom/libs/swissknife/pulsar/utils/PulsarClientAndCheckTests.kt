@@ -9,6 +9,8 @@ import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.TestInstance
 import org.junit.jupiter.api.TestInstance.Lifecycle.PER_CLASS
 import sollecitom.libs.swissknife.configuration.domain.Environment
+import sollecitom.libs.swissknife.core.domain.lifecycle.LifecycleManager
+import sollecitom.libs.swissknife.core.domain.lifecycle.standard
 import sollecitom.libs.swissknife.pulsar.domain.PulsarClientConfiguration
 import sollecitom.libs.swissknife.pulsar.test.utils.newPulsarContainer
 import sollecitom.libs.swissknife.readiness.domain.ClientAndCheck
@@ -17,7 +19,7 @@ import sollecitom.libs.swissknife.readiness.domain.checkReadiness
 import sollecitom.libs.swissknife.test.utils.execution.utils.test
 
 @TestInstance(PER_CLASS)
-class PulsarClientAndCheckTests {
+class PulsarClientAndCheckTests : LifecycleManager by LifecycleManager.standard {
 
     private val pulsar = newPulsarContainer().apply { start() }
     private val configuration = PulsarClientConfiguration(root = "pulsar")
@@ -45,7 +47,7 @@ class PulsarClientAndCheckTests {
     @AfterAll
     fun stopPulsar() = pulsar.stop()
 
-    private suspend fun ClientAndCheck<PulsarClient>.checkReadinessAndShutdown() = coroutineScope { checkReadiness() }.also { shutdown() }
+    private suspend fun ClientAndCheck<PulsarClient>.checkReadinessAndShutdown() = coroutineScope { checkReadiness() }.also { stopAll { this@checkReadinessAndShutdown.shutdown() } }
 
     private companion object {
         // Nothing listens on port 1, so a client using this URL is never ready.

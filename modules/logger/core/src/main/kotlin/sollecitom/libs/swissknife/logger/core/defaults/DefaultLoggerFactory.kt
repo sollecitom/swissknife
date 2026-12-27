@@ -7,12 +7,13 @@ import sollecitom.libs.swissknife.logger.core.LoggingLevel
 import sollecitom.libs.swissknife.logger.core.implementation.FunctionalLogger
 import sollecitom.libs.swissknife.logger.core.implementation.LoggingNameResolver
 import java.util.concurrent.ConcurrentHashMap
+import kotlin.reflect.KClass
 import kotlin.time.Clock
 import kotlin.time.Instant
 
 /**
  * Makes loggers that read this factory's current configuration on every call, so configuring it later still changes what loggers made earlier do.
- * [forLoggable] gives one logger per name: a class's own `companion object : Loggable()` and any code asking for the logger of one of its instances share it.
+ * [forLoggable] and [forClass] give one logger per name: a class's own `companion object : Loggable()` and any code asking for the logger of one of its instances, or of the class itself, share it.
  */
 class DefaultLoggerFactory(defaultLoggingFunction: Log = DefaultLogToConsole) : LoggerFactory {
 
@@ -55,7 +56,7 @@ class DefaultLoggerFactory(defaultLoggingFunction: Log = DefaultLogToConsole) : 
         override fun computeValue(type: Class<*>): Logger = loggersByName.computeIfAbsent(LoggingNameResolver.name(type.kotlin), ::logger)
     }
 
-    override fun forLoggable(loggable: Any): Logger = loggersByClass.get(loggable::class.java)
+    override fun forClass(type: KClass<*>): Logger = loggersByClass.get(type.java)
 
     override fun logger(name: String): Logger = FunctionalLogger(name = name, isEnabledForLoggerName = { levelName -> isEnabledForLoggerName.invoke(this, levelName) }, timeNow = { timeNow() }, log = { entry -> loggingFunction.invoke(entry) })
 }

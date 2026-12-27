@@ -10,6 +10,8 @@ import org.junit.jupiter.api.TestInstance
 import org.junit.jupiter.api.TestInstance.Lifecycle.PER_CLASS
 import org.springframework.r2dbc.core.DatabaseClient
 import sollecitom.libs.swissknife.configuration.domain.Environment
+import sollecitom.libs.swissknife.core.domain.lifecycle.LifecycleManager
+import sollecitom.libs.swissknife.core.domain.lifecycle.standard
 import sollecitom.libs.swissknife.readiness.domain.ClientAndCheck
 import sollecitom.libs.swissknife.readiness.domain.ReadinessCheckResult
 import sollecitom.libs.swissknife.readiness.domain.checkReadiness
@@ -20,7 +22,7 @@ import sollecitom.libs.swissknife.test.utils.execution.utils.test
 import java.net.URI
 
 @TestInstance(PER_CLASS)
-class PostgresClientAndCheckTests {
+class PostgresClientAndCheckTests : LifecycleManager by LifecycleManager.standard {
 
     private val postgres = newPostgresContainer().apply { start() }
     private val configuration = SqlConnectionConfiguration(root = "postgres")
@@ -51,7 +53,7 @@ class PostgresClientAndCheckTests {
 
     private fun environment(connectionUrl: URI) = Environment.from(mapOf(configuration.url to connectionUrl.toString(), configuration.username to postgres.username, configuration.password to postgres.password))
 
-    private suspend fun ClientAndCheck<DatabaseClient>.checkReadinessAndShutdown() = coroutineScope { checkReadiness() }.also { shutdown() }
+    private suspend fun ClientAndCheck<DatabaseClient>.checkReadinessAndShutdown() = coroutineScope { checkReadiness() }.also { stopAll { this@checkReadinessAndShutdown.shutdown() } }
 
     private companion object {
         // No database of this name exists, so a client connecting to it is never ready.

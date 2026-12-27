@@ -44,6 +44,22 @@ class LoggersForLoggablesTests {
     }
 
     @Test
+    fun `asking for the logger of a class that logs with its companion object`() {
+
+        val logger = JvmLoggerFactory.forClass(SelfLoggingComponent::class)
+
+        assertThat(logger).isSameInstanceAs(SelfLoggingComponent.logger)
+    }
+
+    @Test
+    fun `asking for the logger of a companion object's class`() {
+
+        val logger = JvmLoggerFactory.forClass(SelfLoggingComponent.Companion::class)
+
+        assertThat(logger.name).isEqualTo(SelfLoggingComponent::class.java.name)
+    }
+
+    @Test
     fun `configuring the logging function after asking for a logger`() {
 
         val factory = DefaultLoggerFactory()

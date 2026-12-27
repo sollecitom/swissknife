@@ -1,6 +1,6 @@
 # Logger Extensions
 
-`Any.logger`: the logger named after an object's class, the same logger the class's own `companion object : Loggable()` uses. It's for shared library code that logs on behalf of the object it acts on, such as `Stoppable.shutdown()` logging under the component it stops.
+`Any.logger`: the logger named after an object's class, the same logger the class's own `companion object : Loggable()` uses. It's for shared library code that logs on behalf of the object it acts on, such as `modules.start()` logging under each module it starts.
 
 Depend on it with `implementation` scope only, so it never reaches the compile classpath of a module's consumers: lifecycle types and services keep no logger members of their own.
 

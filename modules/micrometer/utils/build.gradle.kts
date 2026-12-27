@@ -5,8 +5,7 @@ plugins {
 
 dependencies {
     api(libs.micrometer.core)
-
-    implementation(projects.coreDomain)
+    api(projects.coreDomain)
 
     testImplementation(projects.testUtils)
     testImplementation(projects.loggerTestUtils)

@@ -7,6 +7,9 @@ import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.TestInstance
 import org.junit.jupiter.api.TestInstance.Lifecycle.PER_CLASS
+import sollecitom.libs.swissknife.core.domain.lifecycle.LifecycleManager
+import sollecitom.libs.swissknife.core.domain.lifecycle.ShutdownFailedException
+import sollecitom.libs.swissknife.core.domain.lifecycle.standard
 import sollecitom.libs.swissknife.core.domain.text.Name
 import sollecitom.libs.swissknife.logger.test.utils.hasMessagesContaining
 import sollecitom.libs.swissknife.logger.test.utils.withCapturedLogsOf
@@ -14,7 +17,7 @@ import sollecitom.libs.swissknife.test.utils.assertions.failedThrowing
 import java.util.concurrent.ConcurrentLinkedQueue
 
 @TestInstance(PER_CLASS)
-class ServiceModulesLifecycleTests {
+class ServiceModulesLifecycleTests : LifecycleManager by LifecycleManager.standard {
 
     @Test
     fun `starting modules`() = runTest {
@@ -56,7 +59,7 @@ class ServiceModulesLifecycleTests {
         val stopped = ConcurrentLinkedQueue<String>()
         val modules = setOf(RecordingModule("deposits", stopped = stopped), RecordingModule("accounts", stopped = stopped), RecordingModule("payments", stopped = stopped))
 
-        modules.shutdown()
+        stopAll { modules.shutdown() }
 
         assertThat(stopped.toList()).containsExactly("payments", "deposits", "accounts")
     }
@@ -66,7 +69,7 @@ class ServiceModulesLifecycleTests {
 
         val module = RecordingModule("payments")
 
-        val (_, logs) = withCapturedLogsOf(module) { setOf(module).shutdown() }
+        val (_, logs) = withCapturedLogsOf(module) { stopAll { setOf(module).shutdown() } }
 
         assertThat(logs).hasMessagesContaining("Stopping", "Stopped")
     }
@@ -77,8 +80,9 @@ class ServiceModulesLifecycleTests {
         val stopped = ConcurrentLinkedQueue<String>()
         val modules = setOf(RecordingModule("payments", stopped = stopped), RecordingModule("deposits", stopped = stopped, failureToStop = IllegalStateException("Boom")), RecordingModule("accounts", stopped = stopped))
 
-        modules.shutdown()
+        val attempt = runCatching { stopAll { modules.shutdown() } }
 
+        assertThat(attempt).failedThrowing<ShutdownFailedException>()
         assertThat(stopped.toList()).containsExactly("payments", "accounts")
     }
 

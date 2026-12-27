@@ -10,6 +10,8 @@ import org.junit.jupiter.api.TestInstance
 import org.junit.jupiter.api.TestInstance.Lifecycle.PER_CLASS
 import org.springframework.r2dbc.core.DatabaseClient
 import sollecitom.libs.swissknife.configuration.domain.Environment
+import sollecitom.libs.swissknife.core.domain.lifecycle.LifecycleManager
+import sollecitom.libs.swissknife.core.domain.lifecycle.standard
 import sollecitom.libs.swissknife.core.domain.security.Password
 import sollecitom.libs.swissknife.core.domain.text.Name
 import sollecitom.libs.swissknife.logger.test.utils.hasMessagesContaining
@@ -22,7 +24,7 @@ import sollecitom.libs.swissknife.sql.reactive.utils.createPooledR2dbcClient
 import java.net.URI
 
 @TestInstance(PER_CLASS)
-class PooledR2dbcClientTests {
+class PooledR2dbcClientTests : LifecycleManager by LifecycleManager.standard {
 
     private val options = SqlConnectionOptions(schemeLessURI = URI("postgresql://localhost:5432/mydb"), user = Name("admin"), password = Password("secret"))
 
@@ -32,7 +34,7 @@ class PooledR2dbcClientTests {
         val client = options.createPooledR2dbcClient()
 
         assertThat(client.connectionFactory).isInstanceOf<ConnectionPool>()
-        client.shutdown()
+        stopAll { client.shutdown() }
     }
 
     @Test
@@ -40,7 +42,7 @@ class PooledR2dbcClientTests {
 
         val client = options.createPooledR2dbcClient()
 
-        client.shutdown()
+        stopAll { client.shutdown() }
 
         assertThat((client.connectionFactory as ConnectionPool).isDisposed).isTrue()
     }
@@ -52,7 +54,7 @@ class PooledR2dbcClientTests {
         val environment = Environment.from(mapOf(configuration.url to options.schemeLessURI.toString(), configuration.username to options.user.value, configuration.password to options.password.value))
         val client = ClientAndCheck.postgresClient(environment, configuration = configuration)
 
-        val (_, logs) = withCapturedLogs(loggerName = DatabaseClient::class.java.name) { client.shutdown() }
+        val (_, logs) = withCapturedLogs(loggerName = DatabaseClient::class.java.name) { stopAll { client.shutdown() } }
 
         assertThat((client.value.connectionFactory as ConnectionPool).isDisposed).isTrue()
         assertThat(logs).hasMessagesContaining("Stopping", "Stopped")
