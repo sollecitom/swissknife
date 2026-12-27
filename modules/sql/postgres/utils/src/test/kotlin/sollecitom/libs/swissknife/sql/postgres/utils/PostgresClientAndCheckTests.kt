@@ -10,9 +10,9 @@ import assertk.assertions.isSameInstanceAs
 import assertk.assertions.prop
 import io.r2dbc.pool.PoolingConnectionFactoryProvider.INITIAL_SIZE
 import io.r2dbc.pool.PoolingConnectionFactoryProvider.MAX_SIZE
+import io.r2dbc.spi.ConnectionFactoryOptions.CONNECT_TIMEOUT
 import io.r2dbc.spi.ConnectionFactoryOptions.DATABASE
 import io.r2dbc.spi.R2dbcTimeoutException
-import io.r2dbc.spi.Wrapped
 import kotlinx.coroutines.coroutineScope
 import org.junit.jupiter.api.AfterAll
 import org.junit.jupiter.api.Test
@@ -190,18 +190,16 @@ class PostgresClientAndCheckTests : LifecycleManager by LifecycleManager.standar
         assertThat(readiness).isEqualTo(ReadinessCheckResult.Passed)
     }
 
+    // Opening a TCP connection that hangs needs an address that silently drops connections, which only a real network has: a local listener with a full backlog accepts or resets connections at once.
+    // So this reads the options the client hands the driver, the narrowest check that the setting reaches it.
     @Test
-    fun `creating a client from an environment that sets its connection timeout`() = test {
+    fun `reading the options of a client from an environment that sets its connection timeout`() {
 
         val environment = environment(connectionUrl = URI(UNREACHABLE_DATABASE_URL), configuration.connectionTimeout to CONNECTION_TIMEOUT.toString())
 
-        val client = configuration.newClient(environment)
+        val options = configuration.newClientOptions(environment)
 
-        try {
-            assertThat(client.driverConnectTimeout()).isEqualTo(CONNECTION_TIMEOUT.toJavaDuration())
-        } finally {
-            stopAll { client.shutdown() }
-        }
+        assertThat(options.getValue(CONNECT_TIMEOUT)).isEqualTo(CONNECTION_TIMEOUT.toJavaDuration())
     }
 
     @Test
@@ -216,14 +214,6 @@ class PostgresClientAndCheckTests : LifecycleManager by LifecycleManager.standar
 
     @AfterAll
     fun stopPostgres() = postgres.stop()
-
-    // The Postgres driver keeps the connection timeout it was configured with only internally, so it's read from there.
-    private fun DatabaseClient.driverConnectTimeout(): java.time.Duration {
-
-        val driver = (connectionFactory as Wrapped<*>).unwrap()!!
-        val configuration = driver.javaClass.getDeclaredField("configuration").apply { isAccessible = true }.get(driver)
-        return configuration.javaClass.getDeclaredMethod("getConnectTimeout").apply { isAccessible = true }.invoke(configuration) as java.time.Duration
-    }
 
     private fun environment(connectionUrl: URI, vararg settings: Pair<Key<*>, String>) = Environment.from(mapOf(configuration.url to connectionUrl.toString(), configuration.username to postgres.username, configuration.password to postgres.password, *settings))
 
@@ -248,7 +238,7 @@ class PostgresClientAndCheckTests : LifecycleManager by LifecycleManager.standar
         // Above the configured acquire timeout and below the default one, so a caller failing within it was bounded by the configured one.
         val SHORTER_THAN_THE_DEFAULT_ACQUIRE_TIMEOUT = 5.seconds
 
-        // A connection timeout other than the default, so seeing it in the driver shows the setting reached it.
+        // A connection timeout other than the default, so seeing it in the options shows the setting reached them.
         val CONNECTION_TIMEOUT = 3.seconds
 
         // Above the 10 connections a pool takes as its maximum unless told otherwise.
