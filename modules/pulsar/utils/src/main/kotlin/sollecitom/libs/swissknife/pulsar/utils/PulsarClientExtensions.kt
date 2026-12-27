@@ -6,6 +6,8 @@ import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.future.await
 import kotlinx.coroutines.isActive
 import org.apache.pulsar.client.api.*
+import sollecitom.libs.swissknife.core.domain.lifecycle.logShutdown
+import sollecitom.libs.swissknife.logger.core.JvmLoggerFactory
 import java.net.URI
 
 /** Sends a Pulsar message asynchronously, suspending until completion. */
@@ -28,3 +30,9 @@ val Message<*>.id: MessageIdAdv get() = messageId as MessageIdAdv
 
 /** Sets the Pulsar broker service URL from a [URI]. */
 fun ClientBuilder.brokerURI(brokerURI: URI): ClientBuilder = serviceUrl(brokerURI.toString())
+
+/**
+ * Closes this client, logging under the name of [PulsarClient] that it's stopping, then that it stopped or failed to stop. A failure is logged and swallowed; cancellation is rethrown.
+ * It logs under the interface's name because the implementation's is relocated by Pulsar's shaded artifacts.
+ */
+suspend fun PulsarClient.shutdown() = JvmLoggerFactory.logger(PulsarClient::class.java.name).logShutdown { closeAsync().await() }

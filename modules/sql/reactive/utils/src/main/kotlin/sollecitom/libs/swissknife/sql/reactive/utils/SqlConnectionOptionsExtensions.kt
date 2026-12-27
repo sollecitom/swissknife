@@ -1,5 +1,7 @@
 package sollecitom.libs.swissknife.sql.reactive.utils
 
+import sollecitom.libs.swissknife.core.domain.lifecycle.logShutdown
+import sollecitom.libs.swissknife.logger.core.JvmLoggerFactory
 import sollecitom.libs.swissknife.sql.domain.SqlConnectionOptions
 import io.r2dbc.spi.ConnectionFactories
 import io.r2dbc.spi.ConnectionFactoryOptions
@@ -12,11 +14,11 @@ import kotlin.time.toJavaDuration
 
 fun SqlConnectionOptions.createR2dbcClient(connectTimeout: Duration? = null): DatabaseClient = asConnectionFactoryOptions(connectTimeout).build().let(ConnectionFactories::get).let(DatabaseClient::create)
 
-fun SqlConnectionOptions.createPooledR2dbcClient(connectTimeout: Duration? = null): DatabaseClient = asConnectionFactoryOptions(connectTimeout).build().pooled().let(ConnectionFactories::get).let(DatabaseClient::create)
+/** A client drawing connections from a pool. [customize] sets connection factory options last, so they win over these options, and can set the pool's own options. */
+fun SqlConnectionOptions.createPooledR2dbcClient(connectTimeout: Duration? = null, customize: ConnectionFactoryOptions.Builder.() -> Unit = {}): DatabaseClient = asConnectionFactoryOptions(connectTimeout).apply(customize).build().pooled().let(ConnectionFactories::get).let(DatabaseClient::create)
 
-fun DatabaseClient.close() {
-    (connectionFactory as? Disposable)?.dispose()
-}
+/** Releases this client's connections, logging under the name of [DatabaseClient] that it's stopping, then that it stopped or failed to stop. A failure is logged and swallowed; cancellation is rethrown. */
+suspend fun DatabaseClient.shutdown() = JvmLoggerFactory.logger(DatabaseClient::class.java.name).logShutdown { (connectionFactory as? Disposable)?.dispose() }
 
 fun SqlConnectionOptions.asConnectionFactoryOptions(connectTimeout: Duration? = null): ConnectionFactoryOptions.Builder = r2dbcURI.toString().let(ConnectionFactoryOptions::parse).let(ConnectionFactoryOptions.builder()::from).option(ConnectionFactoryOptions.USER, user.value).option(ConnectionFactoryOptions.PASSWORD, password.value).apply { connectTimeout?.toJavaDuration()?.let { option(ConnectionFactoryOptions.CONNECT_TIMEOUT, it) } }
 
