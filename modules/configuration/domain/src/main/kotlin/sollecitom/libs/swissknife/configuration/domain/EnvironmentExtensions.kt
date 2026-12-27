@@ -11,11 +11,11 @@ fun Environment.instanceInfo(): InstanceInfo = InstanceInfo(EnvironmentKey.insta
 fun Environment.configurationPropertiesUnderRoot(root: String, knownNames: Set<String>): Map<String, String> {
 
     val namesByNormalisedForm = knownNames.groupBy { it.normalisedPropertyName() }
-    namesByNormalisedForm.filterValues { it.size > 1 }.values.firstOrNull()?.let { colliding -> throw IllegalArgumentException("Known property names $colliding can't be told apart once normalised") }
-    val prefix = "${root.lowercase().replace('.', '-').replace('_', '-')}-"
+    namesByNormalisedForm.filterValues { it.size > 1 }.values.firstOrNull()?.let { colliding -> throw IllegalArgumentException("known property names $colliding can't be told apart once normalised") }
+    val prefix = "${root.normalisedConfigurationName()}-"
     val propertiesByNormalisedName = keys().filter { it.startsWith(prefix) }.associate { key -> key.removePrefix(prefix).normalisedPropertyName() to get(key)!! }
     val unknown = propertiesByNormalisedName.keys - namesByNormalisedForm.keys
-    require(unknown.isEmpty()) { "Unknown configuration properties under '$root': $unknown. Known properties are $knownNames" }
+    require(unknown.isEmpty()) { "unknown configuration properties under '$root': $unknown; the known properties are $knownNames" }
     return propertiesByNormalisedName.mapKeys { (normalisedName, _) -> namesByNormalisedForm.getValue(normalisedName).single() }
 }
 

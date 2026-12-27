@@ -22,5 +22,8 @@ private class Values(entries: Map<String, String>, overrides: Map<String, String
     private val values = entries.mapKeys { normalise(it.key) } + overrides.mapKeys { normalise(it.key) }
     override fun get(name: String): String? = values[normalise(name)]
     override fun keys(): Set<String> = values.keys
-    private fun normalise(name: String) = name.lowercase().replace('.', '-').replace('_', '-')
+    private fun normalise(name: String) = name.normalisedConfigurationName()
 }
+
+/** The one spelling of a configuration name, so `pulsar.broker.url`, `PULSAR_BROKER_URL` and `pulsar-broker-url` are the same name. */
+internal fun String.normalisedConfigurationName() = lowercase().replace('.', '-').replace('_', '-')

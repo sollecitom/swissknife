@@ -40,7 +40,7 @@ class PropertiesUnderRootTests {
 
         val result = runCatching { environment.configurationPropertiesUnderRoot(root = "pulsar.configuration", knownNames = knownNames) }
 
-        assertThat(result).failedThrowing<IllegalArgumentException>().messageContains("Unknown configuration properties under 'pulsar.configuration': [operationtimeoutmillis]")
+        assertThat(result).failedThrowing<IllegalArgumentException>().messageContains("unknown configuration properties under 'pulsar.configuration': [operationtimeoutmillis]")
     }
 
     @Test

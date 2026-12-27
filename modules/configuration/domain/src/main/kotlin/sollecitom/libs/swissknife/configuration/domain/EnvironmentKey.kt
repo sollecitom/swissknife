@@ -19,11 +19,11 @@ class KeyType<T : Any>(private val parse: (String) -> T) {
     private fun decode(name: String, value: String): T = try {
         parse(value)
     } catch (_: IllegalArgumentException) {
-        throw IllegalArgumentException("Invalid configuration value for '$name'")
+        throw IllegalArgumentException("invalid configuration value for '$name'")
     }
 
     fun required(name: String) = Key(name) { raw ->
-        decode(name, requireNotNull(raw) { "Missing configuration value for '$name'" })
+        decode(name, requireNotNull(raw) { "missing configuration value for '$name'" })
     }
 
     fun optional(name: String) = Key(name) { raw -> raw?.let { decode(name, it) } }
