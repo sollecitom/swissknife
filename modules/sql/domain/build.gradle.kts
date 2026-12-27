@@ -5,6 +5,7 @@ plugins {
 
 dependencies {
     api(projects.coreDomain)
+    api(projects.configurationDomain)
 
     implementation(projects.kotlinExtensions)
 

@@ -11,4 +11,5 @@ dependencies {
     implementation(projects.loggerCore)
 
     testImplementation(projects.testUtils)
+    testImplementation(projects.sqlPostgresContainer)
 }

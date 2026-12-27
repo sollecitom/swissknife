@@ -14,6 +14,7 @@ dependencies {
     }
     api(libs.apache.avro.core)
     api(projects.coreDomain)
+    api(projects.configurationDomain)
     api(projects.messagingDomain)
     api(projects.readinessDomain)
     api(projects.jsonUtils)
@@ -21,4 +22,5 @@ dependencies {
     implementation(projects.loggerCore)
 
     testImplementation(projects.coreTestUtils)
+    testImplementation(projects.pulsarTestUtils)
 }
