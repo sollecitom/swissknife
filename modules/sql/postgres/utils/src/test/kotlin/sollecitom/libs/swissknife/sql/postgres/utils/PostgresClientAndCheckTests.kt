@@ -3,6 +3,7 @@ package sollecitom.libs.swissknife.sql.postgres.utils
 import assertk.assertThat
 import assertk.assertions.contains
 import assertk.assertions.isEqualTo
+import assertk.assertions.isFalse
 import assertk.assertions.isInstanceOf
 import assertk.assertions.isLessThan
 import assertk.assertions.isSameInstanceAs
@@ -29,6 +30,7 @@ import sollecitom.libs.swissknife.readiness.domain.checkReadiness
 import sollecitom.libs.swissknife.sql.domain.SqlConnectionConfiguration
 import sollecitom.libs.swissknife.sql.postgres.container.newPostgresContainer
 import sollecitom.libs.swissknife.sql.reactive.utils.newClient
+import sollecitom.libs.swissknife.sql.reactive.utils.newClientOptions
 import sollecitom.libs.swissknife.sql.reactive.utils.shutdown
 import sollecitom.libs.swissknife.test.utils.assertions.failedThrowing
 import sollecitom.libs.swissknife.test.utils.execution.utils.test
@@ -169,6 +171,26 @@ class PostgresClientAndCheckTests : LifecycleManager by LifecycleManager.standar
     }
 
     @Test
+    fun `creating a client whose customizer sets only an initial size above the pool's default maximum`() = test {
+
+        val environment = environment(connectionUrl = postgres.connectionOptions().schemeLessURI)
+
+        val readiness = configuration.newClient(environment) { option(INITIAL_SIZE, LARGE_INITIAL_SIZE) }.withReadinessCheck().checkReadinessAndShutdown()
+
+        assertThat(readiness).isEqualTo(ReadinessCheckResult.Passed)
+    }
+
+    @Test
+    fun `creating a client whose connection URL sets only an initial size above the pool's default maximum`() = test {
+
+        val environment = environment(connectionUrl = URI("${postgres.connectionOptions().schemeLessURI}?initialSize=$LARGE_INITIAL_SIZE"))
+
+        val readiness = configuration.newClient(environment).withReadinessCheck().checkReadinessAndShutdown()
+
+        assertThat(readiness).isEqualTo(ReadinessCheckResult.Passed)
+    }
+
+    @Test
     fun `creating a client from an environment that sets its connection timeout`() = test {
 
         val environment = environment(connectionUrl = URI(UNREACHABLE_DATABASE_URL), configuration.connectionTimeout to CONNECTION_TIMEOUT.toString())
@@ -180,6 +202,16 @@ class PostgresClientAndCheckTests : LifecycleManager by LifecycleManager.standar
         } finally {
             stopAll { client.shutdown() }
         }
+    }
+
+    @Test
+    fun `reading the options of a client from an environment that leaves the pool's maximum size unset`() {
+
+        val environment = environment(connectionUrl = URI(UNREACHABLE_DATABASE_URL))
+
+        val options = configuration.newClientOptions(environment)
+
+        assertThat(options.hasOption(MAX_SIZE)).isFalse()
     }
 
     @AfterAll
@@ -218,5 +250,8 @@ class PostgresClientAndCheckTests : LifecycleManager by LifecycleManager.standar
 
         // A connection timeout other than the default, so seeing it in the driver shows the setting reached it.
         val CONNECTION_TIMEOUT = 3.seconds
+
+        // Above the 10 connections a pool takes as its maximum unless told otherwise.
+        const val LARGE_INITIAL_SIZE = 20
     }
 }

@@ -37,7 +37,7 @@ class SqlConnectionConfigurationTests {
 
         assertThat(settings.connectionOptions).isEqualTo(SqlConnectionOptions(schemeLessURI = URI(CONNECTION_URL), user = Name(USERNAME), password = Password(PASSWORD)))
         assertThat(settings.connectionTimeout).isEqualTo(SqlConnectionConfiguration.defaultConnectionTimeout)
-        assertThat(settings.poolMaximumSize).isEqualTo(SqlConnectionConfiguration.defaultPoolMaximumSize)
+        assertThat(settings.poolMaximumSize).isEqualTo(SqlClientSettings.PoolMaximumSize.DerivedByThePool)
         assertThat(settings.poolAcquireTimeout).isEqualTo(SqlConnectionConfiguration.defaultPoolAcquireTimeout)
     }
 
@@ -49,7 +49,7 @@ class SqlConnectionConfigurationTests {
         val settings = configuration.clientSettings(environment)
 
         assertThat(settings.connectionTimeout).isEqualTo(2.seconds)
-        assertThat(settings.poolMaximumSize).isEqualTo(4)
+        assertThat(settings.poolMaximumSize).isEqualTo(SqlClientSettings.PoolMaximumSize.Configured(size = 4))
         assertThat(settings.poolAcquireTimeout).isEqualTo(3.seconds)
     }
 
@@ -61,7 +61,7 @@ class SqlConnectionConfigurationTests {
         val settings = configuration.clientSettings(environment)
 
         assertThat(settings.connectionTimeout).isEqualTo(2.seconds)
-        assertThat(settings.poolMaximumSize).isEqualTo(4)
+        assertThat(settings.poolMaximumSize).isEqualTo(SqlClientSettings.PoolMaximumSize.Configured(size = 4))
         assertThat(settings.poolAcquireTimeout).isEqualTo(3.seconds)
     }
 

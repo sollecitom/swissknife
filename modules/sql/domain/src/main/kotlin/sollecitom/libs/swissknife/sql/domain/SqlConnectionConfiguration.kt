@@ -35,8 +35,11 @@ class SqlConnectionConfiguration(val root: String, private val unknownKeys: Unkn
      */
     val connectionTimeout = EnvironmentKey.duration().defaulted("$root.connection.timeout", defaultConnectionTimeout)
 
-    /** The most connections the pool holds at once; a caller asking for one more waits for one to be released. The pool derives its other sizes from it unless a customizer sets them. */
-    val poolMaximumSize = EnvironmentKey.int().defaulted("$root.pool.maximum.size", defaultPoolMaximumSize)
+    /**
+     * The most connections the pool holds at once; a caller asking for one more waits for one to be released.
+     * Unset, here and in the URL, the pool derives it: 10, or the initial size if a customizer or the URL sets a larger one.
+     */
+    val poolMaximumSize: Key<Int?> = EnvironmentKey.int().optional("$root.pool.maximum.size")
 
     /** How long a caller waits for a pooled connection, opening a new one included, before it fails, instead of waiting for ever on an exhausted pool. */
     val poolAcquireTimeout = EnvironmentKey.duration().defaulted("$root.pool.acquire.timeout", defaultPoolAcquireTimeout)
@@ -62,13 +65,21 @@ class SqlConnectionConfiguration(val root: String, private val unknownKeys: Unkn
         val options = problems.options(environment)
         val urlOptions = options?.schemeLessURI?.queryOptions().orEmpty()
         val connectionTimeout = problems.settingOrUrlOption(connectionTimeout, CONNECT_TIMEOUT_OPTION, urlOptions, environment, durationsInWholeMilliseconds, ::parseIsoDuration)
-        val poolMaximumSize = problems.settingOrUrlOption(poolMaximumSize, MAX_SIZE_OPTION, urlOptions, environment, positiveSizes, String::toIntOrNull)
+        val poolMaximumSize = problems.poolMaximumSize(environment, urlOptions)
         val poolAcquireTimeout = problems.settingOrUrlOption(poolAcquireTimeout, MAX_ACQUIRE_TIME_OPTION, urlOptions, environment, durationsInWholeMilliseconds, ::parseIsoDuration)
         problems.reportAndRefuseIfAny()
         return SqlClientSettings(options!!, connectionTimeout!!, poolMaximumSize!!, poolAcquireTimeout!!)
     }
 
     private val settings: Set<Key<*>> = setOf(url, username, password, connectionTimeout, poolMaximumSize, poolAcquireTimeout)
+
+    private fun ConfigurationProblems.poolMaximumSize(environment: Environment, urlOptions: Map<String, String>): SqlClientSettings.PoolMaximumSize? = when {
+        !poolMaximumSize.isSetIn(environment) && MAX_SIZE_OPTION !in urlOptions -> SqlClientSettings.PoolMaximumSize.DerivedByThePool
+        else -> settingOrUrlOption(poolMaximumSizeWhenSet, MAX_SIZE_OPTION, urlOptions, environment, positiveSizes, String::toIntOrNull)?.let(SqlClientSettings.PoolMaximumSize::Configured)
+    }
+
+    // The same setting, read only once the environment or the URL is known to set it.
+    private val poolMaximumSizeWhenSet = EnvironmentKey.int().required(poolMaximumSize.name)
 
     private fun ConfigurationProblems.options(environment: Environment): SqlConnectionOptions? {
 
@@ -111,9 +122,6 @@ class SqlConnectionConfiguration(val root: String, private val unknownKeys: Unkn
 
         /** How long opening the TCP connection may take, unless configured otherwise: shorter than the [defaultPoolAcquireTimeout], so a connection that can't open fails as such, before the wait for it does. */
         val defaultConnectionTimeout: Duration = 5.seconds
-
-        /** The most connections the pool holds at once, unless configured otherwise: the pool library's own default when nothing sets it. */
-        val defaultPoolMaximumSize: Int = 10
 
         /** How long a caller waits for a pooled connection, unless configured otherwise: bounded, where the pool library would wait for ever. */
         val defaultPoolAcquireTimeout: Duration = 10.seconds
