@@ -12,7 +12,6 @@ import sollecitom.libs.swissknife.core.domain.lifecycle.standard
 import sollecitom.libs.swissknife.logger.test.utils.hasMessagesContaining
 import sollecitom.libs.swissknife.logger.test.utils.withCapturedLogs
 import sollecitom.libs.swissknife.pulsar.domain.PulsarClientConfiguration
-import sollecitom.libs.swissknife.readiness.domain.ClientAndCheck
 import sollecitom.libs.swissknife.test.utils.execution.utils.test
 
 @TestInstance(PER_CLASS)
@@ -23,7 +22,7 @@ class PulsarClientShutdownTests : LifecycleManager by LifecycleManager.standard 
     @Test
     fun `shutting down a client held with its readiness check`() = test {
 
-        val client = ClientAndCheck.pulsarClient(Environment.from(mapOf(configuration.brokerUrl to UNREACHABLE_BROKER_URL)), configuration = configuration)
+        val client = configuration.newClient(Environment.from(mapOf(configuration.brokerUrl to UNREACHABLE_BROKER_URL))).withReadinessCheck()
 
         val (_, logs) = withCapturedLogs(loggerName = PulsarClient::class.java.name) { stopAll { client.shutdown() } }
 

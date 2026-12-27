@@ -1,23 +1,13 @@
 package sollecitom.libs.swissknife.pulsar.utils
 
 import kotlinx.coroutines.future.await
-import org.apache.pulsar.client.api.ClientBuilder
 import org.apache.pulsar.client.api.PulsarClient
-import sollecitom.libs.swissknife.configuration.domain.Environment
 import sollecitom.libs.swissknife.core.domain.lifecycle.ShutdownScope
-import sollecitom.libs.swissknife.pulsar.domain.PulsarClientConfiguration
 import sollecitom.libs.swissknife.pulsar.utils.readiness.PulsarReadinessCheck
 import sollecitom.libs.swissknife.readiness.domain.ClientAndCheck
 
-/**
- * A Pulsar client configured in [environment] where [configuration] says, paired with its readiness check.
- * [customize] changes the client's builder last, so what it sets wins over the environment and the defaults.
- */
-fun ClientAndCheck.Companion.pulsarClient(environment: Environment, configuration: PulsarClientConfiguration, customize: ClientBuilder.() -> Unit = {}): ClientAndCheck<PulsarClient> {
-
-    val client = PulsarClient.builder().brokerURI(configuration.brokerUrl(environment)).loadConf(configuration.settings(environment)).apply(customize).build()
-    return ClientAndCheck(client, PulsarReadinessCheck(client))
-}
+/** This client paired with a readiness check connecting through it. */
+fun PulsarClient.withReadinessCheck(): ClientAndCheck<PulsarClient> = ClientAndCheck(this, PulsarReadinessCheck(this))
 
 /**
  * Closes the paired client gracefully as a step of the shutdown in progress, logging under the name of [PulsarClient].

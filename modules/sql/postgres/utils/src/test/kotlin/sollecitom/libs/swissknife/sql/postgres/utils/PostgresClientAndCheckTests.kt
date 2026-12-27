@@ -2,6 +2,8 @@ package sollecitom.libs.swissknife.sql.postgres.utils
 
 import assertk.assertThat
 import assertk.assertions.isEqualTo
+import assertk.assertions.isInstanceOf
+import assertk.assertions.isSameInstanceAs
 import io.r2dbc.spi.ConnectionFactoryOptions.DATABASE
 import kotlinx.coroutines.coroutineScope
 import org.junit.jupiter.api.AfterAll
@@ -17,6 +19,7 @@ import sollecitom.libs.swissknife.readiness.domain.ReadinessCheckResult
 import sollecitom.libs.swissknife.readiness.domain.checkReadiness
 import sollecitom.libs.swissknife.sql.domain.SqlConnectionConfiguration
 import sollecitom.libs.swissknife.sql.postgres.container.newPostgresContainer
+import sollecitom.libs.swissknife.sql.reactive.utils.newClient
 import sollecitom.libs.swissknife.sql.reactive.utils.shutdown
 import sollecitom.libs.swissknife.test.utils.execution.utils.test
 import java.net.URI
@@ -32,7 +35,7 @@ class PostgresClientAndCheckTests : LifecycleManager by LifecycleManager.standar
 
         val environment = environment(connectionUrl = postgres.connectionOptions().schemeLessURI)
 
-        val readiness = ClientAndCheck.postgresClient(environment, configuration = configuration).checkReadinessAndShutdown()
+        val readiness = configuration.newClient(environment).withReadinessCheck().checkReadinessAndShutdown()
 
         assertThat(readiness).isEqualTo(ReadinessCheckResult.Passed)
     }
@@ -43,9 +46,30 @@ class PostgresClientAndCheckTests : LifecycleManager by LifecycleManager.standar
         val connectionUrl = postgres.connectionOptions().schemeLessURI
         val environment = environment(connectionUrl = connectionUrl.resolve(MISSING_DATABASE))
 
-        val readiness = ClientAndCheck.postgresClient(environment, configuration = configuration) { option(DATABASE, postgres.databaseName) }.checkReadinessAndShutdown()
+        val readiness = configuration.newClient(environment) { option(DATABASE, postgres.databaseName) }.withReadinessCheck().checkReadinessAndShutdown()
 
         assertThat(readiness).isEqualTo(ReadinessCheckResult.Passed)
+    }
+
+    @Test
+    fun `pairing a client with its readiness check`() = test {
+
+        val client = configuration.newClient(environment(connectionUrl = postgres.connectionOptions().schemeLessURI))
+
+        val paired = client.withReadinessCheck()
+
+        assertThat(paired.value).isSameInstanceAs(client)
+        assertThat(paired.checkReadinessAndShutdown()).isEqualTo(ReadinessCheckResult.Passed)
+    }
+
+    @Test
+    fun `a client of a database that doesn't exist isn't ready`() = test {
+
+        val environment = environment(connectionUrl = postgres.connectionOptions().schemeLessURI.resolve(MISSING_DATABASE))
+
+        val readiness = configuration.newClient(environment).withReadinessCheck().checkReadinessAndShutdown()
+
+        assertThat(readiness).isInstanceOf<ReadinessCheckResult.Failed>()
     }
 
     @AfterAll

@@ -16,11 +16,11 @@ import sollecitom.libs.swissknife.core.domain.security.Password
 import sollecitom.libs.swissknife.core.domain.text.Name
 import sollecitom.libs.swissknife.logger.test.utils.hasMessagesContaining
 import sollecitom.libs.swissknife.logger.test.utils.withCapturedLogs
-import sollecitom.libs.swissknife.readiness.domain.ClientAndCheck
 import sollecitom.libs.swissknife.sql.domain.SqlConnectionConfiguration
 import sollecitom.libs.swissknife.sql.domain.SqlConnectionOptions
 import sollecitom.libs.swissknife.sql.reactive.utils.shutdown
 import sollecitom.libs.swissknife.sql.reactive.utils.createPooledR2dbcClient
+import sollecitom.libs.swissknife.sql.reactive.utils.newClient
 import java.net.URI
 
 @TestInstance(PER_CLASS)
@@ -52,7 +52,7 @@ class PooledR2dbcClientTests : LifecycleManager by LifecycleManager.standard {
 
         val configuration = SqlConnectionConfiguration(root = "postgres")
         val environment = Environment.from(mapOf(configuration.url to options.schemeLessURI.toString(), configuration.username to options.user.value, configuration.password to options.password.value))
-        val client = ClientAndCheck.postgresClient(environment, configuration = configuration)
+        val client = configuration.newClient(environment).withReadinessCheck()
 
         val (_, logs) = withCapturedLogs(loggerName = DatabaseClient::class.java.name) { stopAll { client.shutdown() } }
 

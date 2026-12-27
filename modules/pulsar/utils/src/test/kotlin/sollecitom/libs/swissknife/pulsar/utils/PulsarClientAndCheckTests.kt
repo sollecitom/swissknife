@@ -2,6 +2,8 @@ package sollecitom.libs.swissknife.pulsar.utils
 
 import assertk.assertThat
 import assertk.assertions.isEqualTo
+import assertk.assertions.isInstanceOf
+import assertk.assertions.isSameInstanceAs
 import kotlinx.coroutines.coroutineScope
 import org.apache.pulsar.client.api.PulsarClient
 import org.junit.jupiter.api.AfterAll
@@ -17,6 +19,8 @@ import sollecitom.libs.swissknife.readiness.domain.ClientAndCheck
 import sollecitom.libs.swissknife.readiness.domain.ReadinessCheckResult
 import sollecitom.libs.swissknife.readiness.domain.checkReadiness
 import sollecitom.libs.swissknife.test.utils.execution.utils.test
+import java.util.concurrent.TimeUnit.MILLISECONDS
+import kotlin.time.Duration.Companion.seconds
 
 @TestInstance(PER_CLASS)
 class PulsarClientAndCheckTests : LifecycleManager by LifecycleManager.standard {
@@ -29,7 +33,7 @@ class PulsarClientAndCheckTests : LifecycleManager by LifecycleManager.standard 
 
         val environment = Environment.from(mapOf(configuration.brokerUrl to pulsar.pulsarBrokerUrl))
 
-        val readiness = ClientAndCheck.pulsarClient(environment, configuration = configuration).checkReadinessAndShutdown()
+        val readiness = configuration.newClient(environment).withReadinessCheck().checkReadinessAndShutdown()
 
         assertThat(readiness).isEqualTo(ReadinessCheckResult.Passed)
     }
@@ -39,9 +43,30 @@ class PulsarClientAndCheckTests : LifecycleManager by LifecycleManager.standard 
 
         val environment = Environment.from(mapOf(configuration.brokerUrl to UNREACHABLE_BROKER_URL))
 
-        val readiness = ClientAndCheck.pulsarClient(environment, configuration = configuration) { serviceUrl(pulsar.pulsarBrokerUrl) }.checkReadinessAndShutdown()
+        val readiness = configuration.newClient(environment) { serviceUrl(pulsar.pulsarBrokerUrl) }.withReadinessCheck().checkReadinessAndShutdown()
 
         assertThat(readiness).isEqualTo(ReadinessCheckResult.Passed)
+    }
+
+    @Test
+    fun `pairing a client with its readiness check`() = test {
+
+        val client = configuration.newClient(Environment.from(mapOf(configuration.brokerUrl to pulsar.pulsarBrokerUrl)))
+
+        val paired = client.withReadinessCheck()
+
+        assertThat(paired.value).isSameInstanceAs(client)
+        assertThat(paired.checkReadinessAndShutdown()).isEqualTo(ReadinessCheckResult.Passed)
+    }
+
+    @Test
+    fun `a client that can't reach its broker isn't ready`() = test {
+
+        val environment = Environment.from(mapOf(configuration.brokerUrl to UNREACHABLE_BROKER_URL))
+
+        val readiness = configuration.newClient(environment) { lookupTimeout(GIVING_UP_AFTER.inWholeMilliseconds.toInt(), MILLISECONDS) }.withReadinessCheck().checkReadinessAndShutdown()
+
+        assertThat(readiness).isInstanceOf<ReadinessCheckResult.Failed>()
     }
 
     @AfterAll
@@ -52,5 +77,8 @@ class PulsarClientAndCheckTests : LifecycleManager by LifecycleManager.standard 
     private companion object {
         // Nothing listens on port 1, so a client using this URL is never ready.
         const val UNREACHABLE_BROKER_URL = "pulsar://localhost:1"
+
+        // How long a client that can't reach its broker keeps looking the topic up before its readiness check fails: short, so the test is quick.
+        val GIVING_UP_AFTER = 1.seconds
     }
 }
