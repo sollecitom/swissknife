@@ -64,6 +64,35 @@ class Http4kReadinessCheckTests {
         assertThat(took).isLessThan(SHORT_TIMEOUT * CONCURRENT_CHECKS)
     }
 
+    @Test
+    fun `checking at once a healthy component and one whose check throws`() {
+
+        val components = setOf(readinessAware(Name("database")) { ReadinessCheckResult.Passed }, readinessAware(Name("broker")) { throw IllegalStateException("broken client") })
+        val check = components.http4kReadinessCheckOfAll(timeout = LONG_ENOUGH)
+
+        val result = check()
+
+        val passByName = result.associate { part -> part.name to part.pass }
+        assertThat(passByName).isEqualTo(mapOf("database" to true, "broker" to false))
+    }
+
+    @Test
+    fun `checking at once a healthy component and one whose check blocks its thread`() {
+
+        val blocking = readinessAware(Name("broker")) {
+            Thread.sleep(BLOCKING.inWholeMilliseconds)
+            ReadinessCheckResult.Passed
+        }
+        val components = setOf(readinessAware(Name("database")) { ReadinessCheckResult.Passed }, blocking)
+        val check = components.http4kReadinessCheckOfAll(timeout = SHORT_TIMEOUT)
+
+        val (result, took) = measureTimedValue { check() }
+
+        val passByName = result.associate { part -> part.name to part.pass }
+        assertThat(passByName).isEqualTo(mapOf("database" to true, "broker" to false))
+        assertThat(took).isLessThan(BLOCKING)
+    }
+
     private fun readinessAware(name: Name = Name("check"), check: suspend CoroutineScope.() -> ReadinessCheckResult) = object : ReadinessAware {
         override val readinessCheckName = name
         override val readinessCheck = check
@@ -75,6 +104,9 @@ class Http4kReadinessCheckTests {
 
         // How long a check that never answers runs before it counts as failed: short, so the tests are quick.
         val SHORT_TIMEOUT = 500.milliseconds
+
+        // How long a blocking check holds its thread: far longer than the short timeout, so only the timeout can end the check in time.
+        val BLOCKING = 3.seconds
 
         // Enough checks that running them one after another would take far longer than one timeout.
         const val CONCURRENT_CHECKS = 4

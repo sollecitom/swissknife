@@ -22,8 +22,8 @@ fun ReadinessAware.http4kReadinessCheckWithModuleName(moduleName: Name, timeout:
 fun ReadinessAware.http4kReadinessCheck(timeout: Duration): Http4kReadinessCheck = Http4kReadinessCheckAdapter(adapter = this, timeout = timeout)
 
 /**
- * One Http4k check running these components' checks at once, each counting as failed if it doesn't answer within [timeout], so the whole check takes about one [timeout] at most however many components there are.
- * Its result names each component with its own result.
+ * One Http4k check running these components' checks at once on `Dispatchers.IO`, each as `checkReadiness` does: a check that throws, blocks its thread or doesn't answer within [timeout] fails on its own, without cancelling or holding up the others.
+ * The whole check takes about one [timeout] at most however many components there are, and its result names each component with its own result.
  */
 fun Iterable<ReadinessAware>.http4kReadinessCheckOfAll(timeout: Duration): Http4kReadinessCheck = ConcurrentHttp4kReadinessCheck(components = toList(), timeout = timeout)
 
