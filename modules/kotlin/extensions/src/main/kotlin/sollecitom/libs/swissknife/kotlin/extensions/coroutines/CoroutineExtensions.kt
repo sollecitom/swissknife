@@ -16,3 +16,6 @@ inline fun CoroutineScope.schedulePeriodic(context: CoroutineContext = EmptyCoro
         }
     }
 }
+
+/** Runs [block] to completion even if the caller is cancelled, for work that must finish once started, such as releasing resources on shutdown. */
+suspend fun <RESULT> nonCancellable(block: suspend CoroutineScope.() -> RESULT): RESULT = withContext(NonCancellable, block)

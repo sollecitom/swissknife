@@ -7,9 +7,12 @@ internal object LoggingNameResolver {
 
     internal fun name(loggable: Any): String = name(loggable::class)
     internal fun <T : Any> name(forClass: KClass<T>): String = name(forClass.java)
-    private fun <T : Any> name(forClass: Class<T>): String = unwrapCompanionClass(forClass).name
+    private fun <T : Any> name(forClass: Class<T>): String = unwrapCompanionClass(declaringClass(forClass)).name
 
-    private fun <T : Any> unwrapCompanionClass(clazz: Class<T>): Class<*> {
+    // An anonymous object has only a synthetic name (`Outer$method$1`), so it logs under the class that declares it.
+    private fun declaringClass(clazz: Class<*>): Class<*> = if (clazz.isAnonymousClass) clazz.enclosingClass?.let(::declaringClass) ?: clazz else clazz
+
+    private fun unwrapCompanionClass(clazz: Class<*>): Class<*> {
 
         if (clazz.enclosingClass != null) {
             try {
