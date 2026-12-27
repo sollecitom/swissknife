@@ -1,82 +1,73 @@
 package sollecitom.libs.swissknife.logging.standard.configuration
 
+import sollecitom.libs.swissknife.configuration.domain.ConfigurationProblems
 import sollecitom.libs.swissknife.configuration.domain.Environment
+import sollecitom.libs.swissknife.configuration.domain.Key
+import sollecitom.libs.swissknife.configuration.domain.KeyType
 import sollecitom.libs.swissknife.logger.core.*
 import sollecitom.libs.swissknife.logger.core.appender.PrintStreamAppender
 import sollecitom.libs.swissknife.logger.core.defaults.DefaultFormatToString
 import sollecitom.libs.swissknife.logger.json.formatter.DefaultFormatToJson
-import java.util.*
 import java.util.Locale.ROOT
 
+/** The standard logging settings, each declared with its default and meaning, and the customizer they make. */
 object StandardLoggingConfiguration {
 
-    operator fun invoke(
-        environment: Environment,
-        minimumLoggingLevelEnvironmentVariableName: String = Properties.LOGGING_LEVEL_ENV_VARIABLE,
-        minimumLoggingLevelOverridesEnvironmentVariableName: String = Properties.LOGGING_LEVEL_OVERRIDES_ENV_VARIABLE,
-        logFormatEnvironmentVariableName: String = Properties.FORMAT_ENV_VARIABLE,
-        defaultMinimumLoggingLevel: LoggingLevel = LoggingLevel.INFO,
-        defaultMinimumLoggingLevelOverrides: Map<String, LoggingLevel> = emptyMap(),
-        defaultLogFormat: LogFormat = LogFormat.PLAIN
-    ) = invoke(
-        minimumLoggingLevelEnvironmentVariableName,
-        minimumLoggingLevelOverridesEnvironmentVariableName,
-        logFormatEnvironmentVariableName,
-        defaultMinimumLoggingLevel,
-        defaultMinimumLoggingLevelOverrides,
-        defaultLogFormat,
-        environment::get
-    )
+    /** The level a logger logs from unless an override names it, when nothing configures it. */
+    val defaultMinimumLoggingLevel: LoggingLevel = LoggingLevel.INFO
 
+    /** How log entries are written when nothing configures it. */
+    val defaultLogFormat: LogFormat = LogFormat.PLAIN
+
+    /** The level a logger logs from unless an override names it, such as `INFO` or `warn`; the environment variable is `LOGGING_LEVEL_DEFAULT`. */
+    val minimumLoggingLevel: Key<LoggingLevel> = KeyType(::parseLoggingLevel).defaulted("logging.level.default", defaultMinimumLoggingLevel)
+
+    /** The levels particular loggers log from, by logger name, merged over the default ones, such as `org.eclipse.jetty=WARN,com.acme=DEBUG`; the environment variable is `LOGGING_LEVELS`. */
+    val minimumLoggingLevelOverrides: Key<Map<String, LoggingLevel>> = KeyType(::parseLoggingLevelOverrides).defaulted("logging.levels", emptyMap())
+
+    /** How log entries are written, `plain` text or `json`, in any case; the environment variable is `LOGGING_FORMAT`. */
+    val logFormat: Key<LogFormat> = KeyType(::parseLogFormat).defaulted("logging.format", defaultLogFormat)
+
+    /**
+     * The customizer the logging settings in [environment] make, each the environment doesn't set falling back to the default given here, the declared one unless the caller says otherwise.
+     * Refuses, naming every problem at once, a value its setting doesn't accept, naming the setting without printing the value.
+     */
     operator fun invoke(
-        minimumLoggingLevelEnvironmentVariableName: String = Properties.LOGGING_LEVEL_ENV_VARIABLE,
-        minimumLoggingLevelOverridesEnvironmentVariableName: String = Properties.LOGGING_LEVEL_OVERRIDES_ENV_VARIABLE,
-        logFormatEnvironmentVariableName: String = Properties.FORMAT_ENV_VARIABLE,
-        defaultMinimumLoggingLevel: LoggingLevel = LoggingLevel.INFO,
+        environment: Environment = processEnvironment(),
+        defaultMinimumLoggingLevel: LoggingLevel = this.defaultMinimumLoggingLevel,
         defaultMinimumLoggingLevelOverrides: Map<String, LoggingLevel> = emptyMap(),
-        defaultLogFormat: LogFormat = LogFormat.PLAIN,
-        readConfigurationValue: (String) -> String? = ::defaultReadConfigurationValue
+        defaultLogFormat: LogFormat = this.defaultLogFormat
     ): LoggingCustomizer {
 
-        val minimumLoggingLevelValue = defaultMinimumLoggingLevelFromEnvironment(minimumLoggingLevelEnvironmentVariableName, readConfigurationValue) ?: defaultMinimumLoggingLevel
-        val minimumLoggingLevelOverridesValue = defaultMinimumLoggingLevelOverrides + minimumLoggingLevelOverridesFromEnvironment(minimumLoggingLevelOverridesEnvironmentVariableName, readConfigurationValue).orEmpty()
-        val logFormatValue = logFormatFromEnvironment(logFormatEnvironmentVariableName, readConfigurationValue) ?: defaultLogFormat
-
-        return CombinedLoggingCustomizer(minimumLoggingLevelValue, minimumLoggingLevelOverridesValue, logFormatValue.asFormattingFunction())
+        val problems = ConfigurationProblems()
+        val minimumLoggingLevel = problems.collecting { minimumLoggingLevel.valueIn(environment, unlessSet = defaultMinimumLoggingLevel) }
+        val minimumLoggingLevelOverrides = problems.collecting { minimumLoggingLevelOverrides(environment) }
+        val logFormat = problems.collecting { logFormat.valueIn(environment, unlessSet = defaultLogFormat) }
+        problems.refuseIfAny()
+        return CombinedLoggingCustomizer(minimumLoggingLevel!!, defaultMinimumLoggingLevelOverrides + minimumLoggingLevelOverrides!!, logFormat!!.asFormattingFunction())
     }
 
-    private fun defaultMinimumLoggingLevelFromEnvironment(key: String, readConfigurationValue: (String) -> String?): LoggingLevel? = readConfigurationValue(key)?.trim()?.takeIf(String::isNotEmpty)?.let(::parseLoggingLevel)
+    private fun <VALUE> Key<VALUE>.valueIn(environment: Environment, unlessSet: VALUE): VALUE = when {
+        isSetIn(environment) -> this(environment)
+        else -> unlessSet
+    }
 
-    private fun minimumLoggingLevelOverridesFromEnvironment(key: String, readConfigurationValue: (String) -> String?): Map<String, LoggingLevel>? = readConfigurationValue(key)?.split(",")?.map(String::trim)?.filter(String::isNotEmpty)?.associate { override ->
-        val (name, level) = override.split("=").map(String::trim).also { require(it.size == 2) { "Logging level override '$override' must be in the form '<logger-name>=<level>'" } }
+    private fun parseLoggingLevel(value: String): LoggingLevel = value.trim().uppercase(ROOT).let(LoggingLevel::valueOf)
+
+    private fun parseLoggingLevelOverrides(value: String): Map<String, LoggingLevel> = value.split(",").map(String::trim).filter(String::isNotEmpty).associate { override ->
+        val (name, level) = override.split("=").map(String::trim).also { require(it.size == 2) }
         name to parseLoggingLevel(level)
     }
 
-    private fun parseLoggingLevel(value: String): LoggingLevel = value.uppercase(ROOT).let(LoggingLevel::valueOf)
-
-    private fun logFormatFromEnvironment(key: String, readConfigurationValue: (String) -> String?): LogFormat? = readConfigurationValue(key)?.lowercase()?.let(::parseLogFormat)
+    private fun parseLogFormat(value: String): LogFormat = value.trim().uppercase(ROOT).let(LogFormat::valueOf)
 
     private fun LogFormat.asFormattingFunction(): FormatLogEntry<String> = when (this) {
         LogFormat.PLAIN -> DefaultFormatToString
         LogFormat.JSON -> DefaultFormatToJson
     }
 
-    private fun parseLogFormat(value: String): LogFormat = when (value) {
-        Properties.FORMAT_PLAIN -> LogFormat.PLAIN
-        Properties.FORMAT_JSON -> LogFormat.JSON
-        else -> error("Unknown log format $value")
-    }
-
-    object Properties {
-        const val FORMAT_PLAIN = "plain"
-        const val FORMAT_JSON = "json"
-        const val LOGGING_LEVEL_ENV_VARIABLE = "LOGGING_LEVEL_DEFAULT"
-        const val LOGGING_LEVEL_OVERRIDES_ENV_VARIABLE = "LOGGING_LEVELS"
-        const val FORMAT_ENV_VARIABLE = "LOGGING_FORMAT"
-    }
-
-    private fun defaultReadConfigurationValue(key: String): String? =
-        Environment.from(System.getProperties(), System.getenv())[key]
+    // The process's own configuration: its JVM properties over its environment variables.
+    private fun processEnvironment(): Environment = Environment.from(System.getProperties(), System.getenv())
 }
 
 private class CombinedLoggingCustomizer(override val minimumLoggingLevel: LoggingLevel, override val minimumLoggingLevelOverrides: Map<String, LoggingLevel>, override val format: FormatLogEntry<String>) : LoggingCustomizer {

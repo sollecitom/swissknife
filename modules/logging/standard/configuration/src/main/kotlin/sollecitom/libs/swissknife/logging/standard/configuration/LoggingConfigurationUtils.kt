@@ -6,8 +6,8 @@ import sollecitom.libs.swissknife.logger.core.LoggerFactory
 import sollecitom.libs.swissknife.logger.core.LoggingLevel
 import sollecitom.libs.swissknife.configuration.domain.Environment
 
-/** Configures [loggerFactory] with the standard logging, reading the standard logging environment variables over the levels given here. */
-fun configureLogging(defaultMinimumLoggingLevel: LoggingLevel = LoggingLevel.INFO, minimumLoggingLevelOverrides: Map<String, LoggingLevel> = defaultMinimumLoggingLevelOverrides, loggerFactory: LoggerFactory = JvmLoggerFactory) {
+/** Configures [loggerFactory] with the standard logging, reading the standard logging settings from the process's JVM properties and environment variables over the levels given here. */
+fun configureLogging(defaultMinimumLoggingLevel: LoggingLevel = StandardLoggingConfiguration.defaultMinimumLoggingLevel, minimumLoggingLevelOverrides: Map<String, LoggingLevel> = defaultMinimumLoggingLevelOverrides, loggerFactory: LoggerFactory = JvmLoggerFactory) {
 
     StandardLoggingConfiguration(defaultMinimumLoggingLevel = defaultMinimumLoggingLevel, defaultMinimumLoggingLevelOverrides = minimumLoggingLevelOverrides).applyTo(loggerFactory)
 }
