@@ -24,7 +24,7 @@ All modules live under `modules/` and are organized by concern area. Each module
 | `web/` | Web API domain (endpoints, errors), HTTP driving adapter utilities, client-info analysis, OpenAPI integration |
 | `openapi/` | OpenAPI specification parsing, building, providing, compliance checking, and request/response validation |
 | `logger/` | Custom logging framework (core engine, SLF4J adapter, JSON formatter), the `Any.logger` extension for shared library code, and log capture for tests |
-| `logging/` | Standard logging configuration utilities |
+| `logging/` | Standard logging configuration utilities, and the configuration test runs take at runtime |
 | `jwt/` | JWT domain types and jose4j-based processing/issuing (algorithm defaults and post-quantum status in `modules/jwt/README.md`) |
 | `cryptography/` | Symmetric encryption, ML-KEM and ML-DSA domain, and Bouncy Castle implementation |
 | `sql/` | SQL connection options, reactive utilities, Liquibase migration, PostgreSQL adapters and containers |
@@ -135,6 +135,7 @@ All dependency versions are centralized in `gradle/libs.versions.toml`. Use `lib
 - Tests are organized using the test specification pattern -- reusable interfaces defining behavior contracts
 - Test utility modules provide factories, assertions, and stubs for their parent domain
 - Tests that check log lines capture them with `withCapturedLogs` / `withCapturedLogsOf` from `logger-test-utils`, never by replacing `JvmLoggerFactory`'s logging function, which leaks across tests running in parallel
+- No test changes process-wide configuration (the logging configuration, system properties, the default locale or time zone, the standard streams), not even with a restore in `finally`: tests run in parallel, so a change leaks into its neighbours. Logging is configured once per test JVM by `logging-standard-test-configuration`, taken as `testRuntimeOnly` (or the runtime-only configuration of another test source set); code that reads a system property takes the reading function as a parameter, so a test passes its own
 
 ### Running Tests
 ```bash

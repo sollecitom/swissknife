@@ -8,7 +8,7 @@ import org.http4k.core.Response
 import org.http4k.core.Status
 import org.http4k.filter.ServerFilters
 
-private object CatchAndLogErrorsRequestFilter : Loggable() {
+internal object CatchAndLogErrorsRequestFilter : Loggable() {
 
     operator fun invoke(): Filter = Filter { next ->
         {

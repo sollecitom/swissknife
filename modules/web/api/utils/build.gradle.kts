@@ -22,4 +22,5 @@ dependencies {
     implementation(projects.lensCorrelationExtensions)
 
     testImplementation(projects.testUtils)
+    testImplementation(projects.loggerTestUtils)
 }

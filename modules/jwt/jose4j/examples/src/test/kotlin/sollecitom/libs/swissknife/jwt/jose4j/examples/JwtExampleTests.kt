@@ -31,8 +31,6 @@ import sollecitom.libs.swissknife.jwt.test.utils.newRSAJwtAudience
 import sollecitom.libs.swissknife.jwt.test.utils.newRandomMLDSAJwtIssuer
 import sollecitom.libs.swissknife.jwt.test.utils.newX25519JwtAudience
 import sollecitom.libs.swissknife.kotlin.extensions.time.truncatedToSeconds
-import sollecitom.libs.swissknife.logger.core.LoggingLevel
-import sollecitom.libs.swissknife.logging.standard.configuration.configureLogging
 import sollecitom.libs.swissknife.test.utils.assertions.containsSameElementsAs
 import org.jose4j.jwe.KeyManagementAlgorithmIdentifiers
 import org.jose4j.jwk.OctetKeyPairJsonWebKey
@@ -53,10 +51,6 @@ import kotlin.time.Duration.Companion.seconds
 
 @TestInstance(PER_CLASS)
 class JwtExampleTests : Generators by Generators.testProvider {
-
-    init {
-        configureLogging(defaultMinimumLoggingLevel = LoggingLevel.INFO)
-    }
 
     @Test
     fun `RSA JWT issuance and verification`() {

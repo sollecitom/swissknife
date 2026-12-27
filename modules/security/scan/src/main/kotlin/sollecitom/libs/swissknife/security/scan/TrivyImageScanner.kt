@@ -27,6 +27,8 @@ object TrivyImageScanner {
     private const val CONTAINER_CACHE_DIRECTORY = "/root/.cache/trivy"
 
     private const val DEFAULT_MAXIMUM_ATTEMPTS = 3
+    // The system property naming the host directory that keeps Trivy's DB cache across runs.
+    internal const val CACHE_DIRECTORY_PROPERTY = "securityScan.cacheDirectory"
     private val DELAY_BETWEEN_ATTEMPTS: Duration = Duration.ofSeconds(5)
 
     /**
@@ -116,9 +118,10 @@ object TrivyImageScanner {
     /**
      * Defaults to Trivy's own conventional cache location, so a Trivy installed on the host shares the DBs with
      * the containerised one instead of each maintaining a separate multi-hundred-megabyte copy.
+     * [systemProperty] reads a JVM system property by name, so tests can pass their own instead of changing the process-wide ones.
      */
-    internal fun defaultCacheDirectory(): File = System.getProperty("securityScan.cacheDirectory")?.let(::File)
-        ?: File(System.getProperty("user.home"), ".cache/trivy")
+    internal fun defaultCacheDirectory(systemProperty: (String) -> String? = System::getProperty): File = systemProperty(CACHE_DIRECTORY_PROPERTY)?.let(::File)
+        ?: File(systemProperty("user.home"), ".cache/trivy")
 
     private fun newContainer(archive: File, trivyImage: String, command: List<String>, cacheDirectory: File, trivyIgnoreContent: String?, outputConsumer: ToStringConsumer) = GenericContainer(trivyImage).apply {
         withCommand(*command.toTypedArray())

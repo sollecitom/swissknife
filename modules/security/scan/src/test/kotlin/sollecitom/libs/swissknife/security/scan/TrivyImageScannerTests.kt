@@ -125,6 +125,7 @@ class TrivyImageScannerTests {
         }
     }
 
+    // Each test passes system properties of its own, so none changes the process-wide ones.
     @Nested
     @TestInstance(PER_CLASS)
     inner class CacheDirectory {
@@ -132,26 +133,21 @@ class TrivyImageScannerTests {
         @Test
         fun `defaults to the conventional Trivy cache location`() {
 
-            val previous = System.clearProperty("securityScan.cacheDirectory")
-            try {
-                val expected = File(System.getProperty("user.home"), ".cache/trivy")
+            val systemProperties = mapOf("user.home" to "/home/someone")
 
-                assertThat(TrivyImageScanner.defaultCacheDirectory()).isEqualTo(expected)
-            } finally {
-                previous?.let { System.setProperty("securityScan.cacheDirectory", it) }
-            }
+            val cacheDirectory = TrivyImageScanner.defaultCacheDirectory(systemProperty = systemProperties::get)
+
+            assertThat(cacheDirectory).isEqualTo(File("/home/someone", ".cache/trivy"))
         }
 
         @Test
         fun `can be overridden with a system property`() {
 
-            val previous = System.getProperty("securityScan.cacheDirectory")
-            System.setProperty("securityScan.cacheDirectory", "/tmp/a-custom-trivy-cache")
-            try {
-                assertThat(TrivyImageScanner.defaultCacheDirectory()).isEqualTo(File("/tmp/a-custom-trivy-cache"))
-            } finally {
-                if (previous == null) System.clearProperty("securityScan.cacheDirectory") else System.setProperty("securityScan.cacheDirectory", previous)
-            }
+            val systemProperties = mapOf("user.home" to "/home/someone", TrivyImageScanner.CACHE_DIRECTORY_PROPERTY to "/tmp/a-custom-trivy-cache")
+
+            val cacheDirectory = TrivyImageScanner.defaultCacheDirectory(systemProperty = systemProperties::get)
+
+            assertThat(cacheDirectory).isEqualTo(File("/tmp/a-custom-trivy-cache"))
         }
     }
 
