@@ -8,13 +8,14 @@ import io.micrometer.prometheusmetrics.PrometheusMeterRegistry
 import org.http4k.k8s.health.DefaultReadinessCheckResultRenderer
 import org.http4k.k8s.health.ReadinessCheck
 import org.http4k.k8s.health.ReadinessCheckResultRenderer
+import sollecitom.libs.swissknife.configuration.domain.ConfigurationProblems
 import sollecitom.libs.swissknife.configuration.domain.Environment
 import sollecitom.libs.swissknife.configuration.domain.EnvironmentKey
 import sollecitom.libs.swissknife.configuration.domain.Key
 import sollecitom.libs.swissknife.readiness.domain.ReadinessAware
-import sollecitom.libs.swissknife.readiness.domain.defaultReadinessTimeout
-import sollecitom.libs.swissknife.service.readiness.http4k.http4kReadinessChecks
+import sollecitom.libs.swissknife.service.readiness.http4k.http4kReadinessCheckOfAll
 import kotlin.time.Duration
+import kotlin.time.Duration.Companion.seconds
 
 /** A driving adapter that exposes health/readiness checks and Prometheus metrics on a dedicated HTTP port. Use [HealthHttpDrivingAdapter.Companion.create] to create one. */
 class HealthHttpDrivingAdapter internal constructor(configuration: Configuration, meterRegistry: PrometheusMeterRegistry, checks: Set<ReadinessCheck>, renderer: ReadinessCheckResultRenderer) : DrivingAdapter.WithPortBinding {
@@ -33,32 +34,47 @@ class HealthHttpDrivingAdapter internal constructor(configuration: Configuration
         api.stop()
     }
 
-    /** Where the health endpoint listens, and how long each of its readiness checks may take before it counts as failed. */
+    /** Where the health endpoint listens, and how long its readiness checks, run at once, may take before each counts as failed. */
     data class Configuration(val requestedPort: RequestedPort, val readinessTimeout: Duration) {
 
         companion object {
             val requestedPortKey = EnvironmentKey.healthPort
-            val readinessTimeoutKey = EnvironmentKey.healthReadinessTimeout
 
-            fun from(environment: Environment, key: Key<RequestedPort> = requestedPortKey) = Configuration(requestedPort = key(environment), readinessTimeout = readinessTimeoutKey(environment))
+            /** The configuration [environment] sets, refusing, every problem at once, a missing or invalid port and a readiness timeout that isn't positive. */
+            fun from(environment: Environment): Configuration {
+
+                val problems = ConfigurationProblems()
+                val requestedPort = problems.collecting { requestedPortKey(environment) }
+                val readinessTimeout = problems.positive(EnvironmentKey.healthReadinessTimeout, environment)
+                problems.reportAndRefuseIfAny()
+                return Configuration(requestedPort = requestedPort!!, readinessTimeout = readinessTimeout!!)
+            }
         }
     }
 
     companion object : Loggable()
 }
 
+/** How long each of the health endpoint's readiness checks may take before it counts as failed, unless configured otherwise. */
+val defaultHealthReadinessTimeout: Duration = 5.seconds
+
 /**
- * How long each readiness check the health endpoint runs may take before it counts as failed, such as `5s`.
- * Keep it below the orchestrator's readiness probe timeout, so a slow dependency shows as not ready, with its reason, instead of as a probe that timed out.
+ * How long each of the health endpoint's readiness checks may take before it counts as failed, such as `5s`.
+ * The checks run at once, so a readiness request takes about this long at most, however many checks there are: keep it below the orchestrator's readiness probe timeout, so a slow dependency shows as not ready, with its reason, instead of as a probe that timed out.
  * It doesn't bound the startup check, which has its own setting.
  */
 val EnvironmentKey.healthReadinessTimeout: Key<Duration> get() = healthReadinessTimeoutKey
 
-/** Creates a health adapter listening on the health port configured in [environment], serving the readiness of [checks], each bounded as [environment] configures, and the metrics in [meterRegistry]. */
+/** Creates a health adapter listening on the health port configured in [environment], serving the readiness of [checks], run at once and each bounded as [environment] configures, and the metrics in [meterRegistry]. */
 fun HealthHttpDrivingAdapter.Companion.create(environment: Environment, meterRegistry: PrometheusMeterRegistry, checks: Set<ReadinessAware> = emptySet(), renderer: ReadinessCheckResultRenderer = DefaultReadinessCheckResultRenderer): HealthHttpDrivingAdapter {
 
     val configuration = HealthHttpDrivingAdapter.Configuration.from(environment)
-    return HealthHttpDrivingAdapter(configuration, meterRegistry, checks.http4kReadinessChecks(timeout = configuration.readinessTimeout), renderer)
+    val http4kChecks = when {
+        checks.isEmpty() -> emptySet()
+        else -> setOf(checks.http4kReadinessCheckOfAll(timeout = configuration.readinessTimeout))
+    }
+    return HealthHttpDrivingAdapter(configuration, meterRegistry, http4kChecks, renderer)
 }
 
-private val healthReadinessTimeoutKey = EnvironmentKey.duration().defaulted("health.readiness.timeout", defaultReadinessTimeout)
+// Declared after the default it reads, which would otherwise still be unset.
+private val healthReadinessTimeoutKey = EnvironmentKey.duration().defaulted("health.readiness.timeout", defaultHealthReadinessTimeout)

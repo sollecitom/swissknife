@@ -7,6 +7,7 @@ dependencies {
     api(projects.coreDomain)
     api(projects.configurationDomain)
     api(projects.coreUtils)
+    api(projects.readinessDomain)
 
     implementation(projects.loggerExtensions)
 

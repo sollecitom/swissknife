@@ -1,7 +1,12 @@
 package sollecitom.libs.swissknife.service.domain
 
+import sollecitom.libs.swissknife.configuration.domain.ConfigurationProblems
+import sollecitom.libs.swissknife.configuration.domain.Environment
 import sollecitom.libs.swissknife.configuration.domain.EnvironmentKey
 import sollecitom.libs.swissknife.configuration.domain.Key
+import sollecitom.libs.swissknife.readiness.domain.ReadinessAware
+import sollecitom.libs.swissknife.readiness.domain.ReadinessCheckResult
+import sollecitom.libs.swissknife.readiness.domain.checkReadiness
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
 
@@ -16,6 +21,20 @@ val defaultStartupReadinessTimeout: Duration = 30.seconds
  * It bounds the startup check only: the health endpoint's readiness checks have their own, shorter bound, within the orchestrator's probe timeout.
  */
 val EnvironmentKey.startupReadinessTimeout: Key<Duration> get() = startupReadinessTimeoutKey
+
+/**
+ * Checks the readiness of all these driven adapters at once, as a starting service does, each counting as failed if it doesn't answer within the [startupReadinessTimeout] [environment] sets.
+ * Refuses a timeout that isn't positive, before checking anything.
+ */
+suspend fun Iterable<ReadinessAware>.checkStartupReadiness(environment: Environment): ReadinessCheckResult = checkReadiness(timeout = startupReadinessTimeoutIn(environment))
+
+private fun startupReadinessTimeoutIn(environment: Environment): Duration {
+
+    val problems = ConfigurationProblems()
+    val timeout = problems.positive(EnvironmentKey.startupReadinessTimeout, environment)
+    problems.reportAndRefuseIfAny()
+    return timeout!!
+}
 
 // Declared after the default it reads, which would otherwise still be unset.
 private val startupReadinessTimeoutKey = EnvironmentKey.duration().defaulted("startup.readiness.timeout", defaultStartupReadinessTimeout)

@@ -20,7 +20,7 @@ class ReadinessAwareTests {
 
         val components = setOf(readinessAware("database") { ReadinessCheckResult.Passed }, readinessAware("broker") { ReadinessCheckResult.Passed })
 
-        val result = components.checkReadiness()
+        val result = components.checkReadiness(timeout = TIMEOUT)
 
         assertThat(result).isEqualTo(ReadinessCheckResult.Passed)
     }
@@ -31,7 +31,7 @@ class ReadinessAwareTests {
         val failure = ReadinessCheckResult.Failed("unreachable")
         val components = setOf(readinessAware("database") { awaitCancellation() }, readinessAware("broker") { failure })
 
-        val result = components.checkReadiness()
+        val result = components.checkReadiness(timeout = TIMEOUT)
 
         assertThat(result).isEqualTo(failure)
     }
@@ -52,7 +52,7 @@ class ReadinessAwareTests {
             ReadinessCheckResult.Passed
         }
 
-        val result = setOf(database, broker).checkReadiness()
+        val result = setOf(database, broker).checkReadiness(timeout = TIMEOUT)
 
         assertThat(result).isEqualTo(ReadinessCheckResult.Passed)
     }
