@@ -30,23 +30,45 @@ class SqlConnectionConfiguration(val root: String) {
     /** How long a connection may stay idle in the pool before the pool closes it. */
     val poolMaximumIdleTime = EnvironmentKey.duration().defaulted("$root.pool.maximum.idle.time", defaultPoolMaximumIdleTime)
 
-    /** The connection options set in [environment]. */
-    fun options(environment: Environment) = SqlConnectionOptions(schemeLessURI = url(environment), user = username(environment), password = password(environment))
+    /** The connection options set in [environment]. Refuses, naming every problem at once, a missing or invalid option and a key under [root] that names no setting here. */
+    fun options(environment: Environment): SqlConnectionOptions {
+
+        val problems = ConfigurationProblems()
+        problems.addUnknownKeys(environment, root = root, settings = settings)
+        val options = problems.options(environment)
+        problems.refuseIfAny()
+        return options!!
+    }
 
     /**
-     * The client's connection and pool settings in [environment], each at its default unless the environment sets it.
-     * Refuses, naming every problem at once, a value that isn't of its setting's type, a duration or size that isn't positive, and an initial size above the maximum size.
+     * The client's connection options, and its connection and pool settings, in [environment], each setting with a default at it unless the environment sets it.
+     * Refuses, naming every problem at once, a missing option, a key under [root] that names no setting here, a value that isn't of its setting's type, a duration or size that isn't positive, and an initial size above the maximum size.
      */
     fun clientSettings(environment: Environment): SqlClientSettings {
 
         val problems = ConfigurationProblems()
+        problems.addUnknownKeys(environment, root = root, settings = settings)
+        val options = problems.options(environment)
         val connectionTimeout = problems.positive(connectionTimeout, environment)
         val poolInitialSize = problems.positive(poolInitialSize, environment)
         val poolMaximumSize = problems.positive(poolMaximumSize, environment)
         val poolMaximumIdleTime = problems.positive(poolMaximumIdleTime, environment)
         problems.problemIfAbove(poolInitialSize, poolMaximumSize)
         problems.refuseIfAny()
-        return SqlClientSettings(connectionTimeout!!, poolInitialSize!!, poolMaximumSize!!, poolMaximumIdleTime!!)
+        return SqlClientSettings(options!!, connectionTimeout!!, poolInitialSize!!, poolMaximumSize!!, poolMaximumIdleTime!!)
+    }
+
+    private val settings: Set<Key<*>> = setOf(url, username, password, connectionTimeout, poolInitialSize, poolMaximumSize, poolMaximumIdleTime)
+
+    private fun ConfigurationProblems.options(environment: Environment): SqlConnectionOptions? {
+
+        val url = collecting { url(environment) }
+        val username = collecting { username(environment) }
+        val password = collecting { password(environment) }
+        return when {
+            url != null && username != null && password != null -> SqlConnectionOptions(schemeLessURI = url, user = username, password = password)
+            else -> null
+        }
     }
 
     @JvmName("positiveDuration")

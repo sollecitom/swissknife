@@ -99,9 +99,19 @@ class PulsarClientConfigurationTests {
 
         val reading = runCatching { configuration.settings(environment) }
 
-        assertThat(reading).failedThrowing<IllegalArgumentException>().messageContains("Unknown configuration properties under 'pulsar.configuration'")
-        assertThat(reading).failedThrowing<IllegalArgumentException>().messageContains("Missing configuration value for 'pulsar.broker.url'")
+        assertThat(reading).failedThrowing<IllegalArgumentException>().messageContains("unknown configuration properties under 'pulsar.configuration'")
+        assertThat(reading).failedThrowing<IllegalArgumentException>().messageContains("missing configuration value for 'pulsar.broker.url'")
         assertThat(reading).failedThrowing<IllegalArgumentException>().messageContains("'pulsar.lookup.timeout' must be positive")
+    }
+
+    @Test
+    fun `a key under the root that names no setting is refused`() {
+
+        val environment = environment("PULSAR_OPERATION_TIMOUT" to "10s")
+
+        val reading = runCatching { configuration.settings(environment) }
+
+        assertThat(reading).failedThrowing<IllegalArgumentException>().messageContains("'pulsar-operation-timout' names no setting under 'pulsar'")
     }
 
     @Test
@@ -111,7 +121,7 @@ class PulsarClientConfigurationTests {
 
         val reading = runCatching { configuration.settings(environment) }
 
-        assertThat(reading).failedThrowing<IllegalArgumentException>().messageContains("Invalid configuration value for 'pulsar.connection.timeout'")
+        assertThat(reading).failedThrowing<IllegalArgumentException>().messageContains("invalid configuration value for 'pulsar.connection.timeout'")
     }
 
     @Test

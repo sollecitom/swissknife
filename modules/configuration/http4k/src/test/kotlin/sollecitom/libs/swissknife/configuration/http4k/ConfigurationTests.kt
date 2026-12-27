@@ -10,6 +10,7 @@ import org.junit.jupiter.api.TestInstance
 import org.junit.jupiter.api.TestInstance.Lifecycle.PER_CLASS
 import org.junit.jupiter.api.io.TempDir
 import java.net.URI
+import sollecitom.libs.swissknife.configuration.domain.ConfigurationProblems
 import sollecitom.libs.swissknife.configuration.domain.ConfigurationSection
 import sollecitom.libs.swissknife.configuration.domain.Environment
 import sollecitom.libs.swissknife.configuration.domain.EnvironmentKey
@@ -29,11 +30,20 @@ class ConfigurationTests {
     }
 
     @Test
+    fun `a misspelt key under a configured root is refused through the public environment`(@TempDir directory: Path) {
+        val file = Files.writeString(directory.resolve("client.yml"), "client:\n  timeout: 5s\n  timout: 6s\n")
+        val env = StandardEnvironment(listOf(file.toFile()))
+        val timeout = EnvironmentKey.duration().required("client.timeout")
+        val reading = runCatching { ConfigurationProblems().apply { addUnknownKeys(env, root = "client", settings = setOf(timeout)) }.refuseIfAny() }
+        assertThat(reading).isFailure().hasMessage("'client-timout' names no setting under 'client'; the settings there are client.timeout")
+    }
+
+    @Test
     fun `missing defaults and invalid optional values are distinct`() {
         val defaulted = EnvironmentKey.string().defaulted("choice", "automatic")
         assertThat(defaulted(Environment.EMPTY)).isEqualTo("automatic")
         assertThat(runCatching { EnvironmentKey.randomSeed(Environment.from("RANDOM_SEED" to "secret")) })
-            .isFailure().hasMessage("Invalid configuration value for 'random.seed'")
+            .isFailure().hasMessage("invalid configuration value for 'random.seed'")
     }
 
     @Test
@@ -62,7 +72,7 @@ class ConfigurationTests {
 
         val readingAttempt = runCatching { MyConfiguration.from(environment) }
 
-        assertThat(readingAttempt).isFailure().isInstanceOf<IllegalArgumentException>().hasMessage("Invalid configuration value for 'service.port'")
+        assertThat(readingAttempt).isFailure().isInstanceOf<IllegalArgumentException>().hasMessage("invalid configuration value for 'service.port'")
     }
 
     @Test
@@ -74,7 +84,7 @@ class ConfigurationTests {
 
         val readingAttempt = runCatching { MyConfiguration.from(environment) }
 
-        assertThat(readingAttempt).isFailure().isInstanceOf<IllegalArgumentException>().hasMessage("Missing configuration value for 'service.port'")
+        assertThat(readingAttempt).isFailure().isInstanceOf<IllegalArgumentException>().hasMessage("missing configuration value for 'service.port'")
     }
 
     @Test

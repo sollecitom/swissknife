@@ -17,7 +17,7 @@ import kotlin.time.toJavaDuration
 fun SqlConnectionConfiguration.newClient(environment: Environment, customize: ConnectionFactoryOptions.Builder.() -> Unit = {}): DatabaseClient {
 
     val settings = clientSettings(environment)
-    return options(environment).createPooledR2dbcClient(connectTimeout = settings.connectionTimeout) { poolSettings(settings).customize() }
+    return settings.connectionOptions.createPooledR2dbcClient(connectTimeout = settings.connectionTimeout) { poolSettings(settings).customize() }
 }
 
 private fun ConnectionFactoryOptions.Builder.poolSettings(settings: SqlClientSettings): ConnectionFactoryOptions.Builder = option(INITIAL_SIZE, settings.poolInitialSize)

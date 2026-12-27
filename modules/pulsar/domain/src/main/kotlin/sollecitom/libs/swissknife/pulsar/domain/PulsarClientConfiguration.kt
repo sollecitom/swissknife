@@ -35,12 +35,13 @@ class PulsarClientConfiguration(val root: String) {
 
     /**
      * The client's settings in [environment], each typed one at its default unless the environment sets it.
-     * Refuses, naming every problem at once, a setting Pulsar doesn't know, a timeout that isn't positive or is too long for Pulsar, and a setting given both by its key here and by Pulsar's own name under [settingsRoot].
+     * Refuses, naming every problem at once, a key under [root] that names no setting here, a setting Pulsar doesn't know, a timeout that isn't positive or is too long for Pulsar, and a setting given both by its key here and by Pulsar's own name under [settingsRoot].
      * A setting given only by Pulsar's own name, a timeout in milliseconds, still applies.
      */
     fun settings(environment: Environment): PulsarClientSettings {
 
         val problems = ConfigurationProblems()
+        problems.addUnknownKeys(environment, root = root, settings = setOf(brokerUrl, connectionTimeout, operationTimeout, lookupTimeout), nestedRoots = setOf(settingsRoot))
         val given = problems.collecting { environment.configurationPropertiesUnderRoot(root = settingsRoot, knownNames = PulsarClientSettings.names) }.orEmpty()
         val brokerUrl = problems.brokerUrl(environment, given)
         val connectionTimeout = problems.timeout(connectionTimeout, CONNECTION_TIMEOUT_NAME, environment, given)
