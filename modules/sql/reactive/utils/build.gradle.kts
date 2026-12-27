@@ -9,6 +9,7 @@ dependencies {
     api(libs.r2dbc.pool)
     api(libs.spring.data.r2dbc)
     api(projects.coreDomain)
+    api(projects.readinessDomain)
 
     implementation(libs.kotlinx.coroutines.reactor)
 

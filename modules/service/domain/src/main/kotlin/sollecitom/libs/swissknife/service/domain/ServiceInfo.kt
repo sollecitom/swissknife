@@ -9,20 +9,35 @@ import sollecitom.libs.swissknife.core.domain.identity.factory.invoke
 import sollecitom.libs.swissknife.core.domain.text.Name
 import sollecitom.libs.swissknife.core.utils.UniqueIdGenerator
 
-/** Identifies a service instance by a unique ID and a service name. */
-data class ServiceInfo(val instanceId: Id, val name: Name) {
+/**
+ * Identifies a service instance by a unique ID and a service name.
+ * It's the caller's identity for everything the service does, so a service puts it in scope once, by delegation (`ServiceInfo by ServiceInfo.fromEnvironment(environment, serviceName)`), and code that needs it takes it as a context parameter.
+ * Two values made by its factories are equal when their ID and name are.
+ */
+interface ServiceInfo {
 
-    /** Creates an [InstanceInfo] for a specific module within this service. */
-    fun withModuleName(module: Name): InstanceInfo {
+    val instanceId: Id
+    val name: Name
 
-        return InstanceInfo(nodeName = instanceId.stringValue.let(::Name), groupName = "${name.value}$MODULE_NAME_SEPARATOR${module.value}".let(::Name))
-    }
-
-    companion object {
-        private const val MODULE_NAME_SEPARATOR = "."
-    }
+    companion object
 }
 
+/** The identity of the instance [instanceId] of the service [name]. */
+fun ServiceInfo.Companion.create(instanceId: Id, name: Name): ServiceInfo = ServiceInfoData(instanceId = instanceId, name = name)
+
+/** The identity of a new instance of the service [name], with an ID drawn from [ids]. */
 context(ids: UniqueIdGenerator)
-fun ServiceInfo.Companion.withName(name: Name) = ServiceInfo(name = name, instanceId = ids.newId())
-fun ServiceInfo.Companion.fromEnvironment(environment: Environment, name: Name) = EnvironmentKey.instanceNodeName(environment).value.let { Id.fromString(it) }.let { ServiceInfo(instanceId = it, name = name) }
+fun ServiceInfo.Companion.withName(name: Name): ServiceInfo = create(instanceId = ids.newId(), name = name)
+
+/** The identity of this instance of the service [name], with the instance ID the environment gives as the node name. */
+fun ServiceInfo.Companion.fromEnvironment(environment: Environment, name: Name): ServiceInfo = create(instanceId = Id.fromString(EnvironmentKey.instanceNodeName(environment).value), name = name)
+
+/** Creates an [InstanceInfo] for a specific module within this service. */
+fun ServiceInfo.withModuleName(module: Name): InstanceInfo = InstanceInfo(nodeName = Name(instanceId.stringValue), groupName = Name("${name.value}$MODULE_NAME_SEPARATOR${module.value}"))
+
+private data class ServiceInfoData(override val instanceId: Id, override val name: Name) : ServiceInfo {
+
+    override fun toString() = "${name.value} instance ${instanceId.stringValue}"
+}
+
+private const val MODULE_NAME_SEPARATOR = "."

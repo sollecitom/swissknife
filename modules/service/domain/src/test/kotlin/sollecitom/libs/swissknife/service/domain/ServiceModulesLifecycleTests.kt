@@ -8,6 +8,8 @@ import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.TestInstance
 import org.junit.jupiter.api.TestInstance.Lifecycle.PER_CLASS
 import sollecitom.libs.swissknife.core.domain.text.Name
+import sollecitom.libs.swissknife.logger.test.utils.hasMessagesContaining
+import sollecitom.libs.swissknife.logger.test.utils.withCapturedLogsOf
 import sollecitom.libs.swissknife.test.utils.assertions.failedThrowing
 import java.util.concurrent.ConcurrentLinkedQueue
 
@@ -23,6 +25,16 @@ class ServiceModulesLifecycleTests {
         modules.start()
 
         assertThat(started.toList()).containsExactly("accounts", "deposits", "payments")
+    }
+
+    @Test
+    fun `starting a module`() = runTest {
+
+        val module = RecordingModule("payments")
+
+        val (_, logs) = withCapturedLogsOf(module) { setOf(module).start() }
+
+        assertThat(logs).hasMessagesContaining("Started")
     }
 
     @Test
@@ -47,6 +59,16 @@ class ServiceModulesLifecycleTests {
         modules.shutdown()
 
         assertThat(stopped.toList()).containsExactly("payments", "deposits", "accounts")
+    }
+
+    @Test
+    fun `shutting down a module`() = runTest {
+
+        val module = RecordingModule("payments")
+
+        val (_, logs) = withCapturedLogsOf(module) { setOf(module).shutdown() }
+
+        assertThat(logs).hasMessagesContaining("Stopping", "Stopped")
     }
 
     @Test

@@ -8,5 +8,8 @@ dependencies {
     api(projects.configurationDomain)
     api(projects.coreUtils)
 
+    implementation(projects.loggerExtensions)
+
     testImplementation(projects.testUtils)
+    testImplementation(projects.loggerTestUtils)
 }

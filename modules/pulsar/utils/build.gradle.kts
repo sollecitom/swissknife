@@ -16,6 +16,7 @@ dependencies {
     api(projects.coreDomain)
     api(projects.configurationDomain)
     api(projects.messagingDomain)
+    api(projects.pulsarDomain)
     api(projects.readinessDomain)
     api(projects.jsonUtils)
 
@@ -23,4 +24,5 @@ dependencies {
 
     testImplementation(projects.coreTestUtils)
     testImplementation(projects.pulsarTestUtils)
+    testImplementation(projects.loggerTestUtils)
 }

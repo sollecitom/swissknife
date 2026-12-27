@@ -12,4 +12,5 @@ dependencies {
 
     testImplementation(projects.testUtils)
     testImplementation(projects.sqlPostgresContainer)
+    testImplementation(projects.loggerTestUtils)
 }

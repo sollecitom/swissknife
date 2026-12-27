@@ -6,6 +6,7 @@ import org.apache.pulsar.client.api.PulsarClient
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.TestInstance
 import org.junit.jupiter.api.TestInstance.Lifecycle.PER_CLASS
+import sollecitom.libs.swissknife.pulsar.domain.PulsarClientSettings
 import java.lang.reflect.Field
 import java.lang.reflect.Modifier
 

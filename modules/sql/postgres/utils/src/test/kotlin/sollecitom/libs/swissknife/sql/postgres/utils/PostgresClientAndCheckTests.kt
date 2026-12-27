@@ -30,7 +30,7 @@ class PostgresClientAndCheckTests {
 
         val environment = environment(connectionUrl = postgres.connectionOptions().schemeLessURI)
 
-        val readiness = ClientAndCheck.postgresClient(environment, configurationRoot = configuration.root).checkReadinessAndShutdown()
+        val readiness = ClientAndCheck.postgresClient(environment, configuration = configuration).checkReadinessAndShutdown()
 
         assertThat(readiness).isEqualTo(ReadinessCheckResult.Passed)
     }
@@ -41,7 +41,7 @@ class PostgresClientAndCheckTests {
         val connectionUrl = postgres.connectionOptions().schemeLessURI
         val environment = environment(connectionUrl = connectionUrl.resolve(MISSING_DATABASE))
 
-        val readiness = ClientAndCheck.postgresClient(environment, configurationRoot = configuration.root) { option(DATABASE, postgres.databaseName) }.checkReadinessAndShutdown()
+        val readiness = ClientAndCheck.postgresClient(environment, configuration = configuration) { option(DATABASE, postgres.databaseName) }.checkReadinessAndShutdown()
 
         assertThat(readiness).isEqualTo(ReadinessCheckResult.Passed)
     }
@@ -51,7 +51,7 @@ class PostgresClientAndCheckTests {
 
     private fun environment(connectionUrl: URI) = Environment.from(mapOf(configuration.url to connectionUrl.toString(), configuration.username to postgres.username, configuration.password to postgres.password))
 
-    private suspend fun ClientAndCheck<DatabaseClient>.checkReadinessAndShutdown() = coroutineScope { checkReadiness() }.also { value.shutdown() }
+    private suspend fun ClientAndCheck<DatabaseClient>.checkReadinessAndShutdown() = coroutineScope { checkReadiness() }.also { shutdown() }
 
     private companion object {
         // No database of this name exists, so a client connecting to it is never ready.

@@ -1,4 +1,4 @@
-package sollecitom.libs.swissknife.pulsar.utils
+package sollecitom.libs.swissknife.pulsar.domain
 
 import sollecitom.libs.swissknife.configuration.domain.Environment
 import sollecitom.libs.swissknife.configuration.domain.EnvironmentKey

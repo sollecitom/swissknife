@@ -63,6 +63,7 @@ http4k-format-jackson-yaml = { module = "org.http4k:http4k-format-jackson-yaml" 
 http4k-server-jetty = { module = "org.http4k:http4k-server-jetty" }
 http4k-client-apache = { module = "org.http4k:http4k-client-apache" }
 http4k-client-apache-async = { module = "org.http4k:http4k-client-apache-async" }
+micrometer-core = { module = "io.micrometer:micrometer-core", version.ref = "micrometer" }
 micrometer-registry-prometheus = { module = "io.micrometer:micrometer-registry-prometheus", version.ref = "micrometer" }
 prometheus-metrics-exposition-textformats = { module = "io.prometheus:prometheus-metrics-exposition-textformats", version.ref = "prometheus-metrics" }
 ulid-creator = { module = "com.github.f4b6a3:ulid-creator", version.ref = "ulid-creator" }

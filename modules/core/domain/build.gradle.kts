@@ -9,6 +9,8 @@ dependencies {
     implementation(libs.ulid.creator)
     implementation(libs.ksuid.creator)
     implementation(libs.guava)
+    implementation(projects.loggerExtensions)
 
     testImplementation(projects.testUtils)
+    testImplementation(projects.loggerTestUtils)
 }

@@ -19,11 +19,11 @@ All modules live under `modules/` and are organized by concern area. Each module
 | `json/` | JSON serialization/deserialization utilities with schema validation and compliance rules |
 | `avro/` | Avro serialization, schema repository, schema catalogue, and compliance checking |
 | `messaging/` | Messaging abstractions (Message, Producer, Consumer, Topic, partitioning) |
-| `pulsar/` | Apache Pulsar adapter for messaging (JSON and Avro serialization, client utils) |
+| `pulsar/` | Apache Pulsar adapter for messaging (JSON and Avro serialization, client utils), and the client configuration without the client (`pulsar-domain`) |
 | `nats/` | NATS client adapter (publisher, consumer) |
 | `web/` | Web API domain (endpoints, errors), HTTP driving adapter utilities, client-info analysis, OpenAPI integration |
 | `openapi/` | OpenAPI specification parsing, building, providing, compliance checking, and request/response validation |
-| `logger/` | Custom logging framework (core engine, SLF4J adapter, JSON formatter) |
+| `logger/` | Custom logging framework (core engine, SLF4J adapter, JSON formatter), the `Any.logger` extension for shared library code, and log capture for tests |
 | `logging/` | Standard logging configuration utilities |
 | `jwt/` | JWT domain types and jose4j-based processing/issuing (algorithm defaults and post-quantum status in `modules/jwt/README.md`) |
 | `cryptography/` | Symmetric encryption, ML-KEM and ML-DSA domain, and Bouncy Castle implementation |
@@ -40,6 +40,7 @@ All modules live under `modules/` and are organized by concern area. Each module
 | `compliance-checker/` | Generic compliance rule engine for checking any target against rule sets |
 | `test/` | Shared test utilities (assertions, parameterized tests, standard output capture) and Testcontainers support |
 | `keycloak/` | Keycloak Testcontainer for integration testing |
+| `micrometer/` | Micrometer helpers independent of a metrics backend (`MeterRegistry.shutdown()`) |
 | `opentelemetry/` | OpenTelemetry SDK integration, OTLP exporter, Grafana test stack |
 | `resource/` | Classpath resource loading utilities |
 
@@ -85,6 +86,11 @@ Reusable test contracts defined as interfaces with default test methods. Impleme
 - Domain modules typically `api`-expose other domain modules
 - Adapter/utils modules `implementation`-depend on the libraries they wrap
 
+### Helpers only shared library code needs
+A helper that only shared library code uses lives in a module that code consumes with `implementation` scope, never as public members on shared types. Members on a shared type reach every implementation and every consumer: they show in completion everywhere, clash when a class delegates two such types, and can silently change what a name means inside classes and scope functions. An `implementation` dependency keeps the helper off consumers' compile classpath.
+
+Example: `Stoppable.shutdown()` and `modules.start()` log under the component they act on through `Any.logger` from `logger-extensions`, which `core-domain` and `service-domain` take with `implementation` scope. `Startable` and `Stoppable` carry no logger, and a component logs through its own `companion object : Loggable()`, which shares the same logger. A file importing `Any.logger` declares no class with its own `Loggable` companion, because a plain `logger` there binds to the extension (see `modules/logger/extensions/README.md`).
+
 ### How to Add a New Module
 1. Create the directory structure: `modules/{area}/{sub-area}/{role}/`
 2. Add a `build.gradle.kts` with the appropriate convention plugins
@@ -125,6 +131,7 @@ All dependency versions are centralized in `gradle/libs.versions.toml`. Use `lib
 - Test method names use backtick-quoted descriptive strings: `` `creating a value from a factory` ``
 - Tests are organized using the test specification pattern -- reusable interfaces defining behavior contracts
 - Test utility modules provide factories, assertions, and stubs for their parent domain
+- Tests that check log lines capture them with `withCapturedLogs` / `withCapturedLogsOf` from `logger-test-utils`, never by replacing `JvmLoggerFactory`'s logging function, which leaks across tests running in parallel
 
 ### Running Tests
 ```bash
@@ -135,8 +142,8 @@ just build               # Shortcut via justfile
 
 ## Build System
 
-- **Gradle 9.8.0** with Kotlin DSL
-- **Kotlin 2.4.20** targeting JVM
+- **Gradle 9.9.4** with Kotlin DSL
+- **Kotlin 2.5.0** targeting JVM
 - Version management via `libs.versions.toml` (version catalog)
 - Typesafe project accessors enabled (`TYPESAFE_PROJECT_ACCESSORS`)
 - Version set by `currentVersion` in `gradle.properties`

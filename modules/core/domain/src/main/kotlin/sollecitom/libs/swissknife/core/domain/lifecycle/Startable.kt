@@ -1,10 +1,9 @@
 package sollecitom.libs.swissknife.core.domain.lifecycle
 
 import kotlinx.coroutines.runBlocking
-import sollecitom.libs.swissknife.logger.core.loggable.LoggableType
 
-/** A component with an async lifecycle start phase. Code acting on it logs under the component's own name. */
-interface Startable : LoggableType {
+/** A component with an async lifecycle start phase. */
+interface Startable {
 
     suspend fun start() {}
 }

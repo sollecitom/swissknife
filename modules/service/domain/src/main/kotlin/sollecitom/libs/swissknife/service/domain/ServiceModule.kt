@@ -4,6 +4,7 @@ import sollecitom.libs.swissknife.core.domain.lifecycle.Startable
 import sollecitom.libs.swissknife.core.domain.lifecycle.Stoppable
 import sollecitom.libs.swissknife.core.domain.lifecycle.shutdown
 import sollecitom.libs.swissknife.core.domain.text.Name
+import sollecitom.libs.swissknife.logger.extensions.logger
 
 /** A named, startable/stoppable module within a service. */
 interface ServiceModule : Startable, Stoppable {

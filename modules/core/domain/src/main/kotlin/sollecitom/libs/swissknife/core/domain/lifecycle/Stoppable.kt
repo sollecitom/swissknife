@@ -1,11 +1,11 @@
 package sollecitom.libs.swissknife.core.domain.lifecycle
 
 import sollecitom.libs.swissknife.kotlin.extensions.runtime.addShutdownHook
-import sollecitom.libs.swissknife.logger.core.loggable.LoggableType
+import sollecitom.libs.swissknife.logger.extensions.logger
 import kotlinx.coroutines.runBlocking
 
-/** A component with an async lifecycle stop phase. Code acting on it logs under the component's own name. */
-interface Stoppable : LoggableType {
+/** A component with an async lifecycle stop phase. */
+interface Stoppable {
 
     suspend fun stop() {}
 }
@@ -22,7 +22,7 @@ fun Stoppable.stopBlocking() {
     runBlocking { stop() }
 }
 
-/** Registers a JVM shutdown hook that calls [stop] on this component. Returns the receiver for chaining. */
+/** Registers a JVM shutdown hook that calls [stop] on this component, logging under the component's own name that the hook ran. Returns the receiver for chaining. */
 fun <S : Stoppable> S.stopOnJvmShutdown(): S = apply {
     Runtime.getRuntime().addShutdownHook {
         logger.info { "JVM graceful shutdown hook invoked by the orchestrator" }

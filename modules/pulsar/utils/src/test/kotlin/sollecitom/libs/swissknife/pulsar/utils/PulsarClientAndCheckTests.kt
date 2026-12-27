@@ -9,6 +9,7 @@ import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.TestInstance
 import org.junit.jupiter.api.TestInstance.Lifecycle.PER_CLASS
 import sollecitom.libs.swissknife.configuration.domain.Environment
+import sollecitom.libs.swissknife.pulsar.domain.PulsarClientConfiguration
 import sollecitom.libs.swissknife.pulsar.test.utils.newPulsarContainer
 import sollecitom.libs.swissknife.readiness.domain.ClientAndCheck
 import sollecitom.libs.swissknife.readiness.domain.ReadinessCheckResult
@@ -26,7 +27,7 @@ class PulsarClientAndCheckTests {
 
         val environment = Environment.from(mapOf(configuration.brokerUrl to pulsar.pulsarBrokerUrl))
 
-        val readiness = ClientAndCheck.pulsarClient(environment, configurationRoot = configuration.root).checkReadinessAndShutdown()
+        val readiness = ClientAndCheck.pulsarClient(environment, configuration = configuration).checkReadinessAndShutdown()
 
         assertThat(readiness).isEqualTo(ReadinessCheckResult.Passed)
     }
@@ -36,7 +37,7 @@ class PulsarClientAndCheckTests {
 
         val environment = Environment.from(mapOf(configuration.brokerUrl to UNREACHABLE_BROKER_URL))
 
-        val readiness = ClientAndCheck.pulsarClient(environment, configurationRoot = configuration.root) { serviceUrl(pulsar.pulsarBrokerUrl) }.checkReadinessAndShutdown()
+        val readiness = ClientAndCheck.pulsarClient(environment, configuration = configuration) { serviceUrl(pulsar.pulsarBrokerUrl) }.checkReadinessAndShutdown()
 
         assertThat(readiness).isEqualTo(ReadinessCheckResult.Passed)
     }
@@ -44,7 +45,7 @@ class PulsarClientAndCheckTests {
     @AfterAll
     fun stopPulsar() = pulsar.stop()
 
-    private suspend fun ClientAndCheck<PulsarClient>.checkReadinessAndShutdown() = coroutineScope { checkReadiness() }.also { value.shutdown() }
+    private suspend fun ClientAndCheck<PulsarClient>.checkReadinessAndShutdown() = coroutineScope { checkReadiness() }.also { shutdown() }
 
     private companion object {
         // Nothing listens on port 1, so a client using this URL is never ready.

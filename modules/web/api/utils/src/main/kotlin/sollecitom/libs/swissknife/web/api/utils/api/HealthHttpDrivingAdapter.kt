@@ -3,6 +3,7 @@ package sollecitom.libs.swissknife.web.api.utils.api
 import sollecitom.libs.swissknife.core.domain.networking.Port
 import sollecitom.libs.swissknife.core.domain.networking.RequestedPort
 import sollecitom.libs.swissknife.ddd.domain.hexagonal.DrivingAdapter
+import sollecitom.libs.swissknife.logger.core.loggable.Loggable
 import io.micrometer.prometheusmetrics.PrometheusMeterRegistry
 import org.http4k.k8s.health.DefaultReadinessCheckResultRenderer
 import org.http4k.k8s.health.ReadinessCheck
@@ -37,7 +38,7 @@ class HealthHttpDrivingAdapter internal constructor(configuration: Configuration
         }
     }
 
-    companion object
+    companion object : Loggable()
 }
 
 /** Creates a health adapter listening on the health port configured in [environment], serving [checks] and the metrics in [meterRegistry]. */

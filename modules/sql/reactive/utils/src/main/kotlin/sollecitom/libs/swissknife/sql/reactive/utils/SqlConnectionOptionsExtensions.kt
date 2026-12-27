@@ -2,6 +2,7 @@ package sollecitom.libs.swissknife.sql.reactive.utils
 
 import sollecitom.libs.swissknife.core.domain.lifecycle.logShutdown
 import sollecitom.libs.swissknife.logger.core.JvmLoggerFactory
+import sollecitom.libs.swissknife.readiness.domain.ClientAndCheck
 import sollecitom.libs.swissknife.sql.domain.SqlConnectionOptions
 import io.r2dbc.spi.ConnectionFactories
 import io.r2dbc.spi.ConnectionFactoryOptions
@@ -19,6 +20,9 @@ fun SqlConnectionOptions.createPooledR2dbcClient(connectTimeout: Duration? = nul
 
 /** Releases this client's connections, logging under the name of [DatabaseClient] that it's stopping, then that it stopped or failed to stop. A failure is logged and swallowed; cancellation is rethrown. */
 suspend fun DatabaseClient.shutdown() = JvmLoggerFactory.logger(DatabaseClient::class.java.name).logShutdown { (connectionFactory as? Disposable)?.dispose() }
+
+/** Releases the paired client's connections, as [DatabaseClient.shutdown] does, so a client held with its readiness check shuts down as other clients held that way do. */
+suspend fun ClientAndCheck<DatabaseClient>.shutdown() = value.shutdown()
 
 fun SqlConnectionOptions.asConnectionFactoryOptions(connectTimeout: Duration? = null): ConnectionFactoryOptions.Builder = r2dbcURI.toString().let(ConnectionFactoryOptions::parse).let(ConnectionFactoryOptions.builder()::from).option(ConnectionFactoryOptions.USER, user.value).option(ConnectionFactoryOptions.PASSWORD, password.value).apply { connectTimeout?.toJavaDuration()?.let { option(ConnectionFactoryOptions.CONNECT_TIMEOUT, it) } }
 

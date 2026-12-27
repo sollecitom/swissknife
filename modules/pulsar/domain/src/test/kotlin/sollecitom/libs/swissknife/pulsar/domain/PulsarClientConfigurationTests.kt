@@ -1,4 +1,4 @@
-package sollecitom.libs.swissknife.pulsar.utils
+package sollecitom.libs.swissknife.pulsar.domain
 
 import assertk.assertThat
 import assertk.assertions.isEmpty

@@ -11,6 +11,7 @@ interface LoggerFactory {
 
     fun configure(customize: Customizer.() -> Unit)
 
+    /** The logger named after the class of [loggable]: a companion object is named after the class it belongs to, and an anonymous object after the class declaring it. */
     fun forLoggable(loggable: Any): Logger
 
     fun logger(name: String): Logger

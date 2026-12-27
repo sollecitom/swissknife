@@ -1,4 +1,4 @@
-package sollecitom.libs.swissknife.pulsar.utils
+package sollecitom.libs.swissknife.pulsar.domain
 
 /** The names of the settings Pulsar's `ClientBuilder.loadConf` accepts. A test checks them against the Pulsar version in use. */
 object PulsarClientSettings {
