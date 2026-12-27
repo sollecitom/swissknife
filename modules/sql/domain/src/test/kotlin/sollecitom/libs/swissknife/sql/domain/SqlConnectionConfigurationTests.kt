@@ -30,6 +30,7 @@ class SqlConnectionConfigurationTests {
                 connectionTimeout = SqlConnectionConfiguration.defaultConnectionTimeout,
                 poolInitialSize = SqlConnectionConfiguration.defaultPoolInitialSize,
                 poolMaximumSize = SqlConnectionConfiguration.defaultPoolMaximumSize,
+                poolAcquireTimeout = SqlConnectionConfiguration.defaultPoolAcquireTimeout,
                 poolMaximumIdleTime = SqlConnectionConfiguration.defaultPoolMaximumIdleTime,
             )
         )
@@ -42,12 +43,13 @@ class SqlConnectionConfigurationTests {
             configuration.connectionTimeout.environmentName to "5s",
             configuration.poolInitialSize.environmentName to "2",
             configuration.poolMaximumSize.environmentName to "4",
+            configuration.poolAcquireTimeout.environmentName to "3s",
             configuration.poolMaximumIdleTime.environmentName to "10m",
         )
 
         val settings = configuration.clientSettings(environment)
 
-        assertThat(settings).isEqualTo(SqlClientSettings(connectionOptions, connectionTimeout = 5.seconds, poolInitialSize = 2, poolMaximumSize = 4, poolMaximumIdleTime = 10.minutes))
+        assertThat(settings).isEqualTo(SqlClientSettings(connectionOptions, connectionTimeout = 5.seconds, poolInitialSize = 2, poolMaximumSize = 4, poolAcquireTimeout = 3.seconds, poolMaximumIdleTime = 10.minutes))
     }
 
     @Test
@@ -63,13 +65,14 @@ class SqlConnectionConfigurationTests {
     @Test
     fun `every problem is named at once`() {
 
-        val environment = Environment.from(configuration.connectionTimeout.environmentName to "30", configuration.poolMaximumSize.environmentName to "0", "POSTGRES_POOL_MAXIMUM_SIZES" to "4")
+        val environment = Environment.from(configuration.connectionTimeout.environmentName to "30", configuration.poolMaximumSize.environmentName to "0", configuration.poolAcquireTimeout.environmentName to "0s", "POSTGRES_POOL_MAXIMUM_SIZES" to "4")
 
         val reading = runCatching { configuration.clientSettings(environment) }
 
         assertThat(reading).failedThrowing<IllegalArgumentException>().messageContains("missing configuration value for 'postgres.connection.url'")
         assertThat(reading).failedThrowing<IllegalArgumentException>().messageContains("invalid configuration value for 'postgres.connection.timeout'")
         assertThat(reading).failedThrowing<IllegalArgumentException>().messageContains("'postgres.pool.maximum.size' must be positive but was 0")
+        assertThat(reading).failedThrowing<IllegalArgumentException>().messageContains("'postgres.pool.acquire.timeout' must be positive but was 0s")
         assertThat(reading).failedThrowing<IllegalArgumentException>().messageContains("'postgres-pool-maximum-sizes' names no setting under 'postgres'")
     }
 

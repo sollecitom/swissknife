@@ -27,6 +27,9 @@ class SqlConnectionConfiguration(val root: String) {
     /** The most connections the pool holds at once; a caller asking for one more waits for one to be released. */
     val poolMaximumSize = EnvironmentKey.int().defaulted("$root.pool.maximum.size", defaultPoolMaximumSize)
 
+    /** How long a caller waits for a free pooled connection before it fails, instead of waiting for ever on an exhausted pool. */
+    val poolAcquireTimeout = EnvironmentKey.duration().defaulted("$root.pool.acquire.timeout", defaultPoolAcquireTimeout)
+
     /** How long a connection may stay idle in the pool before the pool closes it. */
     val poolMaximumIdleTime = EnvironmentKey.duration().defaulted("$root.pool.maximum.idle.time", defaultPoolMaximumIdleTime)
 
@@ -52,13 +55,14 @@ class SqlConnectionConfiguration(val root: String) {
         val connectionTimeout = problems.positive(connectionTimeout, environment)
         val poolInitialSize = problems.positive(poolInitialSize, environment)
         val poolMaximumSize = problems.positive(poolMaximumSize, environment)
+        val poolAcquireTimeout = problems.positive(poolAcquireTimeout, environment)
         val poolMaximumIdleTime = problems.positive(poolMaximumIdleTime, environment)
         problems.problemIfAbove(poolInitialSize, poolMaximumSize)
         problems.refuseIfAny()
-        return SqlClientSettings(options!!, connectionTimeout!!, poolInitialSize!!, poolMaximumSize!!, poolMaximumIdleTime!!)
+        return SqlClientSettings(options!!, connectionTimeout!!, poolInitialSize!!, poolMaximumSize!!, poolAcquireTimeout!!, poolMaximumIdleTime!!)
     }
 
-    private val settings: Set<Key<*>> = setOf(url, username, password, connectionTimeout, poolInitialSize, poolMaximumSize, poolMaximumIdleTime)
+    private val settings: Set<Key<*>> = setOf(url, username, password, connectionTimeout, poolInitialSize, poolMaximumSize, poolAcquireTimeout, poolMaximumIdleTime)
 
     private fun ConfigurationProblems.options(environment: Environment): SqlConnectionOptions? {
 
@@ -98,6 +102,9 @@ class SqlConnectionConfiguration(val root: String) {
 
         /** The most connections the pool holds at once, unless configured otherwise: the pool library's own default, stated here so it shows. */
         const val defaultPoolMaximumSize: Int = 10
+
+        /** How long a caller waits for a free pooled connection, unless configured otherwise: bounded, where the pool library would wait for ever. */
+        val defaultPoolAcquireTimeout: Duration = 10.seconds
 
         /** How long a connection may stay idle in the pool, unless configured otherwise: the pool library's own default, stated here so it shows. */
         val defaultPoolMaximumIdleTime: Duration = 30.minutes

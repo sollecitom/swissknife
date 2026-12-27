@@ -3,6 +3,9 @@ package sollecitom.libs.swissknife.sql.postgres.utils
 import assertk.assertThat
 import assertk.assertions.isEqualTo
 import assertk.assertions.isInstanceOf
+import assertk.assertions.isLessThan
+import assertk.assertions.isNotInstanceOf
+import assertk.assertions.isNotNull
 import assertk.assertions.isSameInstanceAs
 import io.r2dbc.spi.ConnectionFactoryOptions.DATABASE
 import kotlinx.coroutines.coroutineScope
@@ -23,7 +26,10 @@ import sollecitom.libs.swissknife.sql.postgres.container.newPostgresContainer
 import sollecitom.libs.swissknife.sql.reactive.utils.newClient
 import sollecitom.libs.swissknife.sql.reactive.utils.shutdown
 import sollecitom.libs.swissknife.test.utils.execution.utils.test
+import org.springframework.r2dbc.core.awaitOne
 import reactor.core.publisher.Mono
+import kotlin.coroutines.cancellation.CancellationException
+import kotlin.time.measureTimedValue
 import java.net.URI
 import kotlin.time.Duration.Companion.seconds
 
@@ -110,6 +116,21 @@ class PostgresClientAndCheckTests : LifecycleManager by LifecycleManager.standar
         stopAll { client.shutdown() }
     }
 
+    @Test
+    fun `a caller of a client whose pool has no free connection fails once the configured acquire timeout is up`() = test {
+
+        val environment = environment(postgres.connectionOptions().schemeLessURI, configuration.poolInitialSize to "1", configuration.poolMaximumSize to "1", configuration.poolAcquireTimeout to ACQUIRE_TIMEOUT.toString())
+        val client = configuration.newClient(environment)
+        val onlyConnection = Mono.from(client.connectionFactory.create()).block()!!
+
+        val (query, waited) = measureTimedValue { runCatching { client.sql(VALIDATION_QUERY).fetch().awaitOne() } }
+
+        assertThat(query.exceptionOrNull()).isNotNull().isNotInstanceOf<CancellationException>()
+        assertThat(waited).isLessThan(LONGER_THAN_ACQUIRE_TIMEOUT)
+        Mono.from(onlyConnection.close()).block()
+        stopAll { client.shutdown() }
+    }
+
     @AfterAll
     fun stopPostgres() = postgres.stop()
 
@@ -126,5 +147,14 @@ class PostgresClientAndCheckTests : LifecycleManager by LifecycleManager.standar
 
         // How long a check that doesn't answer runs before it counts as failed: short, so the tests are quick.
         val READINESS_TIMEOUT = 1.seconds
+
+        // How long a caller waits for a free pooled connection: short, so the test is quick.
+        val ACQUIRE_TIMEOUT = 1.seconds
+
+        // Long enough that a caller failing within it was bounded by the acquire timeout, short of the test's own timeout, so a caller waiting for ever fails here.
+        val LONGER_THAN_ACQUIRE_TIMEOUT = 10.seconds
+
+        // Any query: the caller fails getting a connection, before it runs.
+        const val VALIDATION_QUERY = "SELECT 1"
     }
 }

@@ -1,6 +1,7 @@
 package sollecitom.libs.swissknife.sql.reactive.utils
 
 import io.r2dbc.pool.PoolingConnectionFactoryProvider.INITIAL_SIZE
+import io.r2dbc.pool.PoolingConnectionFactoryProvider.MAX_ACQUIRE_TIME
 import io.r2dbc.pool.PoolingConnectionFactoryProvider.MAX_IDLE_TIME
 import io.r2dbc.pool.PoolingConnectionFactoryProvider.MAX_SIZE
 import io.r2dbc.spi.ConnectionFactoryOptions
@@ -22,4 +23,5 @@ fun SqlConnectionConfiguration.newClient(environment: Environment, customize: Co
 
 private fun ConnectionFactoryOptions.Builder.poolSettings(settings: SqlClientSettings): ConnectionFactoryOptions.Builder = option(INITIAL_SIZE, settings.poolInitialSize)
     .option(MAX_SIZE, settings.poolMaximumSize)
+    .option(MAX_ACQUIRE_TIME, settings.poolAcquireTimeout.toJavaDuration())
     .option(MAX_IDLE_TIME, settings.poolMaximumIdleTime.toJavaDuration())
