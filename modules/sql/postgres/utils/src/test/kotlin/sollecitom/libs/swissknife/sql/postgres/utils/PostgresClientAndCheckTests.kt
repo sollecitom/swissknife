@@ -4,8 +4,6 @@ import assertk.assertThat
 import assertk.assertions.isEqualTo
 import assertk.assertions.isInstanceOf
 import assertk.assertions.isSameInstanceAs
-import io.r2dbc.pool.PoolingConnectionFactoryProvider.INITIAL_SIZE
-import io.r2dbc.pool.PoolingConnectionFactoryProvider.MAX_SIZE
 import io.r2dbc.spi.ConnectionFactoryOptions.DATABASE
 import kotlinx.coroutines.coroutineScope
 import org.junit.jupiter.api.AfterAll
@@ -14,6 +12,7 @@ import org.junit.jupiter.api.TestInstance
 import org.junit.jupiter.api.TestInstance.Lifecycle.PER_CLASS
 import org.springframework.r2dbc.core.DatabaseClient
 import sollecitom.libs.swissknife.configuration.domain.Environment
+import sollecitom.libs.swissknife.configuration.domain.Key
 import sollecitom.libs.swissknife.core.domain.lifecycle.LifecycleManager
 import sollecitom.libs.swissknife.core.domain.lifecycle.standard
 import sollecitom.libs.swissknife.readiness.domain.ClientAndCheck
@@ -98,10 +97,10 @@ class PostgresClientAndCheckTests : LifecycleManager by LifecycleManager.standar
     }
 
     @Test
-    fun `a client with no free connection isn't ready once the readiness timeout is up`() = test {
+    fun `a client whose configured pool has no free connection isn't ready once the readiness timeout is up`() = test {
 
-        val environment = environment(connectionUrl = postgres.connectionOptions().schemeLessURI)
-        val client = configuration.newClient(environment) { option(INITIAL_SIZE, 1).option(MAX_SIZE, 1) }.withReadinessCheck()
+        val environment = environment(connectionUrl = postgres.connectionOptions().schemeLessURI, configuration.poolInitialSize to "1", configuration.poolMaximumSize to "1")
+        val client = configuration.newClient(environment).withReadinessCheck()
         val onlyConnection = Mono.from(client.value.connectionFactory.create()).block()!!
 
         val readiness = client.checkReadiness(timeout = READINESS_TIMEOUT)
@@ -114,7 +113,7 @@ class PostgresClientAndCheckTests : LifecycleManager by LifecycleManager.standar
     @AfterAll
     fun stopPostgres() = postgres.stop()
 
-    private fun environment(connectionUrl: URI) = Environment.from(mapOf(configuration.url to connectionUrl.toString(), configuration.username to postgres.username, configuration.password to postgres.password))
+    private fun environment(connectionUrl: URI, vararg settings: Pair<Key<*>, String>) = Environment.from(mapOf(configuration.url to connectionUrl.toString(), configuration.username to postgres.username, configuration.password to postgres.password, *settings))
 
     private suspend fun ClientAndCheck<DatabaseClient>.checkReadinessAndShutdown() = coroutineScope { checkReadiness() }.also { stopAll { this@checkReadinessAndShutdown.shutdown() } }
 
