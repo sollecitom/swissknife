@@ -32,12 +32,15 @@ fun ServiceInfo.Companion.withName(name: Name): ServiceInfo = create(instanceId 
 /** The identity of this instance of the service [name], with the instance ID the environment gives as the node name. */
 fun ServiceInfo.Companion.fromEnvironment(environment: Environment, name: Name): ServiceInfo = create(instanceId = Id.fromString(EnvironmentKey.instanceNodeName(environment).value), name = name)
 
+/** How logs and diagnostics name this instance: its service name and instance ID. The same however the value is provided, by delegation included, where `toString` would name the delegating class. */
+val ServiceInfo.description: String get() = "${name.value} instance ${instanceId.stringValue}"
+
 /** Creates an [InstanceInfo] for a specific module within this service. */
 fun ServiceInfo.withModuleName(module: Name): InstanceInfo = InstanceInfo(nodeName = Name(instanceId.stringValue), groupName = Name("${name.value}$MODULE_NAME_SEPARATOR${module.value}"))
 
 private data class ServiceInfoData(override val instanceId: Id, override val name: Name) : ServiceInfo {
 
-    override fun toString() = "${name.value} instance ${instanceId.stringValue}"
+    override fun toString() = description
 }
 
 private const val MODULE_NAME_SEPARATOR = "."

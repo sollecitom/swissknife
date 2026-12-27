@@ -70,6 +70,20 @@ class CapturedLogsTests {
     }
 
     @Test
+    fun `capturing after something replaced the logging function`() {
+
+        val factory = DefaultLoggerFactory(defaultLoggingFunction = {})
+        withCapturedLogs(loggerName = LOGGER_NAME, factory = factory) {}
+        val replacementOutput = ConcurrentLinkedQueue<LogEntry>()
+        factory.configure { loggingFunction = Log(replacementOutput::add) }
+
+        val (_, logs) = withCapturedLogs(loggerName = LOGGER_NAME, factory = factory) { factory.logger(LOGGER_NAME).info { "After the replacement" } }
+
+        assertThat(logs).hasMessagesContaining("After the replacement")
+        assertThat(replacementOutput.toList()).containsExactly(*logs.toTypedArray())
+    }
+
+    @Test
     fun `capturing the logs of an object whose class logs with its companion object`() {
 
         val component = SelfLoggingComponent()

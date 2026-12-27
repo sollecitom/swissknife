@@ -8,12 +8,13 @@ import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.CopyOnWriteArraySet
 
 /*
- * Sits in front of the logging function a factory had when the first capture started, and keeps calling it.
+ * Sits in front of a factory's logging function and keeps calling it.
  * Captures come and go as listeners, so no test ever swaps the factory's logging function, and nothing needs restoring.
- * Something that later replaces the factory's logging function, instead of wrapping it, disconnects every capture.
+ * If something later replaces the factory's logging function (a service under test configuring logging, say), the next capture puts the fan-out back in front of the replacement.
+ * A capture already running when that happens misses what's logged until then.
  */
 @PublishedApi
-internal class LogFanOut private constructor(private val forward: Log) : Log {
+internal class LogFanOut private constructor(@Volatile private var forward: Log) : Log {
 
     private val captures = CopyOnWriteArraySet<Capture>()
 
@@ -50,9 +51,15 @@ internal class LogFanOut private constructor(private val forward: Log) : Log {
         private val installedByFactory = WeakHashMap<LoggerFactory, LogFanOut>()
 
         @Synchronized
-        fun installedIn(factory: LoggerFactory): LogFanOut = installedByFactory.getOrPut(factory) { factory.install() }
+        fun installedIn(factory: LoggerFactory): LogFanOut {
 
-        private fun LoggerFactory.install(): LogFanOut = LogFanOut(forward = loggingFunction).also { fanOut -> configure { loggingFunction = fanOut } }
+            val fanOut = installedByFactory.getOrPut(factory) { LogFanOut(forward = factory.loggingFunction) }
+            if (factory.loggingFunction !== fanOut) {
+                fanOut.forward = factory.loggingFunction
+                factory.configure { loggingFunction = fanOut }
+            }
+            return fanOut
+        }
     }
 }
 

@@ -47,6 +47,17 @@ class ServiceInfoTests {
             assertThat(printed).contains("instance-1")
             assertThat(printed).contains("my-service")
         }
+
+        @Test
+        fun `describing a service that delegates its identity`() {
+
+            val identity = ServiceInfo.create(StringId("instance-1"), Name("my-service"))
+            val service = DelegatingService(identity)
+
+            val description = service.description
+
+            assertThat(description).isEqualTo(identity.toString())
+        }
     }
 
     @Nested
