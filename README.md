@@ -26,9 +26,15 @@ Every setting a library reads is typed, declared with its default and meaning by
 | `<root>.configuration.<name>` | Pulsar's own | `PulsarClientConfiguration` | any other of Pulsar's client settings by the name `ClientBuilder.loadConf` accepts; an unknown name is refused, and so is a setting given both here and by its typed key |
 | `<root>.connection.timeout` | `30s` | `SqlConnectionConfiguration` (`sql-domain`) | how long opening a database connection may take |
 | `<root>.pool.initial.size`, `<root>.pool.maximum.size` | `10` each | `SqlConnectionConfiguration` | how many connections the pool opens at start and holds at most |
+| `<root>.pool.acquire.timeout` | `10s` | `SqlConnectionConfiguration` | how long a caller waits for a free pooled connection before it fails, instead of waiting for ever on an exhausted pool |
 | `<root>.pool.maximum.idle.time` | `30m` | `SqlConnectionConfiguration` | how long a connection may stay idle in the pool |
 | `startup.readiness.timeout` | `30s` | `service-domain` | how long a starting service waits for its driven adapters to report ready, client warm-up included |
 | `health.readiness.timeout` | `5s` | `HealthHttpDrivingAdapter` (`web-api-utils`) | how long each of the health endpoint's readiness checks may take; keep it below the orchestrator's probe timeout |
 | `shutdown.grace.period` | `30s` | `ProcessHalter.fromEnvironment` (`service-domain`) | how long a halted process waits for an orderly exit before it's forced to stop |
+| `logging.level.default` (`LOGGING_LEVEL_DEFAULT`) | `INFO` | `StandardLoggingConfiguration` (`logging-standard-configuration`) | the level a logger logs from unless an override names it |
+| `logging.levels` (`LOGGING_LEVELS`) | none | `StandardLoggingConfiguration` | per-logger levels, such as `org.example=DEBUG,org.other=WARN`, merged over the default ones |
+| `logging.format` (`LOGGING_FORMAT`) | `plain` | `StandardLoggingConfiguration` | `plain` text or `json` |
 
-A group of settings read together (`PulsarClientConfiguration.settings`, `SqlConnectionConfiguration.clientSettings`) refuses every problem at once through `ConfigurationProblems` (`configuration-domain`).
+A group of settings read together (`PulsarClientConfiguration.settings`, `SqlConnectionConfiguration.clientSettings` and `options`, `StandardLoggingConfiguration`) refuses every problem at once through `ConfigurationProblems` (`configuration-domain`), naming each setting without printing its value.
+
+A configured root refuses any key under it that names none of its settings (`ConfigurationProblems.addUnknownKeys`), so a misspelt `PULSAR_OPERATION_TIMOUT` stops the start instead of silently leaving the timeout at its default. Pulsar's pass-through names under `<root>.configuration` are judged against the names Pulsar accepts. The check reads every environment variable and JVM property the process has, its inherited ones included, spelt in any case and with `.`, `_` or `-`. The risk is a variable under the same prefix set for something else: an environment carrying the official Postgres image's `POSTGRES_USER`, `POSTGRES_PASSWORD` or `POSTGRES_DB` (a shared `.env` file, a Compose service, a CI job) refuses to start a service whose SQL root is `postgres`. Keep such variables out of the service's environment, or give the configuration a root of its own.
