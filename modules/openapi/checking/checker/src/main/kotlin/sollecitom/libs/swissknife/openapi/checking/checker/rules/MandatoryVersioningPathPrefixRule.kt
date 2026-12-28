@@ -24,7 +24,7 @@ class MandatoryVersioningPathPrefixRule(private val minimumAllowedVersion: Int =
 
     private fun String.isNotCompliant(): Boolean {
 
-        regex.find(this) ?: return true
+        if (!regex.containsMatchIn(this)) { return true }
         val prefixMatch = prefixRegex.find(this)!!
         val version = prefixMatch.groupValues.drop(1).single().toBigInteger()
         return version < minimumAllowedVersion.toBigInteger()

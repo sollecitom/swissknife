@@ -14,7 +14,7 @@ class ListExtensionsTests {
     fun `every iteration of a circular sequence starts from the first element`() {
 
         val sequence = listOf("a", "b", "c").circularSequence()
-        sequence.take(2).toList()
+        val _ = sequence.take(2).toList()
 
         val elements = sequence.take(2).toList()
 

@@ -15,7 +15,7 @@ class LocalResourcesAvroSchemaRepositoryTests {
 
         val repository = LocalResourcesAvroSchemaRepository(rootPackage = "repository")
 
-        repository.findAllInNamespace(Name("alpha")).toList()
+        val _ = repository.findAllInNamespace(Name("alpha")).toList()
         val schemas = repository.findAllInNamespace(Name("beta")).map { it.resolve().fullName }.toList()
 
         assertThat(schemas).containsExactlyInAnyOrder("beta.Two")

@@ -18,7 +18,7 @@ object DefaultFormatToString : FormatLogEntry<String> {
 
         val json = JSONObject()
         forEach { (key, value) ->
-            runCatching { JSONObject(value) }.onSuccess { json.put(key, it) }.onFailure { json.put(key, value) }.getOrNull()
+            json.put(key, runCatching { JSONObject(value) }.getOrElse { value })
         }
         return "- context: $json"
     }
