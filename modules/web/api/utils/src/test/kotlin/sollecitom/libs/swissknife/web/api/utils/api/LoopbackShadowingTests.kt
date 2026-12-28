@@ -14,7 +14,7 @@ import java.net.InetSocketAddress
 import java.net.StandardSocketOptions.SO_REUSEADDR
 import java.nio.channels.ServerSocketChannel
 
-// The kernel rule behind binding random ports without address reuse: on macOS, a listener on every address that shares its address can take a port another listener holds on loopback, and callers at localhost keep reaching the loopback one.
+// Pins the kernel rule behind binding random ports without address reuse, not a behaviour of the product: on macOS, a listener on every address that shares its address can take a port another listener holds on loopback, and callers at localhost keep reaching the loopback one.
 @TestInstance(PER_CLASS)
 class LoopbackShadowingTests {
 
