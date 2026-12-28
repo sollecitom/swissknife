@@ -59,7 +59,10 @@ internal class FlywayDatabaseMigrator(private val connectionOptions: SqlConnecti
 
     private fun flyway(): Flyway {
 
-        val configuration = Flyway.configure().apply {
+        val configuration = Flyway.configure()
+        // The database's settings come first, so the migrator's own, set next, always win.
+        database.configure(configuration)
+        configuration.apply {
             dataSource(connectionOptions.jdbcURI.toString(), connectionOptions.user.value, connectionOptions.password.value)
             locations(*this@FlywayDatabaseMigrator.locations.toTypedArray())
             // Flyway would otherwise skip a misnamed file or a missing location with a warning, and the run would succeed with the schema behind.
@@ -69,7 +72,6 @@ internal class FlywayDatabaseMigrator(private val connectionOptions: SqlConnecti
             placeholderReplacement(false)
             lockRetryCount(lockWait.inFlywayLockTries())
         }
-        database.configure(configuration)
         return configuration.load()
     }
 

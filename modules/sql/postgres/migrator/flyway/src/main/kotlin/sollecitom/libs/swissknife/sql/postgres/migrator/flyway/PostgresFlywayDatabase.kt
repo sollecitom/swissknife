@@ -15,6 +15,6 @@ private object PostgresFlywayDatabase : FlywayDatabase {
 
     override fun configure(configuration: FluentConfiguration) {
 
-        configuration.pluginRegister.getExact(PostgreSQLConfigurationExtension::class.java).setTransactionalLock(false)
+        configuration.getConfigurationExtension(PostgreSQLConfigurationExtension::class.java).setTransactionalLock(false)
     }
 }

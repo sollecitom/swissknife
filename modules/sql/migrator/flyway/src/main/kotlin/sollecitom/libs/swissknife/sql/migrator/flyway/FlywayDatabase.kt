@@ -8,7 +8,10 @@ import org.flywaydb.core.api.configuration.FluentConfiguration
  */
 interface FlywayDatabase {
 
-    /** Applies this database's settings to the [configuration] of a migrator about to run. */
+    /**
+     * Applies this database's settings to the [configuration] of a migrator about to run, before the migrator applies its own, which win over anything set here.
+     * A hook rather than a set of Flyway properties: Flyway reads the properties of a database's settings only with jackson-databind on the classpath.
+     */
     fun configure(configuration: FluentConfiguration)
 
     companion object

@@ -7,6 +7,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import org.flywaydb.core.api.FlywayException
+import org.flywaydb.core.api.configuration.FluentConfiguration
 import org.junit.jupiter.api.AfterAll
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.TestInstance
@@ -27,6 +28,10 @@ import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 
+/*
+ * These tests run on Postgres, so this module's tests depend on sql-postgres-migrator-flyway, which depends on this module: a cycle in test scope only.
+ * They stay here because two of them build the migrator through its internal constructor, to wait less for the lock than callers can, and only this module's tests can reach it.
+ */
 @TestInstance(PER_CLASS)
 class FlywayDatabaseMigratorTests {
 
@@ -39,6 +44,16 @@ class FlywayDatabaseMigratorTests {
         val attempt = runCatching { SqlDatabaseMigrator.flyway(postgres.connectionOptions(), FlywayDatabase.postgres, locations = emptySet()) }
 
         assertThat(attempt).failedThrowing<IllegalArgumentException>()
+    }
+
+    @Test
+    fun `applying migrations with a database whose settings switch off the migrator's checks`() = test {
+
+        val misnamed = "V1_create_greetings.sql"
+
+        val attempt = runCatching { SqlDatabaseMigrator.applyFlywayMigrations(newDatabase(), SwitchingOffTheChecks(), locations = setOf("classpath:database/misnamed-migrations")) }
+
+        assertThat(attempt).failedThrowing<FlywayException>().messageContains(misnamed)
     }
 
     // The wait is fixed for callers; the migrator's constructor takes it so this test can use one shorter than the test's own timeout.
@@ -115,6 +130,18 @@ class FlywayDatabaseMigratorTests {
 
         while (!condition()) {
             delay(50.milliseconds)
+        }
+    }
+
+    // A database whose settings undo what the migrator checks, as a database's module might by mistake.
+    private class SwitchingOffTheChecks : FlywayDatabase {
+
+        override fun configure(configuration: FluentConfiguration) {
+
+            FlywayDatabase.postgres.configure(configuration)
+            configuration.validateMigrationNaming(false)
+            configuration.failOnMissingLocations(false)
+            configuration.placeholderReplacement(true)
         }
     }
 
