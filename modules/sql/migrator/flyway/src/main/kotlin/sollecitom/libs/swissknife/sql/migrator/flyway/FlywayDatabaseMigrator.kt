@@ -19,6 +19,7 @@ import kotlin.time.Duration.Companion.seconds
  *
  * A migrator waits for another one holding the migrations lock, for up to 5 minutes each time it needs the lock. Flyway counts that wait in tries a second apart, and keeps the count in a
  * process-wide static (its `RetryStrategy`) that each run sets, so a migrator in the same process configured otherwise would change it for runs already started.
+ * The holder takes the lock again within milliseconds of finishing each migration, so in practice a waiter's 5 minutes usually has to cover the holder's whole remaining run.
  *
  * Refuses an empty set of [locations] with an `IllegalArgumentException`. A failed run throws Flyway's `FlywayException`, naming what failed, including a migration file named against Flyway's convention, a location that
  * doesn't exist, and a lock not taken within the wait.
