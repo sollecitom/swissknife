@@ -6,7 +6,7 @@ plugins {
 dependencies {
     api(projects.sqlDomain)
     api(projects.sqlMigratorDomain)
+    api(libs.flyway.core)
 
     implementation(projects.loggerCore)
-    implementation(libs.flyway.core)
 }

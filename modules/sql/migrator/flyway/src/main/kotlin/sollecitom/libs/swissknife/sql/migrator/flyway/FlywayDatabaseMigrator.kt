@@ -8,22 +8,21 @@ import sollecitom.libs.swissknife.sql.domain.SqlConnectionOptions
 import sollecitom.libs.swissknife.sql.migrator.domain.SqlDatabaseMigrator
 
 /**
- * A migrator applying the versioned SQL migrations found at [locations] to the database at [connectionOptions].
+ * A migrator applying the versioned SQL migrations found at [locations] to the [database] at [connectionOptions].
  * Each location is in Flyway's form, such as `classpath:database/migrations`, and the migrations from every location run together, in the order of their versions.
- * A migration file named against Flyway's convention, or a location that doesn't exist, fails the run.
  */
-fun SqlDatabaseMigrator.Companion.flyway(connectionOptions: SqlConnectionOptions, locations: Set<String> = flywayDefaultLocations): SqlDatabaseMigrator = FlywayDatabaseMigrator(connectionOptions, locations)
+fun SqlDatabaseMigrator.Companion.flyway(connectionOptions: SqlConnectionOptions, database: FlywayDatabase, locations: Set<String> = flywayDefaultLocations): SqlDatabaseMigrator = FlywayDatabaseMigrator(connectionOptions, database, locations)
 
-/** Applies the migrations found at [locations] to the database at [connectionOptions], as [flyway] describes. */
-suspend fun SqlDatabaseMigrator.Companion.applyFlywayMigrations(connectionOptions: SqlConnectionOptions, locations: Set<String> = flywayDefaultLocations) {
+/** Applies the migrations found at [locations] to the [database] at [connectionOptions], as [flyway] describes. */
+suspend fun SqlDatabaseMigrator.Companion.applyFlywayMigrations(connectionOptions: SqlConnectionOptions, database: FlywayDatabase, locations: Set<String> = flywayDefaultLocations) {
 
-    SqlDatabaseMigrator.flyway(connectionOptions, locations).use { it.applyMigrations() }
+    SqlDatabaseMigrator.flyway(connectionOptions, database, locations).use { it.applyMigrations() }
 }
 
 /** Where migrations are found unless told otherwise: the `database/migrations` folder on the classpath. */
 val SqlDatabaseMigrator.Companion.flywayDefaultLocations: Set<String> get() = FlywayDatabaseMigrator.defaultLocations
 
-internal class FlywayDatabaseMigrator(private val connectionOptions: SqlConnectionOptions, private val locations: Set<String>) : SqlDatabaseMigrator {
+internal class FlywayDatabaseMigrator(private val connectionOptions: SqlConnectionOptions, private val database: FlywayDatabase, private val locations: Set<String>) : SqlDatabaseMigrator {
 
     override suspend fun applyMigrations() {
 
@@ -43,6 +42,7 @@ internal class FlywayDatabaseMigrator(private val connectionOptions: SqlConnecti
             validateMigrationNaming(true)
             failOnMissingLocations(true)
         }
+        database.configure(configuration)
         return configuration.load()
     }
 

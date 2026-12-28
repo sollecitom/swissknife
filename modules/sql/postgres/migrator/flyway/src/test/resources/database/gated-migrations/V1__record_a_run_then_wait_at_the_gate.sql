@@ -1,4 +1,4 @@
--- Records that it ran, then waits until the test opens the gate, an advisory lock the test holds (GATE_LOCK_KEY in FlywayDatabaseMigratorTests).
+-- Records that it ran, then waits until the test opens the gate, an advisory lock the test holds (BODY_GATE_LOCK_KEY in PostgresFlywayMigratorTests).
 CREATE TABLE migration_runs
 (
     id BIGSERIAL PRIMARY KEY

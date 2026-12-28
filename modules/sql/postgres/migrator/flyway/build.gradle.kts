@@ -6,10 +6,10 @@ plugins {
 dependencies {
     api(projects.sqlMigratorFlyway)
 
-    runtimeOnly(libs.flyway.postgres)
+    implementation(libs.flyway.postgres)
+
     runtimeOnly(libs.postgres)
 
     testImplementation(projects.sqlPostgresContainer)
     testImplementation(projects.testUtils)
-    testImplementation(libs.flyway.core)
 }

@@ -1,5 +1,6 @@
 # SQL Migrator Flyway
 
-Flyway-based implementation of `SqlDatabaseMigrator`: `SqlDatabaseMigrator.flyway(connectionOptions)` applies the versioned SQL migrations under `database/migrations` on the classpath, named as Flyway expects (`V1__create_orders.sql`, `V2__index_orders_by_customer.sql`), and records them in the `flyway_schema_history` table.
+Flyway-based implementation of `SqlDatabaseMigrator`: `SqlDatabaseMigrator.flyway(connectionOptions, database)` applies the versioned SQL migrations under `database/migrations` on the classpath, named as Flyway expects (`V1__create_orders.sql`, `V2__index_orders_by_customer.sql`), and records them in the `flyway_schema_history` table.
 
-A migration whose file name doesn't follow that convention, or a location that doesn't exist, fails the run, where Flyway would otherwise skip it with a warning and leave the schema behind. The database's own support comes from a module per database, such as `sql-postgres-migrator-flyway`, at runtime.
+1. The `database` is a `FlywayDatabase`, provided by each database's own module together with Flyway's support for it, such as `FlywayDatabase.postgres` in `sql-postgres-migrator-flyway`. It holds the settings that database needs, such as how migrators take turns.
+2. A migration whose file name doesn't follow the convention, or a location that doesn't exist, fails the run, where Flyway would otherwise skip it with a warning and leave the schema behind.
