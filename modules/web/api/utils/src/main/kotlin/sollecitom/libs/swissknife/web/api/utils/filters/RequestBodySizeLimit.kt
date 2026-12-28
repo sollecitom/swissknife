@@ -9,7 +9,7 @@ import org.http4k.core.Response
 import org.http4k.core.Status
 import sollecitom.libs.swissknife.http4k.utils.contentType
 import sollecitom.libs.swissknife.kotlin.extensions.throwables.causes
-import sollecitom.libs.swissknife.web.api.utils.api.acceptedRequestBodySizes
+import sollecitom.libs.swissknife.web.api.utils.api.requireAcceptedRequestBodySize
 import java.io.IOException
 import java.net.SocketTimeoutException
 import java.nio.ByteBuffer
@@ -24,7 +24,7 @@ import java.util.concurrent.TimeoutException
 internal class RequestBodySizeLimit(private val maximumSize: Long) : Filter {
 
     init {
-        require(maximumSize in acceptedRequestBodySizes) { "the request body size limit must be at least ${acceptedRequestBodySizes.start} and at most ${acceptedRequestBodySizes.endInclusive} bytes, but was $maximumSize" }
+        requireAcceptedRequestBodySize(maximumSize)
     }
 
     private val bytesToRead = Math.toIntExact(Math.addExact(maximumSize, 1))

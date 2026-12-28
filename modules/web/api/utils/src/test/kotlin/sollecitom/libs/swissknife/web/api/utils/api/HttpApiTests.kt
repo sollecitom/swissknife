@@ -1,6 +1,7 @@
 package sollecitom.libs.swissknife.web.api.utils.api
 
 import assertk.assertThat
+import assertk.assertions.containsExactly
 import assertk.assertions.isEmpty
 import assertk.assertions.isEqualTo
 import assertk.assertions.isFalse
@@ -95,7 +96,8 @@ class HttpApiTests {
         private val maximumSize = 1024L
         private val receivedBodies = ConcurrentLinkedQueue<ByteArray>()
         private val bodiesSeenByFilter = ConcurrentLinkedQueue<ByteArray>()
-        private val api = HttpApi(endpoints = setOf(BodyRecordingEndpoint(receivedBodies)), requestedPort = RequestedPort.randomAvailable, maximumRequestBodySize = maximumSize, requestFilter = ServerFilters.catchAndLogErrors.then(BodyRecordingFilter(bodiesSeenByFilter)))
+        private val statusesSeenByResponseFilter = ConcurrentLinkedQueue<Status>()
+        private val api = HttpApi(endpoints = setOf(BodyRecordingEndpoint(receivedBodies)), requestedPort = RequestedPort.randomAvailable, maximumRequestBodySize = maximumSize, requestFilter = ServerFilters.catchAndLogErrors.then(BodyRecordingFilter(bodiesSeenByFilter)), responseFilter = StatusRecordingFilter(statusesSeenByResponseFilter))
 
         @BeforeAll
         fun startServer() = runBlocking { api.start() }
@@ -108,6 +110,7 @@ class HttpApiTests {
 
             receivedBodies.clear()
             bodiesSeenByFilter.clear()
+            statusesSeenByResponseFilter.clear()
         }
 
         @Test
@@ -128,6 +131,7 @@ class HttpApiTests {
             val response = send(headers = "Content-Length: ${maximumSize + 1}", body = ByteArray(0))
 
             assertThat(response.status).isEqualTo(413)
+            assertThat(statusesSeenByResponseFilter.toList()).containsExactly(Status.REQUEST_ENTITY_TOO_LARGE)
             assertThat(bodiesSeenByFilter).isEmpty()
             assertThat(receivedBodies).isEmpty()
         }
@@ -163,6 +167,7 @@ class HttpApiTests {
             val response = api(request)
 
             assertThat(response.status).isEqualTo(Status.BAD_REQUEST)
+            assertThat(statusesSeenByResponseFilter.toList()).containsExactly(Status.BAD_REQUEST)
             assertThat(response.header("Content-Type")).isEqualTo(ContentType.TEXT_PLAIN.toHeaderValue())
             assertThat(receivedBodies).isEmpty()
         }
@@ -226,6 +231,13 @@ class HttpApiTests {
     private class FailingInputStream(private val failure: IOException) : InputStream() {
 
         override fun read(): Int = throw failure
+    }
+
+    private class StatusRecordingFilter(private val seenStatuses: ConcurrentLinkedQueue<Status>) : Filter {
+
+        override fun invoke(next: HttpHandler): HttpHandler = { request ->
+            next(request).also { response -> seenStatuses += response.status }
+        }
     }
 
     private class BodyRecordingFilter(private val seenBodies: ConcurrentLinkedQueue<ByteArray>) : Filter {

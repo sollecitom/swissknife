@@ -18,6 +18,7 @@ import java.nio.channels.ServerSocketChannel
 /**
  * An HTTP server backed by Jetty with virtual threads, composing endpoints with request/response filters.
  * Before any filter, it answers 413 to a request whose body is over `maximumRequestBodySize` bytes, which must be within [acceptedRequestBodySizes], so no filter chain can leave the limit out.
+ * For the same reason, it answers 400 to a body that can't be read whole, or 408 when the body stopped arriving. The trade-off is that `requestFilter` never sees these 413, 400 and 408 answers, so it doesn't log or time them; `responseFilter` still sees them.
  */
 class HttpApi internal constructor(private val app: HttpHandler, private val requestedPort: RequestedPort) : Startable, Stoppable, HttpHandler {
 

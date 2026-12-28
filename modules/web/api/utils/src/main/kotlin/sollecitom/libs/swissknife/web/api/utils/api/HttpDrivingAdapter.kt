@@ -15,7 +15,7 @@ interface HttpDrivingAdapter : DrivingAdapter.WithPortBinding, HttpHandler {
     data class Configuration(val requestedPort: RequestedPort, val maximumRequestBodySize: Long) {
 
         init {
-            require(maximumRequestBodySize in acceptedRequestBodySizes) { "the request body size limit must be at least ${acceptedRequestBodySizes.start} and at most ${acceptedRequestBodySizes.endInclusive} bytes, but was $maximumRequestBodySize" }
+            requireAcceptedRequestBodySize(maximumRequestBodySize)
         }
 
         companion object {
@@ -42,9 +42,12 @@ const val DEFAULT_MAXIMUM_REQUEST_BODY_SIZE: Long = 1024 * 1024
 /** The request body sizes the limit accepts, in bytes: at least one, and few enough that the limit and the one byte read past it, to tell a body over it, fit in one array. */
 val acceptedRequestBodySizes: ClosedRange<Long> = 1L..(Int.MAX_VALUE - 9).toLong()
 
+/** Refuses a request body size limit outside [acceptedRequestBodySizes] with an [IllegalArgumentException] that says the range. */
+internal fun requireAcceptedRequestBodySize(maximumSize: Long) = require(maximumSize in acceptedRequestBodySizes) { "the request body size limit must be at least ${acceptedRequestBodySizes.start} and at most ${acceptedRequestBodySizes.endInclusive} bytes, but was $maximumSize" }
+
 /**
  * The largest request body the service's HTTP endpoints read, with its unit, such as `1MiB`.
- * A request with a larger body is answered 413 before any handler reads it. The limit bounds each request, not all of them together.
+ * A request with a larger body is answered 413 before any handler reads it, and one whose body can't be read whole 400, or 408 when it stopped arriving. These answers come before the service's request filter, so it doesn't log or time them; its response filter still sees them. The limit bounds each request, not all of them together.
  */
 val EnvironmentKey.requestBodyMaxSize: Key<Long> get() = requestBodyMaxSizeKey
 
