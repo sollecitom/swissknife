@@ -13,9 +13,9 @@ import sollecitom.libs.swissknife.core.domain.networking.RequestedPort
 import sollecitom.libs.swissknife.core.utils.TimeGenerator
 import sollecitom.libs.swissknife.web.api.domain.endpoint.Endpoint
 
-/** Creates the main [HttpApi] for the given endpoints with request/response filters. Requires [HttpApiDefinition] and [TimeGenerator] in context. */
+/** Creates the main [HttpApi] for the given endpoints with request/response filters, refusing request bodies over [maximumRequestBodySize] bytes. Requires [HttpApiDefinition] and [TimeGenerator] in context. */
 context(definition: HttpApiDefinition, time: TimeGenerator)
-fun mainHttpApi(endpoints: Set<Endpoint>, requestedPort: RequestedPort, requestFilter: Filter, responseFilter: Filter) = HttpApi(endpoints, requestedPort, requestFilter, responseFilter)
+fun mainHttpApi(endpoints: Set<Endpoint>, requestedPort: RequestedPort, maximumRequestBodySize: Long, requestFilter: Filter, responseFilter: Filter) = HttpApi(endpoints, requestedPort, maximumRequestBodySize, requestFilter, responseFilter)
 
 /** Creates an [HttpApi] serving health checks and Prometheus metrics. */
 fun healthHttpApi(requestedPort: RequestedPort, meterRegistry: PrometheusMeterRegistry, checks: Set<ReadinessCheck> = emptySet(), renderer: ReadinessCheckResultRenderer = DefaultReadinessCheckResultRenderer) = HttpApi(standardHealthApp(meterRegistry, checks, renderer), requestedPort)

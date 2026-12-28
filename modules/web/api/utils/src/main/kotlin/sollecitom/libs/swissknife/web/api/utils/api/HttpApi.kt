@@ -12,12 +12,16 @@ import sollecitom.libs.swissknife.core.domain.networking.RequestedPort
 import sollecitom.libs.swissknife.http4k.server.utils.SuspendingHttpHandler
 import sollecitom.libs.swissknife.http4k.server.utils.asBlockingHandler
 import sollecitom.libs.swissknife.web.api.domain.endpoint.Endpoint
+import sollecitom.libs.swissknife.web.api.utils.filters.RequestBodySizeLimit
 import java.nio.channels.ServerSocketChannel
 
-/** An HTTP server backed by Jetty with virtual threads, composing endpoints with request/response filters. */
-class HttpApi(private val app: HttpHandler, private val requestedPort: RequestedPort) : Startable, Stoppable, HttpHandler {
+/**
+ * An HTTP server backed by Jetty with virtual threads, composing endpoints with request/response filters.
+ * Before any filter, it answers 413 to a request whose body is over `maximumRequestBodySize` bytes, so no filter chain can leave the limit out.
+ */
+class HttpApi internal constructor(private val app: HttpHandler, private val requestedPort: RequestedPort) : Startable, Stoppable, HttpHandler {
 
-    constructor(endpoints: Set<Endpoint>, requestedPort: RequestedPort, requestFilter: Filter = Filter.NoOp, responseFilter: Filter = Filter.NoOp) : this(app(endpoints, requestFilter, responseFilter), requestedPort)
+    constructor(endpoints: Set<Endpoint>, requestedPort: RequestedPort, maximumRequestBodySize: Long, requestFilter: Filter = Filter.NoOp, responseFilter: Filter = Filter.NoOp) : this(app(endpoints, maximumRequestBodySize, requestFilter, responseFilter), requestedPort)
 
     private val jetty = jettyLoomServer(requestedPort)
     private val server = server(app)
@@ -40,6 +44,6 @@ class HttpApi(private val app: HttpHandler, private val requestedPort: Requested
 
     companion object {
 
-        private fun app(endpoints: Set<Endpoint>, requestFilter: Filter, responseFilter: Filter): HttpHandler = requestFilter.then(routes(*endpoints.map(Endpoint::route).toTypedArray())).withFilter(responseFilter)
+        private fun app(endpoints: Set<Endpoint>, maximumRequestBodySize: Long, requestFilter: Filter, responseFilter: Filter): HttpHandler = RequestBodySizeLimit(maximumRequestBodySize).then(requestFilter).then(routes(*endpoints.map(Endpoint::route).toTypedArray())).withFilter(responseFilter)
     }
 }

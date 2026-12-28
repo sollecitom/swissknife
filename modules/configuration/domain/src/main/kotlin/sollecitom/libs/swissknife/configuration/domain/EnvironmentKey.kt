@@ -37,12 +37,27 @@ object EnvironmentKey {
     fun password() = KeyType(::Password)
     /** A duration with its unit, such as `30s`, `1m 30s` or `PT30S`. */
     fun duration() = KeyType(Duration::parse)
-    /** A whole number, such as a size or a count. */
+    /** A whole number, such as a count. */
     fun int() = KeyType(String::toInt)
+    /** A size with its binary unit, such as `2048B`, `512KiB`, `1MiB` or `1GiB`, read as a count of bytes. A bare number, a fraction and a size too large for a `Long` are refused. */
+    fun sizeInBytes() = KeyType(::parseSizeInBytes)
     private val port = KeyType { RequestedPort(it.toInt()) }
     val servicePort = port.required("service.port")
     val healthPort = port.required("health.port")
     val randomSeed = KeyType(String::toLong).optional("random.seed")
     val instanceNodeName = name().required("instance.node.name")
     val instanceGroupName = name().required("instance.group.name")
+}
+
+private val sizeWithBinaryUnit = Regex("([0-9]+)(B|KiB|MiB|GiB)")
+private val bytesPerBinaryUnit = mapOf("B" to 1L, "KiB" to 1024L, "MiB" to 1024L * 1024, "GiB" to 1024L * 1024 * 1024)
+
+private fun parseSizeInBytes(text: String): Long {
+
+    val (count, unit) = sizeWithBinaryUnit.matchEntire(text)?.destructured ?: throw IllegalArgumentException("not a whole size with a binary unit")
+    return try {
+        Math.multiplyExact(count.toLong(), bytesPerBinaryUnit.getValue(unit))
+    } catch (overflow: ArithmeticException) {
+        throw IllegalArgumentException("a size too large to count in bytes", overflow)
+    }
 }
