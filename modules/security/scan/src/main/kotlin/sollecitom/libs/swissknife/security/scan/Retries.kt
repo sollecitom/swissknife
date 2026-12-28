@@ -49,12 +49,15 @@ internal fun <VALUE> attemptReleasing(release: () -> Unit, onReleaseFailure: (Th
     return outcome
 }
 
-// A release failure thrown from a finally block would replace the attempt's own failure, so it's caught whatever it is and suppressed onto it.
 private fun releaseAfter(thrown: Throwable, release: () -> Unit) {
 
     try {
         release()
     } catch (releaseFailure: Throwable) {
+        // Outside the failure policy because the policy rethrows fatal failures, which would replace the attempt's own: here every release failure is suppressed onto it.
+        if (releaseFailure is InterruptedException) {
+            Thread.currentThread().interrupt()
+        }
         if (releaseFailure !== thrown) {
             thrown.addSuppressed(releaseFailure)
         }

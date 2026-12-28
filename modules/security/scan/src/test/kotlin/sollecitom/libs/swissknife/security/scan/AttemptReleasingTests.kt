@@ -87,4 +87,16 @@ class AttemptReleasingTests {
         assertThat(attempt.exceptionOrNull()).isSameInstanceAs(attemptFailure)
         assertThat(attemptFailure.suppressed.toList()).containsExactly(releaseFailure)
     }
+
+    @Test
+    fun `being interrupted while releasing after an attempt that throws`() {
+
+        val attemptFailure = IllegalStateException("scan crashed")
+
+        val attempt = runCatching { attemptReleasing<String>(release = { throw InterruptedException("interrupted") }, onReleaseFailure = {}) { throw attemptFailure } }
+        val interruptFlagSet = Thread.interrupted()
+
+        assertThat(attempt.exceptionOrNull()).isSameInstanceAs(attemptFailure)
+        assertThat(interruptFlagSet).isTrue()
+    }
 }
