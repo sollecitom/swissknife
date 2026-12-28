@@ -77,7 +77,7 @@ class PulsarClientAndCheckTests : LifecycleManager by LifecycleManager.standard 
 
         val readiness = client.withReadinessCheck().checkReadiness(timeout = READINESS_TIMEOUT)
 
-        assertThat(readiness).isEqualTo(ReadinessCheckResult.Failed("Readiness check of 'Apache Pulsar' timed out after $READINESS_TIMEOUT."))
+        assertThat(readiness).isEqualTo(ReadinessCheckResult.Failed("readiness check of 'Apache Pulsar' timed out after $READINESS_TIMEOUT"))
     }
 
     @AfterAll

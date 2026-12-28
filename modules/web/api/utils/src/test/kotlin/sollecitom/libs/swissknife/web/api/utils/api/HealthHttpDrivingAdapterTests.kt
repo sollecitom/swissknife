@@ -5,10 +5,14 @@ import assertk.assertions.containsExactly
 import assertk.assertions.containsExactlyInAnyOrder
 import assertk.assertions.isEqualTo
 import assertk.assertions.isLessThan
+import assertk.assertions.isTrue
 import assertk.assertions.prop
 import io.micrometer.prometheusmetrics.PrometheusConfig
 import io.micrometer.prometheusmetrics.PrometheusMeterRegistry
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitCancellation
 import org.http4k.client.JavaHttpClient
 import org.http4k.core.Method.GET
@@ -27,7 +31,11 @@ import sollecitom.libs.swissknife.readiness.domain.ReadinessAware
 import sollecitom.libs.swissknife.readiness.domain.ReadinessCheckResult
 import sollecitom.libs.swissknife.test.utils.assertions.failedThrowing
 import sollecitom.libs.swissknife.test.utils.execution.utils.test
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.atomic.AtomicInteger
+import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
+import kotlin.time.measureTime
 import kotlin.time.measureTimedValue
 
 @TestInstance(PER_CLASS)
@@ -82,6 +90,57 @@ class HealthHttpDrivingAdapterTests {
         }
     }
 
+    @Test
+    fun `asking for readiness again and again while a check is blocked`() = test {
+
+        val invocations = AtomicInteger()
+        val unblock = CountDownLatch(1)
+        val blocked = readinessAware(Name("blocked dependency")) {
+            invocations.incrementAndGet()
+            unblock.await()
+            ReadinessCheckResult.Passed
+        }
+        val adapter = HealthHttpDrivingAdapter.create(environment = environmentWithReadinessTimeout(READINESS_TIMEOUT), meterRegistry = PrometheusMeterRegistry(PrometheusConfig.DEFAULT), checks = setOf(blocked))
+        adapter.start()
+
+        try {
+            val statuses = (1..REPEATED_REQUESTS).map { JavaHttpClient()(Request(GET, "http://localhost:${adapter.port.value}/readiness")).status }
+
+            assertThat(statuses.distinct()).containsExactly(Status.SERVICE_UNAVAILABLE)
+            assertThat(invocations.get()).isEqualTo(1)
+        } finally {
+            unblock.countDown()
+            adapter.stop()
+        }
+    }
+
+    @Test
+    fun `stopping while a readiness request waits on a check`() = test {
+
+        val started = CompletableDeferred<Unit>()
+        val cancelled = CompletableDeferred<Unit>()
+        val waiting = readinessAware(Name("slow dependency")) {
+            started.complete(Unit)
+            try {
+                awaitCancellation()
+            } finally {
+                cancelled.complete(Unit)
+            }
+        }
+        val adapter = HealthHttpDrivingAdapter.create(environment = environmentWithReadinessTimeout(LONG_READINESS_TIMEOUT), meterRegistry = PrometheusMeterRegistry(PrometheusConfig.DEFAULT), checks = setOf(waiting))
+        adapter.start()
+        val request = async(Dispatchers.IO) { JavaHttpClient()(Request(GET, "http://localhost:${adapter.port.value}/readiness")) }
+        started.await()
+
+        val took = measureTime { adapter.stop() }
+
+        assertThat(cancelled.isCompleted).isTrue()
+        assertThat(request.await().status).isEqualTo(Status.SERVICE_UNAVAILABLE)
+        assertThat(took).isLessThan(LONG_READINESS_TIMEOUT)
+    }
+
+    private fun environmentWithReadinessTimeout(timeout: Duration) = Environment.from(EnvironmentKey.healthPort.name to RANDOM_PORT, EnvironmentKey.healthReadinessTimeout.name to timeout.toString())
+
     private fun readinessAware(name: Name, check: suspend CoroutineScope.() -> ReadinessCheckResult) = object : ReadinessAware {
         override val readinessCheckName = name
         override val readinessCheck = check
@@ -99,6 +158,12 @@ class HealthHttpDrivingAdapterTests {
 
         // The range a readiness timeout accepts, as a refusal states it.
         const val ACCEPTED_TIMEOUTS = "at least 1ms and at most 24d 20h 31m 23.647s"
+
+        // Far longer than the test takes, so only stopping can end the check.
+        val LONG_READINESS_TIMEOUT = 30.seconds
+
+        // Several requests one after another, all but the first coming after the blocked check's deadline.
+        const val REPEATED_REQUESTS = 3
 
         // More checks than the default bound has seconds, so running them one after another would take longer than it.
         const val UNANSWERING_CHECKS = 6

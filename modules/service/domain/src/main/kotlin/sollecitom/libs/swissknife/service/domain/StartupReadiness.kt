@@ -26,6 +26,7 @@ val EnvironmentKey.startupReadinessTimeout: Key<Duration> get() = startupReadine
 /**
  * Checks the readiness of all these driven adapters at once, as a starting service does, each counting as failed if it doesn't answer within the [startupReadinessTimeout] [environment] sets.
  * Refuses a timeout outside `1ms` to `Int.MAX_VALUE` milliseconds, `Infinity` among them, before checking anything, so a check never waits for ever.
+ * It's a one-off check, called once at start-up: checking again and again, as the health endpoint does, keeps one `readinessProbes` group instead.
  */
 suspend fun Iterable<ReadinessAware>.checkStartupReadiness(environment: Environment): ReadinessCheckResult = checkReadiness(timeout = startupReadinessTimeoutIn(environment))
 
