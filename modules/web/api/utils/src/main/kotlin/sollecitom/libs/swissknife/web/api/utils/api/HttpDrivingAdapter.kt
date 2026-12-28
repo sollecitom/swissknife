@@ -11,8 +11,12 @@ import sollecitom.libs.swissknife.configuration.domain.Key
 /** A driving adapter that exposes a hexagonal port over HTTP. */
 interface HttpDrivingAdapter : DrivingAdapter.WithPortBinding, HttpHandler {
 
-    /** Where the adapter listens, and the largest request body, in bytes, it reads. */
+    /** Where the adapter listens, and the largest request body, in bytes, it reads, which must be within [acceptedRequestBodySizes]. */
     data class Configuration(val requestedPort: RequestedPort, val maximumRequestBodySize: Long) {
+
+        init {
+            require(maximumRequestBodySize in acceptedRequestBodySizes) { "the request body size limit must be at least ${acceptedRequestBodySizes.start} and at most ${acceptedRequestBodySizes.endInclusive} bytes, but was $maximumRequestBodySize" }
+        }
 
         companion object {
             val requestedPortKey = EnvironmentKey.servicePort

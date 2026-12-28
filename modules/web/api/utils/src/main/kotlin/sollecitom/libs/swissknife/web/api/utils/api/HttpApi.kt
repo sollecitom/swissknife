@@ -17,7 +17,7 @@ import java.nio.channels.ServerSocketChannel
 
 /**
  * An HTTP server backed by Jetty with virtual threads, composing endpoints with request/response filters.
- * Before any filter, it answers 413 to a request whose body is over `maximumRequestBodySize` bytes, so no filter chain can leave the limit out.
+ * Before any filter, it answers 413 to a request whose body is over `maximumRequestBodySize` bytes, which must be within [acceptedRequestBodySizes], so no filter chain can leave the limit out.
  */
 class HttpApi internal constructor(private val app: HttpHandler, private val requestedPort: RequestedPort) : Startable, Stoppable, HttpHandler {
 

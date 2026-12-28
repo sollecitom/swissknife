@@ -6,6 +6,22 @@ import assertk.assertions.isEqualTo
 import assertk.assertions.isFalse
 import assertk.assertions.isTrue
 import kotlinx.coroutines.runBlocking
+import org.http4k.core.Body
+import org.http4k.core.ContentType
+import org.http4k.core.Filter
+import org.http4k.core.HttpHandler
+import org.http4k.core.then
+import org.http4k.filter.ServerFilters
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.MethodSource
+import sollecitom.libs.swissknife.http4k.utils.bytes
+import sollecitom.libs.swissknife.test.utils.params.TestArgument
+import sollecitom.libs.swissknife.test.utils.params.parameterizedTestArguments
+import sollecitom.libs.swissknife.web.api.utils.filters.catchAndLogErrors
+import java.io.BufferedReader
+import java.io.IOException
+import java.io.InputStream
+import java.util.concurrent.TimeoutException
 import org.http4k.core.Method
 import org.http4k.core.Request
 import org.http4k.core.Response
@@ -78,7 +94,8 @@ class HttpApiTests {
 
         private val maximumSize = 1024L
         private val receivedBodies = ConcurrentLinkedQueue<ByteArray>()
-        private val api = HttpApi(endpoints = setOf(BodyRecordingEndpoint(receivedBodies)), requestedPort = RequestedPort.randomAvailable, maximumRequestBodySize = maximumSize)
+        private val bodiesSeenByFilter = ConcurrentLinkedQueue<ByteArray>()
+        private val api = HttpApi(endpoints = setOf(BodyRecordingEndpoint(receivedBodies)), requestedPort = RequestedPort.randomAvailable, maximumRequestBodySize = maximumSize, requestFilter = ServerFilters.catchAndLogErrors.then(BodyRecordingFilter(bodiesSeenByFilter)))
 
         @BeforeAll
         fun startServer() = runBlocking { api.start() }
@@ -87,25 +104,31 @@ class HttpApiTests {
         fun stopServer() = runBlocking { api.stop() }
 
         @BeforeEach
-        fun forgetReceivedBodies() = receivedBodies.clear()
+        fun forgetReceivedBodies() {
+
+            receivedBodies.clear()
+            bodiesSeenByFilter.clear()
+        }
 
         @Test
         fun `sending a body of the maximum size`() {
 
             val body = ByteArray(maximumSize.toInt()) { index -> ('a' + index % 26).code.toByte() }
 
-            val status = send(headers = "Content-Length: ${body.size}", body = body)
+            val response = send(headers = "Content-Length: ${body.size}", body = body)
 
-            assertThat(status).isEqualTo(200)
+            assertThat(response.status).isEqualTo(200)
+            assertThat(bodiesSeenByFilter.single()).isEqualTo(body)
             assertThat(receivedBodies.single()).isEqualTo(body)
         }
 
         @Test
         fun `declaring a body over the maximum size`() {
 
-            val status = send(headers = "Content-Length: ${maximumSize + 1}", body = ByteArray(0))
+            val response = send(headers = "Content-Length: ${maximumSize + 1}", body = ByteArray(0))
 
-            assertThat(status).isEqualTo(413)
+            assertThat(response.status).isEqualTo(413)
+            assertThat(bodiesSeenByFilter).isEmpty()
             assertThat(receivedBodies).isEmpty()
         }
 
@@ -115,28 +138,101 @@ class HttpApiTests {
             val chunk = ByteArray(maximumSize.toInt() + 1) { 'a'.code.toByte() }
             val chunkedBody = "${chunk.size.toString(16)}\r\n".encodeToByteArray() + chunk + "\r\n0\r\n\r\n".encodeToByteArray()
 
-            val status = send(headers = "Transfer-Encoding: chunked", body = chunkedBody)
+            val response = send(headers = "Transfer-Encoding: chunked", body = chunkedBody)
 
-            assertThat(status).isEqualTo(413)
+            assertThat(response.status).isEqualTo(413)
+            assertThat(bodiesSeenByFilter).isEmpty()
             assertThat(receivedBodies).isEmpty()
         }
 
         @Test
         fun `sending a body shorter than its declared length`() {
 
-            val status = send(headers = "Content-Length: 100", body = ByteArray(10) { 'a'.code.toByte() })
+            val response = send(headers = "Content-Length: 100", body = ByteArray(10) { 'a'.code.toByte() })
 
-            assertThat(status).isEqualTo(400)
+            assertThat(response.status).isEqualTo(400)
+            assertThat(response.contentType).isEqualTo(ContentType.TEXT_PLAIN.toHeaderValue())
             assertThat(receivedBodies).isEmpty()
         }
 
-        // Sends one POST over a plain socket, then closes the sending side, and reads the status code the server answers with.
-        private fun send(headers: String, body: ByteArray): Int = Socket(InetAddress.getLoopbackAddress(), api.port.value).use { socket ->
+        @Test
+        fun `sending a body that fails while it's read`() {
+
+            val request = Request(Method.POST, BodyRecordingEndpoint.PATH).body(Body(FailingInputStream(IOException("connection reset"))))
+
+            val response = api(request)
+
+            assertThat(response.status).isEqualTo(Status.BAD_REQUEST)
+            assertThat(response.header("Content-Type")).isEqualTo(ContentType.TEXT_PLAIN.toHeaderValue())
+            assertThat(receivedBodies).isEmpty()
+        }
+
+        @Test
+        fun `sending a body that stops arriving`() {
+
+            val request = Request(Method.POST, BodyRecordingEndpoint.PATH).body(Body(FailingInputStream(IOException("idle", TimeoutException("idle timeout expired")))))
+
+            val response = api(request)
+
+            assertThat(response.status).isEqualTo(Status.REQUEST_TIMEOUT)
+            assertThat(receivedBodies).isEmpty()
+        }
+
+        // Sends one POST over a plain socket, then closes the sending side, and reads the status code and content type the server answers with.
+        private fun send(headers: String, body: ByteArray): RawResponse = Socket(InetAddress.getLoopbackAddress(), api.port.value).use { socket ->
             socket.soTimeout = 10_000
             val head = "POST ${BodyRecordingEndpoint.PATH} HTTP/1.1\r\nHost: localhost\r\nContent-Type: application/octet-stream\r\n$headers\r\n\r\n"
             socket.getOutputStream().apply { write(head.encodeToByteArray() + body) }.flush()
             socket.shutdownOutput()
-            socket.getInputStream().bufferedReader().readLine().split(' ')[1].toInt()
+            socket.getInputStream().bufferedReader().readRawResponse()
+        }
+
+        private fun BufferedReader.readRawResponse(): RawResponse {
+
+            val status = readLine().split(' ')[1].toInt()
+            val headers = generateSequence { readLine() }.takeWhile(String::isNotEmpty).toList()
+            val contentType = headers.firstOrNull { it.startsWith("Content-Type:", ignoreCase = true) }?.substringAfter(':')?.trim()
+            return RawResponse(status, contentType)
+        }
+    }
+
+    @ParameterizedTest
+    @MethodSource("unacceptedRequestBodySizes")
+    fun `attempting to create a server with a request body size limit it doesn't accept`(size: TestArgument<Long>) {
+
+        val attempt = runCatching { HttpApi(endpoints = emptySet(), requestedPort = RequestedPort.randomAvailable, maximumRequestBodySize = size.value) }
+
+        assertThat(attempt).failedThrowing<IllegalArgumentException>()
+    }
+
+    @ParameterizedTest
+    @MethodSource("unacceptedRequestBodySizes")
+    fun `attempting to create an adapter configuration with a request body size limit it doesn't accept`(size: TestArgument<Long>) {
+
+        val attempt = runCatching { HttpDrivingAdapter.Configuration(requestedPort = RequestedPort.randomAvailable, maximumRequestBodySize = size.value) }
+
+        assertThat(attempt).failedThrowing<IllegalArgumentException>()
+    }
+
+    private fun unacceptedRequestBodySizes() = parameterizedTestArguments(
+        "zero" to 0L,
+        "negative" to -1L,
+        "Int.MAX_VALUE" to Int.MAX_VALUE.toLong(),
+        "one past the largest accepted" to acceptedRequestBodySizes.endInclusive + 1,
+    )
+
+    private class RawResponse(val status: Int, val contentType: String?)
+
+    private class FailingInputStream(private val failure: IOException) : InputStream() {
+
+        override fun read(): Int = throw failure
+    }
+
+    private class BodyRecordingFilter(private val seenBodies: ConcurrentLinkedQueue<ByteArray>) : Filter {
+
+        override fun invoke(next: HttpHandler): HttpHandler = { request ->
+            seenBodies += request.body.bytes()
+            next(request)
         }
     }
 
