@@ -30,9 +30,7 @@ r2dbc-spi = "1.0.0.RELEASE"
 r2dbc-pool = "1.0.3.RELEASE"
 r2dbc-postgres = "1.1.4.RELEASE"
 spring-data-r2dbc = "4.2.1"
-liquibase = "5.0.5"
-snakeyaml = "2.7"
-liquibase-slf4j = "5.1.0"
+flyway = "13.15.0"
 classgraph = "6.0.4"
 opentelemetry = "1.69.1"
 commons-codec = "1.23.0"
@@ -96,8 +94,8 @@ r2dbc-pool = { module = "io.r2dbc:r2dbc-pool", version.ref = "r2dbc-pool" }
 r2dbc-spi = { module = "io.r2dbc:r2dbc-spi", version.ref = "r2dbc-spi" }
 r2dbc-postgres = { module = "org.postgresql:r2dbc-postgresql", version.ref = "r2dbc-postgres" }
 spring-data-r2dbc = { module = "org.springframework.data:spring-data-r2dbc", version.ref = "spring-data-r2dbc" }
-liquibase = { module = "org.liquibase:liquibase-core", version.ref = "liquibase" }
-snakeyaml = { module = "org.yaml:snakeyaml", version.ref = "snakeyaml" }
+flyway-core = { module = "org.flywaydb:flyway-core", version.ref = "flyway" }
+flyway-postgres = { module = "org.flywaydb:flyway-database-postgresql", version.ref = "flyway" }
 opentelemetry-bom = { module = "io.opentelemetry:opentelemetry-bom", version.ref = "opentelemetry" }
 opentelemetry-sdk-core = { module = "io.opentelemetry:opentelemetry-sdk", version.ref = "opentelemetry" }
 opentelemetry-sdk-logs = { module = "io.opentelemetry:opentelemetry-sdk-logs", version.ref = "opentelemetry" }
@@ -106,7 +104,6 @@ testcontainers-grafana-otel-lgtm = { module = "org.testcontainers:testcontainers
 jnats = { module = "io.nats:jnats", version.ref = "jnats" }
 jose4j = { module = "org.bitbucket.b_c:jose4j", version.ref = "jose4j" }
 classgraph = { module = "io.github.classgraph:classgraph", version.ref = "classgraph" }
-liquibase-slf4j = { module = "com.mattbertolini:liquibase-slf4j", version.ref = "liquibase-slf4j" }
 commons-codec = { module = "commons-codec:commons-codec", version.ref = "commons-codec" }
 
 [plugins]

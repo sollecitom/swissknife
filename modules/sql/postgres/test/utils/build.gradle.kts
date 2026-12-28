@@ -7,7 +7,7 @@ dependencies {
     api(projects.sqlPostgresContainer)
     api(projects.testUtils)
     api(projects.sqlMigratorDomain)
-    api(projects.sqlMigratorLiquibase)
+    api(projects.sqlMigratorFlyway)
 
-    runtimeOnly(libs.postgres)
+    runtimeOnly(projects.sqlPostgresMigratorFlyway)
 }

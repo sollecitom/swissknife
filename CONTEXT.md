@@ -27,7 +27,7 @@ All modules live under `modules/` and are organized by concern area. Each module
 | `logging/` | Standard logging configuration utilities, and the configuration test runs take at runtime |
 | `jwt/` | JWT domain types and jose4j-based processing/issuing (algorithm defaults and post-quantum status in `modules/jwt/README.md`) |
 | `cryptography/` | Symmetric encryption, ML-KEM and ML-DSA domain, and Bouncy Castle implementation |
-| `sql/` | SQL connection options, reactive utilities, Liquibase migration, PostgreSQL adapters and containers |
+| `sql/` | SQL connection options, reactive utilities, Flyway migration, PostgreSQL adapters and containers |
 | `http4k/` | Http4k utility extensions (lenses, headers, server wrappers) |
 | `lens/` | Http4k lens extensions for core domain types and correlation context |
 | `configuration/` | Typed settings (`Key`, `EnvironmentKey`), `ConfigurationProblems` naming every problem in one refusal, and loading through http4k (YAML, JVM properties, env vars) |
