@@ -1,6 +1,5 @@
 package sollecitom.libs.swissknife.resource.utils
 
-import com.google.common.io.Resources
 import java.io.InputStream
 import java.net.MalformedURLException
 import java.net.URI
@@ -28,8 +27,15 @@ object ResourceLoader {
     fun resolve(resourceName: String): URL = try {
         URI.create(resourceName).toURL()
     } catch (error: IllegalArgumentException) {
-        Resources.getResource(resourceName)
+        classpathResource(resourceName)
     } catch (error: MalformedURLException) {
-        Resources.getResource(resourceName)
+        classpathResource(resourceName)
+    }
+
+    // The thread's context class loader comes first, so the running application's resources are found wherever this library was loaded from.
+    private fun classpathResource(resourceName: String): URL {
+
+        val classLoader = Thread.currentThread().contextClassLoader ?: ResourceLoader::class.java.classLoader
+        return requireNotNull(classLoader.getResource(resourceName)) { "resource $resourceName not found." }
     }
 }
