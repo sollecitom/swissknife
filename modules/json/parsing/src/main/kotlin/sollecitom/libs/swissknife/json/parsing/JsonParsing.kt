@@ -11,6 +11,8 @@ import tools.jackson.core.ObjectReadContext
 import tools.jackson.core.StreamReadConstraints
 import tools.jackson.core.StreamReadFeature
 import tools.jackson.core.TokenStreamLocation
+import tools.jackson.core.exc.StreamConstraintsException
+import tools.jackson.core.exc.UnexpectedEndOfInputException
 import tools.jackson.core.json.JsonFactory
 import tools.jackson.core.json.JsonReadFeature
 import java.nio.charset.CharacterCodingException
@@ -37,27 +39,29 @@ sealed interface JsonParsing<out VALUE : Any> {
         const val MAX_NUMBER_LENGTH = 1_000
         /** The most characters a string may have, beyond any message sent or accepted. */
         const val MAX_STRING_LENGTH = 10 * 1024 * 1024
+        /** The largest power of ten a number's exponent may write, either way: every finite double (about 1.8e308 down to 4.9e-324) and every long still has a written form. */
+        const val MAX_EXPONENT_MAGNITUDE = 1_000
     }
 }
 
 /**
  * Parses [text] as one JSON object, as RFC 8259 defines JSON, refusing anything else with a [JSONException].
- * It refuses content after the object, comments, single quotes, unquoted names or values, trailing commas, numbers in other notations (`0x1F`, `01`, `1.0f`), raw control characters, escapes the standard doesn't define, duplicate names, lone surrogates (as I-JSON does), nesting deeper than [JsonParsing.MAX_NESTING_DEPTH], and numbers or strings over [JsonParsing.MAX_NUMBER_LENGTH] or [JsonParsing.MAX_STRING_LENGTH] characters.
- * A refusal's message names what was wrong and where, never the text itself.
+ * It refuses content after the object, comments, single quotes, unquoted names or values, trailing commas, numbers in other notations (`0x1F`, `01`, `1.0f`), raw control characters, escapes the standard doesn't define, duplicate names, lone surrogates (as I-JSON does), nesting deeper than [JsonParsing.MAX_NESTING_DEPTH], numbers or strings over [JsonParsing.MAX_NUMBER_LENGTH] or [JsonParsing.MAX_STRING_LENGTH] characters, and exponents beyond [JsonParsing.MAX_EXPONENT_MAGNITUDE].
+ * A refusal's message gives a fixed description of what kind of thing was wrong and where, never any of the text itself, and carries no cause that could.
  */
-companion fun JSONObject.parse(text: String): JSONObject = JSONObject(text.standardJsonValue(wholeText = true), strictly)
+companion fun JSONObject.parse(text: String): JSONObject = text.standardJsonValue(wholeText = true).asJsonObject()
 
 /** Parses [bytes] as one JSON object in UTF-8, refusing anything [JSONObject.parse] refuses for text, and bytes that aren't UTF-8. */
 companion fun JSONObject.parse(bytes: ByteArray): JSONObject = parse(bytes.decodedAsUtf8())
 
 /** Parses [text] as one JSON array, refusing anything [JSONObject.parse] refuses for an object. */
-companion fun JSONArray.parse(text: String): JSONArray = JSONArray(text.standardJsonValue(wholeText = true), strictly)
+companion fun JSONArray.parse(text: String): JSONArray = text.standardJsonValue(wholeText = true).asJsonArray()
 
 /** Parses [bytes] as one JSON array in UTF-8, refusing anything [JSONArray.parse] refuses for text, and bytes that aren't UTF-8. */
 companion fun JSONArray.parse(bytes: ByteArray): JSONArray = parse(bytes.decodedAsUtf8())
 
 /** Parses the JSON object [text] starts with, as strictly as [JSONObject.parse], ignoring whatever follows it. */
-companion fun JSONObject.parseLeadingValue(text: String): JSONObject = JSONObject(text.standardJsonValue(wholeText = false), strictly)
+companion fun JSONObject.parseLeadingValue(text: String): JSONObject = text.standardJsonValue(wholeText = false).asJsonObject()
 
 /** Parses [text] as one JSON object, as [JSONObject.parse] does, telling whether it was one. */
 companion fun JSONObject.attemptToParse(text: String): JsonParsing<JSONObject> = parsing { JSONObject.parse(text) }
@@ -67,6 +71,20 @@ companion fun JSONObject.attemptToParse(text: String): JsonParsing<JSONObject> =
 companion fun JSONArray.attemptToParse(text: String): JsonParsing<JSONArray> = parsing { JSONArray.parse(text) }
 
 private val strictly = JSONParserConfiguration().withStrictMode()
+private val maxExponentMagnitude = JsonParsing.MAX_EXPONENT_MAGNITUDE.toBigInteger()
+
+// The text is standard JSON by now, so org.json can only find the wrong kind of value; its own message is replaced, as some of its messages repeat the text.
+private fun String.asJsonObject(): JSONObject = try {
+    JSONObject(this, strictly)
+} catch (_: JSONException) {
+    throw JSONException("not standard JSON of the expected kind: the value isn't an object")
+}
+
+private fun String.asJsonArray(): JSONArray = try {
+    JSONArray(this, strictly)
+} catch (_: JSONException) {
+    throw JSONException("not standard JSON of the expected kind: the value isn't an array")
+}
 
 // Jackson checks the text against the standard, since org.json's strict mode still accepts Java's number notations, raw control characters and unbounded nesting.
 private val standardJson: JsonFactory = JsonReadFeature.entries.fold(JsonFactory.builder()) { builder, allowance -> builder.disable(allowance) }
@@ -107,6 +125,7 @@ private fun JsonParser.checkValue() {
             token.isStructStart -> depth++
             token.isStructEnd -> depth--
             token == JsonToken.PROPERTY_NAME || token == JsonToken.VALUE_STRING -> checkNoLoneSurrogates()
+            token == JsonToken.VALUE_NUMBER_FLOAT -> checkExponentWithinBounds()
         }
     } while (depth > 0)
 }
@@ -115,6 +134,12 @@ private fun JsonParser.checkNoLoneSurrogates() {
 
     val text = string
     if (text.indices.any(text::hasLoneSurrogateAt)) { throw notStandardJson("a string holds a lone surrogate", this) }
+}
+
+private fun JsonParser.checkExponentWithinBounds() {
+
+    val exponentMagnitude = string.lowercase().substringAfter('e', missingDelimiterValue = "0").toBigInteger().abs()
+    if (exponentMagnitude > maxExponentMagnitude) { throw notStandardJson("a number's exponent is beyond ${JsonParsing.MAX_EXPONENT_MAGNITUDE}", this) }
 }
 
 private fun String.hasLoneSurrogateAt(index: Int): Boolean {
@@ -133,7 +158,14 @@ private fun ByteArray.decodedAsUtf8(): String = try {
     throw JSONException("not standard JSON: the bytes aren't UTF-8", invalid)
 }
 
-private fun notStandardJson(refused: JacksonException) = JSONException("not standard JSON: ${refused.originalMessage} ${refused.location.positionDescription()}", refused)
+// Jackson's own message can repeat the text (a token, a duplicate name), so only the kind of refusal and its position are kept, and Jackson's exception isn't attached as a cause.
+private fun notStandardJson(refused: JacksonException) = JSONException("not standard JSON: ${refused.kindDescription()} ${refused.location.positionDescription()}")
+
+private fun JacksonException.kindDescription() = when (this) {
+    is UnexpectedEndOfInputException -> "the text ends inside a JSON value"
+    is StreamConstraintsException -> "a number, string, name or nesting is over its limit"
+    else -> "the text breaks the JSON grammar"
+}
 
 private fun notStandardJson(reason: String, parser: JsonParser) = JSONException("not standard JSON: $reason ${parser.currentLocation().positionDescription()}")
 

@@ -3,9 +3,9 @@ package sollecitom.libs.swissknife.json.parsing
 import assertk.assertThat
 import assertk.assertions.containsExactly
 import assertk.assertions.doesNotContain
+import assertk.assertions.each
 import assertk.assertions.isEqualTo
 import assertk.assertions.isInstanceOf
-import assertk.assertions.isNotNull
 import assertk.assertions.isSuccess
 import assertk.assertions.prop
 import org.json.JSONArray
@@ -61,6 +61,9 @@ class JsonParsingTests {
             "a raw lone surrogate" to "{\"a\":\"\uD800\"}",
             "nesting deeper than the maximum" to nestedObject(depth = JsonParsing.MAX_NESTING_DEPTH + 1),
             "a number longer than the maximum" to """{"n":${"1".repeat(JsonParsing.MAX_NUMBER_LENGTH + 1)}}""",
+            "an exponent beyond the maximum" to """{"n":1e${JsonParsing.MAX_EXPONENT_MAGNITUDE + 1}}""",
+            "a negative exponent beyond the maximum" to """{"n":1e-${JsonParsing.MAX_EXPONENT_MAGNITUDE + 1}}""",
+            "an exponent of nine digits" to """{"n":1e999999999}""",
             "an array" to "[1]",
             "nothing" to "",
             "only whitespace" to "  ",
@@ -80,6 +83,7 @@ class JsonParsingTests {
             "nested to the maximum" to nestedObject(depth = JsonParsing.MAX_NESTING_DEPTH),
             "a number beyond the range of a double" to """{"n":1e400}""",
             "a surrogate pair written raw" to "{\"a\":\"\uD83D\uDE00\"}",
+            "an exponent of the maximum" to """{"n":1E+${JsonParsing.MAX_EXPONENT_MAGNITUDE}}""",
             "a number of the maximum length" to """{"n":${"1".repeat(JsonParsing.MAX_NUMBER_LENGTH)}}""",
         )
 
@@ -92,6 +96,35 @@ class JsonParsingTests {
 
             assertThat(parsed.getString("a")).isEqualTo("\"\\/\b\u000C\n\r\té\uD83D\uDE00")
         }
+
+        @Test
+        fun `parsing the extreme finite doubles and longs`() {
+
+            val text = """{"largest":1.7976931348623157e308,"smallest":4.9e-324,"maximum":9223372036854775807,"minimum":-9223372036854775808}"""
+
+            val parsed = JSONObject.parse(text)
+
+            assertThat(parsed.getDouble("largest")).isEqualTo(Double.MAX_VALUE)
+            assertThat(parsed.getDouble("smallest")).isEqualTo(Double.MIN_VALUE)
+            assertThat(parsed.getBigDecimal("maximum").longValueExact()).isEqualTo(Long.MAX_VALUE)
+            assertThat(parsed.getBigDecimal("minimum").longValueExact()).isEqualTo(Long.MIN_VALUE)
+        }
+
+        @ParameterizedTest
+        @MethodSource("textsHidingASecret")
+        fun `attempting to parse a malformed text whose refusal could repeat part of it`(text: TestArgument<String>) {
+
+            val attempt = runCatching { JSONObject.parse(text.value) }
+
+            assertThat(attempt).failedThrowing<JSONException>().transform("messages along its causes") { refusal -> generateSequence<Throwable>(refusal) { it.cause }.map { it.message.orEmpty() }.toList() }.each { it.doesNotContain(SECRET) }
+        }
+
+        private fun textsHidingASecret() = parameterizedTestArguments(
+            "an unquoted value" to """{"a":$SECRET}""",
+            "a duplicate name" to """{"$SECRET":1,"$SECRET":2}""",
+            "an unquoted name" to """{$SECRET:1}""",
+            "single quotes" to """{'$SECRET':1}""",
+        )
 
         @Test
         fun `parsing UTF-8 bytes`() {
@@ -117,16 +150,6 @@ class JsonParsingTests {
             "an encoded surrogate" to "{\"a\":\"".encodeToByteArray() + byteArrayOf(0xED.toByte(), 0xA0.toByte(), 0x80.toByte()) + "\"}".encodeToByteArray(),
             "a stray continuation byte" to "{\"a\":\"".encodeToByteArray() + byteArrayOf(0x80.toByte()) + "\"}".encodeToByteArray(),
         )
-
-        @Test
-        fun `attempting to parse a malformed text whose refusal could repeat it`() {
-
-            val secret = "s3cr3t-value"
-
-            val attempt = runCatching { JSONObject.parse("{\"a\":$secret}") }
-
-            assertThat(attempt).failedThrowing<JSONException>().prop(Throwable::message).isNotNull().doesNotContain(secret)
-        }
     }
 
     @Nested
@@ -201,6 +224,10 @@ class JsonParsingTests {
 
             assertThat(outcome).isInstanceOf<JsonParsing.Malformed>()
         }
+    }
+
+    private companion object {
+        const val SECRET = "supersecretpasswordvalue"
     }
 
     private fun nestedObject(depth: Int): String = "{\"a\":${"[".repeat(depth - 1)}${"]".repeat(depth - 1)}}"
