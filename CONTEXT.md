@@ -30,12 +30,12 @@ All modules live under `modules/` and are organized by concern area. Each module
 | `sql/` | SQL connection options, reactive utilities, Liquibase migration, PostgreSQL adapters and containers |
 | `http4k/` | Http4k utility extensions (lenses, headers, server wrappers) |
 | `lens/` | Http4k lens extensions for core domain types and correlation context |
-| `configuration/` | Configuration loading via Http4k Environment (YAML, JVM properties, env vars) |
+| `configuration/` | Typed settings (`Key`, `EnvironmentKey`), `ConfigurationProblems` naming every problem in one refusal, and loading through http4k (YAML, JVM properties, env vars) |
 | `pagination/` | Cursor-based pagination domain model |
 | `serialization/` | Generic Serializer/Deserializer interfaces |
 | `protected-value/` | Encrypted value protection with AES-GCM implementation |
 | `hashing/` | Hash function abstractions and Blake3 implementation |
-| `readiness/` | Readiness check domain (health checking) |
+| `readiness/` | Readiness check domain: every check bounded by a timeout, run on `Dispatchers.IO`, a throwing or blocking check failing on its own |
 | `service/` | Service identity/lifecycle and HTTP readiness adapters |
 | `compliance-checker/` | Generic compliance rule engine for checking any target against rule sets |
 | `test/` | Shared test utilities (assertions, parameterized tests, standard output capture) and Testcontainers support |
@@ -74,6 +74,9 @@ A cross-cutting concern carried through every operation, containing:
 
 ### Managed Shutdown
 A service stops its components through a `LifecycleManager` it supplies (`core-domain`), usually `LifecycleManager by LifecycleManager.standard`, so the policy for stopping, logging and failing lives in one named place rather than in each `shutdown()` helper. `stopAll { … }` runs its steps without cancellation; each component's `shutdown()` extension is a step, taking the shutdown as a context parameter, so it can only be called inside `stopAll`. Every step runs, each logged under its component's name, and the failures are thrown together at the end as one `ShutdownFailedException`. A library wrapping a third-party client gives it a `shutdown()` step logging under the client's interface (`stopping(client, namedAfter = PulsarClient::class) { … }`). No `Logger` appears in this API.
+
+### Typed Settings
+Every setting a library reads is typed, durations carry their unit, and the component that reads it declares it with its default and meaning, typically as an `EnvironmentKey` extension property (`EnvironmentKey.healthReadinessTimeout`) or a key on its configuration class (`PulsarClientConfiguration`, `SqlConnectionConfiguration`). A reader collects its problems in `ConfigurationProblems` and refuses once with a `ConfigurationRefused` naming them all; durations are bounded (`durationsInWholeMilliseconds`), and keys under a configured root that name no setting are refused or reported as its `UnknownKeys` policy says. Code reads settings from an `Environment` it's given, never from the process directly. The root README lists every setting.
 
 ### Compliance Checking
 A generic pattern used across the codebase: define `ComplianceRule` instances, group them into `ComplianceRuleSet`, and run them via `ComplianceChecker`. Applied to JSON schemas, Avro schemas, and OpenAPI specifications.
@@ -135,7 +138,7 @@ All dependency versions are centralized in `gradle/libs.versions.toml`. Use `lib
 - Tests are organized using the test specification pattern -- reusable interfaces defining behavior contracts
 - Test utility modules provide factories, assertions, and stubs for their parent domain
 - Tests that check log lines capture them with `withCapturedLogs` / `withCapturedLogsOf` from `logger-test-utils`, never by replacing `JvmLoggerFactory`'s logging function, which leaks across tests running in parallel
-- No test changes process-wide configuration (the logging configuration, system properties, the default locale or time zone, the standard streams), not even with a restore in `finally`: tests run in parallel, so a change leaks into its neighbours. Logging is configured once per test JVM by `logging-standard-test-configuration`, taken as `testRuntimeOnly` (or the runtime-only configuration of another test source set); code that reads a system property takes the reading function as a parameter, so a test passes its own
+- No test changes process-wide configuration (the logging configuration, system properties, the default locale or time zone, the standard streams), not even with a restore in `finally`: tests run in parallel, so a change leaks into its neighbours. Logging is configured once per test JVM by `logging-standard-test-configuration`, which `test-utils` and `security-scan` carry at runtime, so a test source set depending on either gets it without declaring it; code that reads configuration takes an `Environment`, so a test passes its own
 
 ### Running Tests
 ```bash
