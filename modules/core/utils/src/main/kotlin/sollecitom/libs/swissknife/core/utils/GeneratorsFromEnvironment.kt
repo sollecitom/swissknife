@@ -3,7 +3,6 @@ package sollecitom.libs.swissknife.core.utils
 import sollecitom.libs.swissknife.core.domain.identity.factory.UniqueIdFactory
 import sollecitom.libs.swissknife.core.domain.identity.factory.invoke
 import sollecitom.libs.swissknife.kotlin.extensions.number.toByteArray
-import sollecitom.libs.swissknife.kotlin.extensions.time.toJavaClock
 import sollecitom.libs.swissknife.logger.core.loggable.Loggable
 import kotlin.time.Clock
 import sollecitom.libs.swissknife.configuration.domain.Environment
@@ -11,14 +10,12 @@ import sollecitom.libs.swissknife.configuration.domain.EnvironmentKey
 import java.security.SecureRandom
 import kotlin.random.Random
 import kotlin.random.asKotlinRandom
-import java.time.Clock as JavaClock
 
 internal class GeneratorsFromEnvironment(private val environment: Environment, initialisedClock: Clock? = null, randomSeed: ByteArray? = null) : Loggable(), Generators {
 
     override val secureRandom: SecureRandom = (randomSeed ?: configuredSeed())?.let(::seededSecureRandom) ?: SecureRandom()
     override val random: Random = secureRandom.asKotlinRandom()
     override val clock: Clock = initialisedClock ?: initialiseClock()
-    override val javaClock: JavaClock by lazy { clock.toJavaClock() }
     override val newId: UniqueIdFactory by lazy { UniqueIdFactory.invoke(random = random, clock = clock) }
 
     private fun configuredSeed(): ByteArray? = EnvironmentKey.randomSeed(environment)?.toByteArray()
