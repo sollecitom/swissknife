@@ -7,10 +7,13 @@ import org.http4k.core.Response
 import org.http4k.filter.ResponseFilters
 import org.json.JSONArray
 import org.json.JSONObject
+import sollecitom.libs.swissknife.json.utils.parse
 
-fun Response.bodyJsonObject(): JSONObject = bodyString().let(::JSONObject)
+/** This response's body as one JSON object, refusing anything [JSONObject.parse] refuses. */
+fun Response.bodyJsonObject(): JSONObject = JSONObject.parse(body.bytes())
 
-fun Response.bodyJsonArray(): JSONArray = bodyString().let(::JSONArray)
+/** This response's body as one JSON array, refusing anything [JSONArray.parse] refuses. */
+fun Response.bodyJsonArray(): JSONArray = JSONArray.parse(body.bytes())
 
 fun <VALUE : Any> Response.body(deserializer: JsonDeserializer<VALUE>): VALUE = bodyJsonObject().let(deserializer::deserialize)
 

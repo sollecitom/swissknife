@@ -222,6 +222,12 @@ class TrivyImageScannerTests {
         }
 
         @Test
+        fun `a report that isn't standard JSON fails instead of reporting the image as clean`() {
+
+            assertThrows<TrivyScanFailed> { TrivyImageScanner.parseReport("""{"SchemaVersion":2,"Results":[],}""", "example:latest", "aquasec/trivy:0.73.0") }
+        }
+
+        @Test
         fun `an unreadable report fails instead of reporting the image as clean`() {
 
             // Regression: truncated output used to parse as zero vulnerabilities, silently passing the security

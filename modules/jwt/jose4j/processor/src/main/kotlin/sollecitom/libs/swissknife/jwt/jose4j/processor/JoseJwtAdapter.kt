@@ -5,12 +5,13 @@ import sollecitom.libs.swissknife.jwt.domain.StringOrURI
 import kotlin.time.Instant
 import org.jose4j.jwt.JwtClaims
 import org.json.JSONObject
+import sollecitom.libs.swissknife.json.utils.parse
 
 internal class JoseJwtAdapter(private val delegate: JwtClaims) : JWT {
 
     override val id: String? = delegate.jwtId
     override val subject: String? = delegate.subject
-    override val claimsAsJson = delegate.toJson().let(::JSONObject)
+    override val claimsAsJson = JSONObject.parse(delegate.toJson())
     override val issuerId: StringOrURI? = delegate.issuer?.let(::StringOrURI)
     override val audienceIds = delegate.audience.map(::StringOrURI)
     override val issuedAt: Instant? = delegate.issuedAt?.let { Instant.fromEpochMilliseconds(it.valueInMillis) }

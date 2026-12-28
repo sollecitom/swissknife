@@ -12,6 +12,9 @@ import io.swagger.v3.oas.models.parameters.RequestBody
 import io.swagger.v3.oas.models.responses.ApiResponse
 import org.json.JSONArray
 import org.json.JSONObject
+import sollecitom.libs.swissknife.json.utils.JsonParsing
+import sollecitom.libs.swissknife.json.utils.attemptToParse
+import sollecitom.libs.swissknife.json.utils.parse
 import sollecitom.libs.swissknife.compliance.checker.domain.ComplianceRule
 import sollecitom.libs.swissknife.json.utils.JsonSchema
 import sollecitom.libs.swissknife.json.utils.asSchema
@@ -115,7 +118,7 @@ class ExamplesSchemaComplianceRule(private val mediaTypesToCheck: Set<String>, p
         is Collection<*> -> JSONArray(value)
         is Number, is Boolean -> value
         is JsonNode -> Json.mapper().treeToValue(value, Any::class.java)?.let(::toJson) ?: JSONObject.NULL
-        else -> value.toString().let { text -> runCatching { JSONObject(text) }.recoverCatching { JSONArray(text) }.getOrDefault(text) }
+        else -> value.toString().asJsonObjectArrayOrText()
     }
 
     context(apiLocation: OpenApiLocation, exampleInfo: ExampleInfo)
@@ -130,12 +133,20 @@ class ExamplesSchemaComplianceRule(private val mediaTypesToCheck: Set<String>, p
     context(apiLocation: OpenApiLocation, exampleInfo: ExampleInfo)
     private fun incompatibleJsonSchemaViolation(validationFailure: JsonSchema.ValidationFailure, jsonSchema: JsonSchema) = IncompatibleJsonSchemaViolation(validationFailure, jsonSchema, exampleInfo, apiLocation.location, apiLocation.operation)
 
+    private fun String.asJsonObjectArrayOrText(): Any = when (val asObject = JSONObject.attemptToParse(this)) {
+        is JsonParsing.Parsed -> asObject.value
+        is JsonParsing.Malformed -> when (val asArray = JSONArray.attemptToParse(this)) {
+            is JsonParsing.Parsed -> asArray.value
+            is JsonParsing.Malformed -> this
+        }
+    }
+
     private fun Schema<*>.asJsonSchema() = jsonObject(this).asSchema()
 
     private fun jsonObject(schema: Schema<*>): JSONObject {
 
         val node = Json.mapper().convertValue(schema, ObjectNode::class.java) // TODO this removes "const" from the schema for some reason - fix it when you have time
-        return node.let(ObjectNode::toString).let(::JSONObject)
+        return JSONObject.parse(node.toString())
     }
 
     private val Parameter.examplesWithSchema: List<ExampleInfo>

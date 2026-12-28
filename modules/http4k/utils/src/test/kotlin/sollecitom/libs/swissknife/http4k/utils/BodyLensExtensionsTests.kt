@@ -11,6 +11,7 @@ import org.json.JSONObject
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.TestInstance
 import org.junit.jupiter.api.TestInstance.Lifecycle.PER_CLASS
+import java.nio.ByteBuffer
 import sollecitom.libs.swissknife.http4k.utils.lens.jsonObject
 import sollecitom.libs.swissknife.http4k.utils.lens.map
 import sollecitom.libs.swissknife.json.utils.JsonSchema
@@ -53,6 +54,27 @@ class BodyLensExtensionsTests {
         val result = runCatching { readOnlyLens(request) }
 
         assertThat(result).failedThrowing<LensFailure>()
+    }
+
+    @Test
+    fun `attempting to read a body with content after its JSON object`() {
+
+        val request = """{"name":"Bruce"} trailing""".asJsonRequest()
+
+        val attempt = runCatching { lens(request) }
+
+        assertThat(attempt).failedThrowing<LensFailure>()
+    }
+
+    @Test
+    fun `attempting to read a body that isn't UTF-8`() {
+
+        val bytes = "{\"name\":\"Bru".encodeToByteArray() + byteArrayOf(0xC3.toByte()) + "\"}".encodeToByteArray()
+        val request = Request(Method.POST, "/names").header("Content-Type", ContentType.APPLICATION_JSON.value).body(Body(ByteBuffer.wrap(bytes)))
+
+        val attempt = runCatching { lens(request) }
+
+        assertThat(attempt).failedThrowing<LensFailure>()
     }
 
     private val nameDeserializer: JsonDeserializer<String> = NameSerde

@@ -10,6 +10,7 @@ dependencies {
     api(projects.jsonTestUtils)
     api(projects.jwtJose4jUtils)
 
+    implementation(projects.jsonUtils)
     implementation(projects.jwtJose4jIssuer)
     implementation(projects.jwtJose4jProcessor)
 }

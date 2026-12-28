@@ -7,11 +7,13 @@ import assertk.assertions.isNotNull
 import org.http4k.core.Response
 import org.http4k.core.Status
 import org.json.JSONArray
+import org.json.JSONException
 import org.json.JSONObject
 import org.junit.jupiter.api.Nested
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.TestInstance
 import org.junit.jupiter.api.TestInstance.Lifecycle.PER_CLASS
+import sollecitom.libs.swissknife.test.utils.assertions.failedThrowing
 
 @TestInstance(PER_CLASS)
 class ResponseExtensionsTests {
@@ -29,6 +31,16 @@ class ResponseExtensionsTests {
             val result = response.bodyJsonObject()
 
             assertThat(result.getString("name")).isEqualTo("test")
+        }
+
+        @Test
+        fun `attempting to read a response body with content after its JSON object`() {
+
+            val response = Response(Status.OK).body("""{"name":"test"} trailing""")
+
+            val attempt = runCatching { response.bodyJsonObject() }
+
+            assertThat(attempt).failedThrowing<JSONException>()
         }
     }
 

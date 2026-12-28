@@ -1,5 +1,7 @@
 package sollecitom.libs.swissknife.security.scan
 
+import org.json.JSONException
+import org.json.JSONObject
 import org.testcontainers.DockerClientFactory
 import org.testcontainers.containers.BindMode
 import org.testcontainers.containers.GenericContainer
@@ -11,6 +13,7 @@ import org.testcontainers.utility.DockerImageName
 import sollecitom.libs.swissknife.configuration.domain.ConfigurationProblems
 import sollecitom.libs.swissknife.configuration.domain.Environment
 import sollecitom.libs.swissknife.configuration.domain.EnvironmentKey
+import sollecitom.libs.swissknife.json.utils.parseLeadingValue
 import java.io.File
 import java.time.Duration
 
@@ -216,7 +219,7 @@ object TrivyImageScanner {
         return readResults(extractJson(output) ?: return emptyList())
     }
 
-    private fun readResults(report: org.json.JSONObject): List<Vulnerability> {
+    private fun readResults(report: JSONObject): List<Vulnerability> {
         val results = report.getJSONArray("Results")
 
         val vulnerabilities = mutableListOf<Vulnerability>()
@@ -244,7 +247,7 @@ object TrivyImageScanner {
         return vulnerabilities
     }
 
-    private fun extractJson(output: String): org.json.JSONObject? {
+    private fun extractJson(output: String): JSONObject? {
         // Find the JSON object by looking for balanced braces starting from the first {
         // that parses and looks like a Trivy report. "Results" is absent from a report with nothing to report,
         // so "SchemaVersion" also identifies one — otherwise a clean scan would look like unreadable output.
@@ -254,9 +257,9 @@ object TrivyImageScanner {
             if (braceStart == -1) return null
             val candidate = output.substring(braceStart)
             try {
-                val json = org.json.JSONObject(candidate)
+                val json = JSONObject.parseLeadingValue(candidate)
                 if (json.has("Results") || json.has("SchemaVersion")) return json
-            } catch (_: Exception) {
+            } catch (_: JSONException) {
                 // Not valid JSON starting here, try next {
             }
             index = braceStart + 1

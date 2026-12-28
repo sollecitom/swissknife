@@ -1,5 +1,6 @@
 package sollecitom.libs.swissknife.http4k.utils
 
+import org.http4k.core.Body
 import org.http4k.core.ContentType
 import org.http4k.core.Request
 import org.http4k.core.Response
@@ -12,3 +13,6 @@ fun Request.body(json: JSONArray) = body(json.toString()).contentType(ContentTyp
 
 fun Response.body(json: JSONObject) = body(json.toString()).contentType(ContentType.APPLICATION_JSON).replaceHeader(HttpHeaders.ContentLength, json.toString().toByteArray().size.toString())
 fun Response.body(json: JSONArray) = body(json.toString()).contentType(ContentType.APPLICATION_JSON).replaceHeader(HttpHeaders.ContentLength, json.toString().toByteArray().size.toString())
+
+/** This body's bytes, exactly as they arrived, without decoding them as text. */
+fun Body.bytes(): ByteArray = payload.duplicate().let { buffer -> ByteArray(buffer.remaining()).also(buffer::get) }

@@ -6,6 +6,10 @@ A collection of modular general-purpose libraries. Nothing specific to a company
 
 The AES-GCM factory now authenticates the field name and typed owner in a versioned binding. The reader also handles the earlier owner-only format. Upgrade readers before producing the new format. Older readers cannot authenticate new values. For existing data, the original field name cannot be authenticated retroactively. Validate it against a trusted source before re-encrypting.
 
+### JSON parsing
+
+JSON text is parsed through `json-utils`' factories, never org.json's constructors: `JSONObject.parse(text)` and `JSONArray.parse(text)`, or their `ByteArray` forms, which also refuse bytes that aren't UTF-8. They accept only standard JSON (RFC 8259, without lone surrogates) and throw org.json's `JSONException` for anything else, naming what was wrong and where, never the text. The HTTP body lenses and the Pulsar JSON schema read bytes through them, so a malformed request body is a 400 and a malformed message a `SchemaSerializationException`. Code that branches on whether text is JSON uses `attemptToParse`, which returns a `JsonParsing` result; `JSONObject.parseLeadingValue` reads the object a text starts with and ignores what follows.
+
 ### Configuration and service modules
 
 Declare `configuration-domain` for `Environment`, typed keys and named sections. Consumers can read `EnvironmentKey.servicePort(environment)`, use optional keys and defaults, or define a `KeyType` with a conversion function. Conversion errors name the property without printing its value. Tests can use `Environment.from("service.port" to "8080")`.

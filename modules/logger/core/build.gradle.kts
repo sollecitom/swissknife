@@ -9,6 +9,7 @@ dependencies {
     api(libs.kotlinx.coroutines.slf4j)
 
     implementation(libs.org.json)
+    implementation(projects.jsonUtils)
 
     testImplementation(projects.testUtils)
 

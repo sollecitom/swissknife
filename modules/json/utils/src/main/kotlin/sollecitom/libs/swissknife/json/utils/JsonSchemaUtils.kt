@@ -14,7 +14,7 @@ private val initialBaseURI = URI("mem://input")
 private val schemaClient: SchemaClient by lazy { CustomSchemaClient(initialBaseURI.toString()).let(::PrepopulatedSchemaClient) }
 
 /** Loads and parses a JSON Schema from a classpath resource at the given [location]. */
-fun jsonSchemaAt(location: String): JsonSchema = openAsStream(location).use { it.readAllBytes().decodeToString().let(::JSONObject).asSchema() }
+fun jsonSchemaAt(location: String): JsonSchema = openAsStream(location).use { JSONObject.parse(it.readAllBytes()).asSchema() }
 
 /** Interprets this JSONObject as a JSON Schema definition. */
 fun JSONObject.asSchema(): JsonSchema {
