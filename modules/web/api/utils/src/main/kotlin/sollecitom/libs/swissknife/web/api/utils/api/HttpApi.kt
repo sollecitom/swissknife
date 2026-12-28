@@ -2,8 +2,6 @@ package sollecitom.libs.swissknife.web.api.utils.api
 
 import org.http4k.core.*
 import org.http4k.routing.routes
-import org.http4k.server.JettyLoom
-import org.http4k.server.ServerConfig
 import org.http4k.server.asServer
 import sollecitom.libs.swissknife.core.domain.lifecycle.Startable
 import sollecitom.libs.swissknife.core.domain.lifecycle.Stoppable
@@ -31,9 +29,7 @@ class HttpApi(private val app: HttpHandler, private val requestedPort: Requested
         server.stop()
     }
 
-    private fun server(mainApp: SuspendingHttpHandler) = mainApp.asBlockingHandler().asServer({ JettyLoom(it) }, requestedPort)
-
-    private fun HttpHandler.asServer(fn: (Int) -> ServerConfig, port: RequestedPort) = port.value.let(fn).let { asServer(it) }
+    private fun server(mainApp: SuspendingHttpHandler) = mainApp.asBlockingHandler().asServer(jettyLoomServer(requestedPort))
 
     companion object {
 
