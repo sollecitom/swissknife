@@ -101,6 +101,17 @@ class PostgresFlywayMigratorTests {
     }
 
     @Test
+    fun `applying a migration holding text that looks like a placeholder`() = test {
+
+        val database = newDatabase()
+
+        val attempt = runCatching { SqlDatabaseMigrator.applyFlywayMigrations(database, FlywayDatabase.postgres, locations = setOf("classpath:database/placeholder-like-migrations")) }
+
+        assertThat(attempt).isSuccess()
+        assertThat(database.text("SELECT text FROM templates")).isEqualTo("Hello, \${name}")
+    }
+
+    @Test
     fun `applying a migration that creates an index concurrently`() = test(timeout = LONG_ENOUGH) {
 
         val database = newDatabase()
@@ -109,6 +120,14 @@ class PostgresFlywayMigratorTests {
 
         assertThat(attempt).isSuccess()
         assertThat(database.isValidIndex("greetings_by_text")).isTrue()
+    }
+
+    @Test
+    fun `looking for Flyway's CockroachDB support, which also claims Postgres URLs`() {
+
+        val lookup = runCatching { Class.forName(COCKROACH_DATABASE_TYPE) }
+
+        assertThat(lookup).failedThrowing<ClassNotFoundException>()
     }
 
     @Nested
@@ -251,6 +270,8 @@ class PostgresFlywayMigratorTests {
         private const val COMMIT_GATE_LOCK_KEY = 4243
         private const val FIRST_MIGRATOR = "first_migrator"
         private const val SECOND_MIGRATOR = "second_migrator"
+        // The database type in the flyway-database-cockroachdb jar.
+        private const val COCKROACH_DATABASE_TYPE = "org.flywaydb.database.cockroachdb.CockroachDBDatabaseType"
         // Two migrations in turn, and the second migrator's retries, which come a second apart.
         private val LONG_ENOUGH = 60.seconds
     }

@@ -4,4 +4,5 @@ Flyway-based implementation of `SqlDatabaseMigrator`: `SqlDatabaseMigrator.flywa
 
 1. The `database` is a `FlywayDatabase`, provided by each database's own module together with Flyway's support for it, such as `FlywayDatabase.postgres` in `sql-postgres-migrator-flyway`. It holds the settings that database needs, such as how migrators take turns.
 2. A migration whose file name doesn't follow the convention, or a location that doesn't exist, fails the run, where Flyway would otherwise skip it with a warning and leave the schema behind.
-3. A migrator waits for the migrations lock for up to 5 minutes each time it needs it. Flyway counts the wait in tries a second apart and keeps the count in a process-wide static, which each run sets.
+3. Placeholders are off: a migration's text runs as written, `${` included.
+4. A migrator waits for the migrations lock for up to 5 minutes each time it needs it. Flyway counts the wait in tries a second apart and keeps the count in a process-wide static, which each run sets.

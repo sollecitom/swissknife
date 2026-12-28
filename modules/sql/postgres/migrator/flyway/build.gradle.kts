@@ -6,7 +6,10 @@ plugins {
 dependencies {
     api(projects.sqlMigratorFlyway)
 
-    implementation(libs.flyway.postgres)
+    implementation(libs.flyway.postgres) {
+        // Kept by Flyway only for API compatibility; it registers a database type that also claims jdbc:postgresql: URLs.
+        exclude(group = "org.flywaydb", module = "flyway-database-cockroachdb")
+    }
 
     runtimeOnly(libs.postgres)
 

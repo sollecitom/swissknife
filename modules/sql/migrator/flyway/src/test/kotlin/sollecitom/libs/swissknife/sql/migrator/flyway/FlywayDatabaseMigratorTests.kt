@@ -12,6 +12,7 @@ import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.TestInstance
 import org.junit.jupiter.api.TestInstance.Lifecycle.PER_CLASS
 import sollecitom.libs.swissknife.sql.domain.SqlConnectionOptions
+import sollecitom.libs.swissknife.sql.migrator.domain.SqlDatabaseMigrator
 import sollecitom.libs.swissknife.sql.postgres.container.PORT
 import sollecitom.libs.swissknife.sql.postgres.container.PostgresDockerContainer
 import sollecitom.libs.swissknife.sql.postgres.container.newPostgresContainer
@@ -31,6 +32,14 @@ class FlywayDatabaseMigratorTests {
 
     private val postgres = newPostgresContainer().apply { start() }
     private val databasesCreated = AtomicInteger()
+
+    @Test
+    fun `attempting to create a migrator with no locations`() {
+
+        val attempt = runCatching { SqlDatabaseMigrator.flyway(postgres.connectionOptions(), FlywayDatabase.postgres, locations = emptySet()) }
+
+        assertThat(attempt).failedThrowing<IllegalArgumentException>()
+    }
 
     // The wait is fixed for callers; the migrator's constructor takes it so this test can use one shorter than the test's own timeout.
     @Test

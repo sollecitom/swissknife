@@ -19,6 +19,8 @@ import kotlin.time.Duration.Companion.seconds
  *
  * A migrator waits for another one holding the migrations lock, for up to 5 minutes each time it needs the lock. Flyway counts that wait in tries a second apart, and keeps the count in a
  * process-wide static (its `RetryStrategy`) that each run sets, so a migrator in the same process configured otherwise would change it for runs already started.
+ *
+ * Refuses an empty set of [locations] with an `IllegalArgumentException`.
  */
 fun SqlDatabaseMigrator.Companion.flyway(connectionOptions: SqlConnectionOptions, database: FlywayDatabase, locations: Set<String> = flywayDefaultLocations): SqlDatabaseMigrator = FlywayDatabaseMigrator(connectionOptions, database, locations, lockWait = FlywayDatabaseMigrator.LOCK_WAIT)
 
@@ -32,6 +34,10 @@ suspend fun SqlDatabaseMigrator.Companion.applyFlywayMigrations(connectionOption
 val SqlDatabaseMigrator.Companion.flywayDefaultLocations: Set<String> get() = FlywayDatabaseMigrator.defaultLocations
 
 internal class FlywayDatabaseMigrator(private val connectionOptions: SqlConnectionOptions, private val database: FlywayDatabase, private val locations: Set<String>, private val lockWait: Duration) : SqlDatabaseMigrator {
+
+    init {
+        require(locations.isNotEmpty()) { "a migrator needs at least one location to find migrations at" }
+    }
 
     override suspend fun applyMigrations() {
 
@@ -58,6 +64,8 @@ internal class FlywayDatabaseMigrator(private val connectionOptions: SqlConnecti
             // Flyway would otherwise skip a misnamed file or a missing location with a warning, and the run would succeed with the schema behind.
             validateMigrationNaming(true)
             failOnMissingLocations(true)
+            // No migration uses placeholders, and with replacement on, a literal `${` in one would fail it.
+            placeholderReplacement(false)
             lockRetryCount(lockWait.inFlywayLockTries())
         }
         database.configure(configuration)
