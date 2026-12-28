@@ -7,14 +7,27 @@ import assertk.assertions.isNotEqualTo
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.TestInstance
 import org.junit.jupiter.api.TestInstance.Lifecycle.PER_CLASS
+import sollecitom.libs.swissknife.test.utils.assertions.failedThrowing
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit.SECONDS
+import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.minutes
+import kotlin.time.Duration.Companion.seconds
 
 @TestInstance(PER_CLASS)
 class ProcessHalterTests {
+
+    @Test
+    fun `attempting to create a process halter with a shutdown grace period that isn't positive and finite`() {
+        for (shutdownGracePeriod in listOf(Duration.ZERO, (-1).seconds, Duration.INFINITE)) {
+
+            val attempt = runCatching { ProcessHalter(exit = {}, forceHalt = {}, shutdownGracePeriod = shutdownGracePeriod) }
+
+            assertThat(attempt).failedThrowing<IllegalArgumentException>()
+        }
+    }
 
     @Test
     fun `halting exits with a non-zero status`() {

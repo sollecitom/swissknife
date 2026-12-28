@@ -6,11 +6,16 @@ import kotlin.system.exitProcess
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
 
+/** Halts the process on a fatal failure: it starts an orderly exit, and forces the process to stop if that exit hasn't finished within [shutdownGracePeriod], which must be positive and finite so the forced stop always comes. */
 class ProcessHalter(
     private val exit: (status: Int) -> Unit = ::exitProcess,
     private val forceHalt: (status: Int) -> Unit = Runtime.getRuntime()::halt,
     private val shutdownGracePeriod: Duration = defaultShutdownGracePeriod
 ) {
+
+    init {
+        require(shutdownGracePeriod.isPositive() && shutdownGracePeriod.isFinite()) { "the shutdown grace period must be positive and finite but was $shutdownGracePeriod" }
+    }
 
     fun halt(reason: Throwable) {
 

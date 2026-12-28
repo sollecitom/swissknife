@@ -8,6 +8,7 @@ import org.testcontainers.containers.output.ToStringConsumer
 import org.testcontainers.containers.startupcheck.OneShotStartupCheckStrategy
 import org.testcontainers.images.builder.Transferable
 import org.testcontainers.utility.DockerImageName
+import sollecitom.libs.swissknife.configuration.domain.ConfigurationProblems
 import sollecitom.libs.swissknife.configuration.domain.Environment
 import sollecitom.libs.swissknife.configuration.domain.EnvironmentKey
 import java.io.File
@@ -34,8 +35,14 @@ object TrivyImageScanner {
     private val DELAY_BETWEEN_ATTEMPTS: Duration = Duration.ofSeconds(5)
     private val maximumAttemptsKey = EnvironmentKey.int().defaulted("securityScan.maximumAttempts", DEFAULT_MAXIMUM_ATTEMPTS)
 
-    // The number of attempts [environment] sets, refusing a value that isn't a whole number rather than silently using the default.
-    internal fun maximumAttemptsIn(environment: Environment): Int = maximumAttemptsKey(environment)
+    // The number of attempts [environment] sets, refusing a value that isn't a whole number of at least 1 rather than silently using the default.
+    internal fun maximumAttemptsIn(environment: Environment): Int {
+
+        val problems = ConfigurationProblems()
+        val maximumAttempts = problems.within(maximumAttemptsKey, environment, accepted = 1..Int.MAX_VALUE)
+        problems.reportAndRefuseIfAny()
+        return maximumAttempts!!
+    }
 
     /**
      * Scans the given Docker [imageName] for vulnerabilities at or above the specified [severities].

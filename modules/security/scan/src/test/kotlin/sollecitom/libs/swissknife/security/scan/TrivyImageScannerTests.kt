@@ -16,6 +16,7 @@ import org.junit.jupiter.api.TestInstance
 import org.junit.jupiter.api.TestInstance.Lifecycle.PER_CLASS
 import org.junit.jupiter.api.assertThrows
 import sollecitom.libs.swissknife.configuration.domain.ConfigurationProblem.InvalidValue
+import sollecitom.libs.swissknife.configuration.domain.ConfigurationProblem.OutOfRange
 import sollecitom.libs.swissknife.configuration.domain.ConfigurationRefused
 import sollecitom.libs.swissknife.configuration.domain.Environment
 import sollecitom.libs.swissknife.test.utils.assertions.failedThrowing
@@ -32,6 +33,16 @@ class TrivyImageScannerTests {
         val attempt = runCatching { TrivyImageScanner.maximumAttemptsIn(environment) }
 
         assertThat(attempt).failedThrowing<ConfigurationRefused>().prop(ConfigurationRefused::problems).containsExactly(InvalidValue(setting = "securityScan.maximumAttempts"))
+    }
+
+    @Test
+    fun `reading a maximum number of attempts below one`() {
+
+        val environment = Environment.from("securityScan.maximumAttempts" to "0")
+
+        val attempt = runCatching { TrivyImageScanner.maximumAttemptsIn(environment) }
+
+        assertThat(attempt).failedThrowing<ConfigurationRefused>().prop(ConfigurationRefused::problems).containsExactly(OutOfRange(setting = "securityScan.maximumAttempts", value = "0", accepts = "at least 1 and at most ${Int.MAX_VALUE}"))
     }
 
     @Test
