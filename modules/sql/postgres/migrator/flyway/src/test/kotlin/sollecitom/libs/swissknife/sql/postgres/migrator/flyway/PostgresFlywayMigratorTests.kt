@@ -1,6 +1,7 @@
 package sollecitom.libs.swissknife.sql.postgres.migrator.flyway
 
 import assertk.assertThat
+import assertk.assertions.containsExactly
 import assertk.assertions.isEqualTo
 import assertk.assertions.isFailure
 import assertk.assertions.isSuccess
@@ -51,6 +52,7 @@ class PostgresFlywayMigratorTests {
         val secondRun = runCatching { migrator.applyMigrations() }
 
         assertThat(secondRun).isSuccess()
+        assertThat(database.hasTable("greetings")).isTrue()
     }
 
     @Test
@@ -98,6 +100,17 @@ class PostgresFlywayMigratorTests {
         val attempt = runCatching { SqlDatabaseMigrator.applyFlywayMigrations(newDatabase(), FlywayDatabase.postgres, locations = setOf("classpath:database/misnamed-migrations")) }
 
         assertThat(attempt).failedThrowing<FlywayException>().messageContains(misnamed)
+    }
+
+    @Test
+    fun `applying migrations from two locations whose versions interleave`() = test {
+
+        val database = newDatabase()
+        val locations = setOf("classpath:database/interleaved-migrations/odd", "classpath:database/interleaved-migrations/even")
+
+        SqlDatabaseMigrator.applyFlywayMigrations(database, FlywayDatabase.postgres, locations)
+
+        assertThat(database.integers("SELECT version FROM steps ORDER BY id")).containsExactly(2L, 3L, 4L)
     }
 
     @Test
@@ -243,6 +256,8 @@ class PostgresFlywayMigratorTests {
     private fun SqlConnectionOptions.terminateSessionsOf(applicationName: String) = count("SELECT COUNT(pg_terminate_backend(pid)) FROM pg_stat_activity WHERE application_name = '$applicationName'")
 
     private fun SqlConnectionOptions.migrationRuns() = count("SELECT COUNT(*) FROM migration_runs")
+
+    private fun SqlConnectionOptions.hasTable(name: String) = text("SELECT to_regclass('$name')") != null
 
     private fun SqlConnectionOptions.isValidIndex(name: String) = text("SELECT indisvalid FROM pg_index WHERE indexrelid = '$name'::regclass") == "t"
 
