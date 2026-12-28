@@ -9,6 +9,7 @@ dependencies {
     api(projects.serializationDomain)
     api(projects.complianceCheckerDomain)
 
+    implementation(platform(libs.jackson.bom))
     implementation(libs.jackson.core)
     implementation(libs.json.schema.parser) {
         exclude(group = "commons-collections", module = "commons-collections")
