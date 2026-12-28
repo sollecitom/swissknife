@@ -54,7 +54,8 @@ latest_trivy=$(fetch_latest_org_tag "aquasec" "trivy")
 latest_pulsar=$(fetch_latest_org_tag "apachepulsar" "pulsar")
 latest_keycloak=$(fetch_latest_org_tag "keycloak" "keycloak")
 latest_postgres=$(fetch_latest_tag "postgres" "^[0-9]+$")
-latest_nats=$(fetch_latest_tag "nats" "^alpine[0-9.]+$")
+# A server version with its Alpine base, so a new NATS server arrives as a reviewed bump, never silently under a floating tag.
+latest_nats=$(fetch_latest_tag "nats" "^[0-9]+\.[0-9]+\.[0-9]+-alpine[0-9.]+$")
 
 if [ -n "$latest_trivy" ] && [ "$latest_trivy" != "$trivy" ] && [ "$(printf '%s\n%s\n' "$trivy" "$latest_trivy" | highest_version)" = "$latest_trivy" ]; then
     digest=$(curl -fsSL --max-time 30 "https://hub.docker.com/v2/repositories/aquasec/trivy/tags/$latest_trivy" | jq -er '.digest | select(test("^sha256:[0-9a-f]{64}$"))')
