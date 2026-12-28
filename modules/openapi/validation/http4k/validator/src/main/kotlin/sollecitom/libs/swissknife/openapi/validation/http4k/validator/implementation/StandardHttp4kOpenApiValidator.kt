@@ -4,15 +4,15 @@ import com.atlassian.oai.validator.OpenApiInteractionValidator
 import com.atlassian.oai.validator.model.SimpleRequest
 import com.atlassian.oai.validator.model.SimpleRequest.*
 import com.atlassian.oai.validator.model.SimpleResponse
+import com.atlassian.oai.validator.report.LevelResolverFactory
 import com.atlassian.oai.validator.report.ValidationReport
 import sollecitom.libs.swissknife.http4k.utils.contentType
-import sollecitom.libs.swissknife.openapi.parser.OpenApiHelper
 import sollecitom.libs.swissknife.openapi.validation.http4k.validator.Http4kOpenApiValidator
 import sollecitom.libs.swissknife.openapi.validation.http4k.validator.model.ResponseWithHeaders
 import sollecitom.libs.swissknife.openapi.validation.http4k.validator.model.ResponseWithHeadersAdapter
 import sollecitom.libs.swissknife.openapi.validation.http4k.validator.utils.toMultiMap
-import sollecitom.libs.swissknife.openapi.validation.http4k.validator.validators.ResponseJsonBodyValidator
 import sollecitom.libs.swissknife.openapi.validation.http4k.validator.validators.UnknownHeadersRejectingRequestValidator
+import sollecitom.libs.swissknife.openapi.validation.http4k.validator.validators.UnknownHeadersRejectingResponseValidator
 import sollecitom.libs.swissknife.openapi.validation.http4k.validator.validators.UnknownQueryParamsRejectingRequestValidator
 import io.swagger.v3.oas.models.OpenAPI
 import org.http4k.core.*
@@ -22,26 +22,22 @@ import com.atlassian.oai.validator.model.Request as OpenApiRequest
  * Creates an [Http4kOpenApiValidator] for the given [openApi] spec.
  * Optionally rejects unknown request parameters and response headers not declared in the spec.
  */
-operator fun Http4kOpenApiValidator.Companion.invoke(openApi: OpenAPI, rejectUnknownRequestParameters: Boolean = true, rejectUnknownResponseHeaders: Boolean = true, jsonSchemasDirectoryName: String = ResponseJsonBodyValidator.defaultJsonSchemasDirectory): Http4kOpenApiValidator = StandardHttp4kOpenApiValidator(openApi, rejectUnknownRequestParameters, rejectUnknownResponseHeaders, jsonSchemasDirectoryName)
+operator fun Http4kOpenApiValidator.Companion.invoke(openApi: OpenAPI, rejectUnknownRequestParameters: Boolean = true, rejectUnknownResponseHeaders: Boolean = true): Http4kOpenApiValidator = StandardHttp4kOpenApiValidator(openApi, rejectUnknownRequestParameters, rejectUnknownResponseHeaders)
 
-internal class StandardHttp4kOpenApiValidator(openApi: OpenAPI, rejectUnknownRequestParameters: Boolean = true, rejectUnknownResponseHeaders: Boolean = true, jsonSchemasDirectoryName: String = ResponseJsonBodyValidator.defaultJsonSchemasDirectory) : Http4kOpenApiValidator {
-
-    init {
-        OpenApiHelper.bindMultipleTypesToASingleType()
-    }
+internal class StandardHttp4kOpenApiValidator(openApi: OpenAPI, rejectUnknownRequestParameters: Boolean, rejectUnknownResponseHeaders: Boolean) : Http4kOpenApiValidator {
 
     private val requestValidator: OpenApiInteractionValidator = OpenApiInteractionValidator.createFor(openApi).withRejectUnknownRequestHeaders(rejectUnknownRequestParameters, openApi).build()
-    private val responseJsonBodyValidator = ResponseJsonBodyValidator(jsonSchemasDirectoryName = jsonSchemasDirectoryName)
-    private val responseValidator: OpenApiResponseValidator = OpenApiResponseValidator.createFor(openApi).withRejectUnknownResponseHeaders(rejectUnknownResponseHeaders).withCustomResponseValidation(responseJsonBodyValidator).build()
+    // Without the level resolver, the validator closes every schema that leaves additionalProperties unset, so a oneOf wrapper rejects its branches' properties; JSON Schema leaves such schemas open.
+    private val responseValidator: OpenApiInteractionValidator = OpenApiInteractionValidator.createFor(openApi).withLevelResolver(LevelResolverFactory.withAdditionalPropertiesIgnored()).withRejectUnknownResponseHeaders(rejectUnknownResponseHeaders).build()
 
     override fun validate(request: Request): ValidationReport = requestValidator.validateRequest(request.adapted())
 
-    override fun validate(path: String, method: Method, acceptHeader: ContentType, response: Response) = responseValidator.validateResponse(path, method.adapted(), response.adapted(acceptHeader))
+    override fun validate(path: String, method: Method, acceptHeader: ContentType, response: Response): ValidationReport = responseValidator.validateResponse(path, method.adapted(), response.adapted())
 
-    private fun Response.adapted(acceptHeader: ContentType): ResponseWithHeaders = SimpleResponse.Builder.status(status.code).apply {
+    private fun Response.adapted(): ResponseWithHeaders = SimpleResponse.Builder.status(status.code).apply {
         withBody(body)
         headers.toMultiMap().forEach { header -> withHeader(header.key, header.value.toList()) }
-    }.build().let { ResponseWithHeadersAdapter(it, headers, acceptHeader) }
+    }.build().let { ResponseWithHeadersAdapter(it, headers) }
 
     private fun Method.adapted(): OpenApiRequest.Method = OpenApiRequest.Method.valueOf(name)
 
@@ -71,6 +67,11 @@ internal class StandardHttp4kOpenApiValidator(openApi: OpenAPI, rejectUnknownReq
 
     private fun OpenApiInteractionValidator.Builder.withRejectUnknownRequestHeaders(rejectUnknownParameters: Boolean, openApi: OpenAPI): OpenApiInteractionValidator.Builder = when (rejectUnknownParameters) {
         true -> withCustomRequestValidation(UnknownHeadersRejectingRequestValidator(openApi)).withCustomRequestValidation(UnknownQueryParamsRejectingRequestValidator(openApi))
+        else -> this
+    }
+
+    private fun OpenApiInteractionValidator.Builder.withRejectUnknownResponseHeaders(rejectUnknownHeaders: Boolean): OpenApiInteractionValidator.Builder = when (rejectUnknownHeaders) {
+        true -> withCustomResponseValidation(UnknownHeadersRejectingResponseValidator)
         else -> this
     }
 

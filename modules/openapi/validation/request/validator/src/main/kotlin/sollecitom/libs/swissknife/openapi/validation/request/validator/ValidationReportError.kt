@@ -37,6 +37,10 @@ sealed class ValidationReportError(val key: String) {
             data object MissingRequiredField : Body("validation.response.body.schema.required")
 
             data object InvalidType : Body("validation.response.body.schema.type")
+
+            data object NotTheConstant : Body("validation.response.body.schema.const")
+
+            data object UndeclaredField : Body("validation.response.body.schema.additionalProperties")
         }
     }
 }

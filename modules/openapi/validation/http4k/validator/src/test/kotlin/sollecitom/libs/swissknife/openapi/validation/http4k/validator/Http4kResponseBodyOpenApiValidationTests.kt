@@ -34,10 +34,13 @@ class Http4kResponseBodyOpenApiValidationTests {
                     application/json:
                       schema:
                         type: object
+                        additionalProperties: false
                         required: [name]
                         properties:
                           name:
                             type: string
+                          kind:
+                            const: thing
                 "4XX":
                   description: Client error
                   content:
@@ -62,6 +65,28 @@ class Http4kResponseBodyOpenApiValidationTests {
                         properties:
                           message:
                             type: string
+          /outcomes:
+            get:
+              responses:
+                "200":
+                  description: Found
+                  content:
+                    application/json:
+                      schema:
+                        type: object
+                        required: [failed]
+                        properties:
+                          failed:
+                            type: boolean
+                        oneOf:
+                          - type: object
+                            additionalProperties: false
+                            required: [reason, failed]
+                            properties:
+                              reason:
+                                const: no-account
+                              failed:
+                                const: true
         """.trimIndent()
     )
     private val validator = Http4kOpenApiValidator(openApi = openApi, rejectUnknownResponseHeaders = false)
@@ -97,6 +122,36 @@ class Http4kResponseBodyOpenApiValidationTests {
     }
 
     @Test
+    fun `are rejected as invalid when a field differs from the constant its schema declares`() {
+
+        val response = Response(Status.OK).header("Content-Type", "application/json").body("""{"name":"thing","kind":"other"}""")
+
+        val report = validator.validate(PATH, Method.GET, ContentType.APPLICATION_JSON, response)
+
+        assertThat(report).containsOnly(ValidationReportError.Response.Body.NotTheConstant)
+    }
+
+    @Test
+    fun `are rejected as invalid when the body has a field its schema doesn't declare and doesn't allow`() {
+
+        val response = Response(Status.OK).header("Content-Type", "application/json").body("""{"name":"thing","colour":"red"}""")
+
+        val report = validator.validate(PATH, Method.GET, ContentType.APPLICATION_JSON, response)
+
+        assertThat(report).containsOnly(ValidationReportError.Response.Body.UndeclaredField)
+    }
+
+    @Test
+    fun `are confirmed valid when the body matches a oneOf branch of a schema that leaves additional properties unset`() {
+
+        val response = Response(Status.OK).header("Content-Type", "application/json").body("""{"reason":"no-account","failed":true}""")
+
+        val report = validator.validate(OUTCOMES_PATH, Method.GET, ContentType.APPLICATION_JSON, response)
+
+        assertThat(report).hasNoErrors()
+    }
+
+    @Test
     fun `are rejected as invalid when the body is not valid JSON`() {
 
         val response = Response(Status.OK).header("Content-Type", "application/json").body("""{"name":""")
@@ -118,5 +173,6 @@ class Http4kResponseBodyOpenApiValidationTests {
 
     private companion object {
         const val PATH = "/things"
+        const val OUTCOMES_PATH = "/outcomes"
     }
 }

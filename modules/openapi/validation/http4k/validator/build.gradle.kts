@@ -8,7 +8,6 @@ dependencies {
     api(projects.http4kUtils)
 
     implementation(projects.kotlinExtensions)
-    implementation(projects.jsonUtils)
     implementation(projects.loggerCore)
 
     testImplementation(projects.openapiValidationRequestValidatorTestUtils)
