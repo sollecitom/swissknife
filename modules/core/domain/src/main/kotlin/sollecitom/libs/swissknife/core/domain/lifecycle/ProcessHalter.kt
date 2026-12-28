@@ -4,9 +4,10 @@ import sollecitom.libs.swissknife.logger.core.loggable.Loggable
 import kotlin.concurrent.thread
 import kotlin.system.exitProcess
 import kotlin.time.Duration
+import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 
-/** Halts the process on a fatal failure: it starts an orderly exit, and forces the process to stop if that exit hasn't finished within [shutdownGracePeriod], which must be positive and finite so the forced stop always comes. */
+/** Halts the process on a fatal failure: it starts an orderly exit, and forces the process to stop if that exit hasn't finished within [shutdownGracePeriod], which must be within [acceptedShutdownGracePeriods] so the forced stop always comes, and after the orderly exit had its chance. */
 class ProcessHalter(
     private val exit: (status: Int) -> Unit = ::exitProcess,
     private val forceHalt: (status: Int) -> Unit = Runtime.getRuntime()::halt,
@@ -14,7 +15,7 @@ class ProcessHalter(
 ) {
 
     init {
-        require(shutdownGracePeriod.isPositive() && shutdownGracePeriod.isFinite()) { "the shutdown grace period must be positive and finite but was $shutdownGracePeriod" }
+        require(shutdownGracePeriod in acceptedShutdownGracePeriods) { "the shutdown grace period must be at least ${acceptedShutdownGracePeriods.start} and at most ${acceptedShutdownGracePeriods.endInclusive} but was $shutdownGracePeriod" }
     }
 
     fun halt(reason: Throwable) {
@@ -33,7 +34,10 @@ class ProcessHalter(
         /** How long a halted process waits for an orderly exit before it's forced to stop, unless configured otherwise. */
         val defaultShutdownGracePeriod = 30.seconds
 
-        // Declared after the default it reads, which would otherwise still be zero.
+        /** The shutdown grace periods a process halter accepts, and the setting configuring one too: at least `1ms`, as a shorter period sleeps `0ms` and the forced halt races the orderly exit, and at most `Int.MAX_VALUE` milliseconds, so never for ever. */
+        val acceptedShutdownGracePeriods: ClosedRange<Duration> = 1.milliseconds..Int.MAX_VALUE.milliseconds
+
+        // Declared after the default and the range it reads, which would otherwise still be unset.
         val system = ProcessHalter()
     }
 }

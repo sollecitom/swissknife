@@ -26,7 +26,7 @@ import java.io.File
 class TrivyImageScannerTests {
 
     @Test
-    fun `reading a maximum number of attempts that isn't a whole number`() {
+    fun `attempting to read a maximum number of attempts that isn't a whole number`() {
 
         val environment = Environment.from("securityScan.maximumAttempts" to "three")
 
@@ -36,7 +36,7 @@ class TrivyImageScannerTests {
     }
 
     @Test
-    fun `reading a maximum number of attempts below one`() {
+    fun `attempting to read a maximum number of attempts below one`() {
 
         val environment = Environment.from("securityScan.maximumAttempts" to "0")
 

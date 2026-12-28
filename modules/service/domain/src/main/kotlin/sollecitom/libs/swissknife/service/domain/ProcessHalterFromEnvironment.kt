@@ -4,7 +4,6 @@ import sollecitom.libs.swissknife.configuration.domain.ConfigurationProblems
 import sollecitom.libs.swissknife.configuration.domain.Environment
 import sollecitom.libs.swissknife.configuration.domain.EnvironmentKey
 import sollecitom.libs.swissknife.configuration.domain.Key
-import sollecitom.libs.swissknife.configuration.domain.durationsInWholeMilliseconds
 import sollecitom.libs.swissknife.core.domain.lifecycle.ProcessHalter
 import kotlin.time.Duration
 
@@ -15,7 +14,7 @@ val EnvironmentKey.shutdownGracePeriod: Key<Duration> get() = shutdownGracePerio
 fun ProcessHalter.Companion.fromEnvironment(environment: Environment): ProcessHalter {
 
     val problems = ConfigurationProblems()
-    val shutdownGracePeriod = problems.within(EnvironmentKey.shutdownGracePeriod, environment, accepted = durationsInWholeMilliseconds)
+    val shutdownGracePeriod = problems.within(EnvironmentKey.shutdownGracePeriod, environment, accepted = ProcessHalter.acceptedShutdownGracePeriods)
     problems.reportAndRefuseIfAny()
     return ProcessHalter(shutdownGracePeriod = shutdownGracePeriod!!)
 }

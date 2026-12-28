@@ -7,11 +7,16 @@ import assertk.assertions.isNotEqualTo
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.TestInstance
 import org.junit.jupiter.api.TestInstance.Lifecycle.PER_CLASS
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.MethodSource
+import sollecitom.libs.swissknife.test.utils.params.TestArgument
+import sollecitom.libs.swissknife.test.utils.params.parameterizedTestArguments
 import sollecitom.libs.swissknife.test.utils.assertions.failedThrowing
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit.SECONDS
 import kotlin.time.Duration
+import kotlin.time.Duration.Companion.microseconds
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
@@ -19,15 +24,22 @@ import kotlin.time.Duration.Companion.seconds
 @TestInstance(PER_CLASS)
 class ProcessHalterTests {
 
-    @Test
-    fun `attempting to create a process halter with a shutdown grace period that isn't positive and finite`() {
-        for (shutdownGracePeriod in listOf(Duration.ZERO, (-1).seconds, Duration.INFINITE)) {
+    @ParameterizedTest
+    @MethodSource("unacceptedShutdownGracePeriods")
+    fun `attempting to create a process halter with a shutdown grace period it doesn't accept`(shutdownGracePeriod: TestArgument<Duration>) {
 
-            val attempt = runCatching { ProcessHalter(exit = {}, forceHalt = {}, shutdownGracePeriod = shutdownGracePeriod) }
+        val attempt = runCatching { ProcessHalter(exit = {}, forceHalt = {}, shutdownGracePeriod = shutdownGracePeriod.value) }
 
-            assertThat(attempt).failedThrowing<IllegalArgumentException>()
-        }
+        assertThat(attempt).failedThrowing<IllegalArgumentException>()
     }
+
+    private fun unacceptedShutdownGracePeriods() = parameterizedTestArguments(
+        "zero" to Duration.ZERO,
+        "shorter than a millisecond" to 999.microseconds,
+        "negative" to (-1).seconds,
+        "longer than Int.MAX_VALUE milliseconds" to (Int.MAX_VALUE.toLong() + 1).milliseconds,
+        "infinite" to Duration.INFINITE,
+    )
 
     @Test
     fun `halting exits with a non-zero status`() {

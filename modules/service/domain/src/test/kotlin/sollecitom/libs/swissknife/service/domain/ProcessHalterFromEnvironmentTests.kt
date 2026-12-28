@@ -48,6 +48,16 @@ class ProcessHalterFromEnvironmentTests {
     }
 
     @Test
+    fun `attempting to create a process halter with a shutdown grace period of zero`() {
+
+        val environment = Environment.from(mapOf(EnvironmentKey.shutdownGracePeriod to "0s"))
+
+        val attempt = runCatching { ProcessHalter.fromEnvironment(environment) }
+
+        assertThat(attempt).failedThrowing<ConfigurationRefused>().prop(ConfigurationRefused::problems).containsExactly(OutOfRange(setting = EnvironmentKey.shutdownGracePeriod.name, value = "0s", accepts = ACCEPTED_PERIODS))
+    }
+
+    @Test
     fun `attempting to create a process halter with an unbounded shutdown grace period`() {
 
         val environment = Environment.from(mapOf(EnvironmentKey.shutdownGracePeriod to "Infinity"))
