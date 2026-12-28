@@ -22,7 +22,7 @@ class PulsarClientSettings internal constructor(val brokerUrl: URI, val connecti
             "readTimeoutMs", "autoCertRefreshSeconds", "initialBackoffIntervalNanos", "maxBackoffIntervalNanos", "enableBusyWait", "listenerName", "useKeyStoreTls", "sslProvider", "jsseProvider",
             "jcaProvider", "tlsKeyStoreType", "tlsKeyStorePath", "tlsKeyStorePassword", "tlsTrustStoreType", "tlsTrustStorePath", "tlsTrustStorePassword", "tlsCiphers", "tlsProtocols",
             "memoryLimitBytes", "proxyServiceUrl", "proxyProtocol", "enableTransaction", "dnsLookupBindAddress", "dnsLookupBindPort", "dnsServerAddresses", "socks5ProxyAddress",
-            "socks5ProxyUsername", "socks5ProxyPassword", "socks5ProxyScope", "description", "lookupProperties", "tracingEnabled",
+            "socks5ProxyUsername", "socks5ProxyPassword", "socks5ProxyScope", "description", "lookupProperties", "tracingEnabled", "maxMessageUncompressedSize",
         )
     }
 }
