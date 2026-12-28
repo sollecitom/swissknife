@@ -8,7 +8,8 @@ import org.junit.jupiter.api.TestInstance
 import org.junit.jupiter.api.TestInstance.Lifecycle.PER_CLASS
 import sollecitom.libs.swissknife.test.utils.assertions.failedThrowing
 import sollecitom.libs.swissknife.test.utils.assertions.succeededWithResult
-import kotlin.coroutines.cancellation.CancellationException
+import java.util.concurrent.CancellationException
+import java.util.concurrent.FutureTask
 
 @TestInstance(PER_CLASS)
 class CatchingFailuresTests {
@@ -66,11 +67,13 @@ class CatchingFailuresTests {
     }
 
     @Test
-    fun `running a block that is cancelled`() {
+    fun `running a block that waits on a cancelled task`() {
 
-        val attempt = runCatching { catchingFailures { throw CancellationException("cancelled") } }
+        val task = FutureTask { "value" }.apply { cancel(false) }
 
-        assertThat(attempt).failedThrowing<CancellationException>()
+        val outcome = catchingFailures { task.get() }
+
+        assertThat(outcome).failedThrowing<CancellationException>()
     }
 
     @Test
