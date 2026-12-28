@@ -118,14 +118,20 @@ object TrivyImageScanner {
 
         val outputConsumer = ToStringConsumer()
         val container = newContainer(archive, trivyImage, command, cacheDirectory, trivyIgnoreContent, outputConsumer)
-        return try {
-            container.start()
-            reportOutput(container, outputConsumer).let { parseReport(it, imageName, trivyImage) }.let { Attempt.Succeeded(it) }
-        } catch (failure: Exception) {
-            Attempt.Failed(cause = failure, output = capturedOutput(container, outputConsumer))
-        } finally {
-            runCatching { container.stop() }
+        return attemptReleasing(release = container::stop, onReleaseFailure = { failure -> reportStopFailure(imageName, failure) }) {
+            try {
+                container.start()
+                reportOutput(container, outputConsumer).let { parseReport(it, imageName, trivyImage) }.let { Attempt.Succeeded(it) }
+            } catch (failure: Exception) {
+                Attempt.Failed(cause = failure, output = capturedOutput(container, outputConsumer))
+            }
         }
+    }
+
+    private fun reportStopFailure(imageName: String, failure: Throwable) {
+
+        println("Couldn't stop the Trivy container after scanning '$imageName' ($failure); Testcontainers removes it when this JVM exits.")
+        System.out.flush()
     }
 
     /**

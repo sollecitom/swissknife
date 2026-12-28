@@ -8,5 +8,6 @@ dependencies {
     api(libs.test.containers.junit.jupiter)
     implementation(libs.org.json)
     implementation(projects.configurationDomain)
+    implementation(projects.kotlinExtensions)
     runtimeOnly(projects.loggerSlf4jAdapter)
 }

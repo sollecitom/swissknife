@@ -1,5 +1,7 @@
 package sollecitom.libs.swissknife.security.scan
 
+import sollecitom.libs.swissknife.kotlin.extensions.throwables.catchingFailures
+
 internal sealed interface Attempt<out T> {
 
     data class Succeeded<out T>(val value: T) : Attempt<T>
@@ -28,4 +30,24 @@ internal fun <T> attemptWithRetries(maximumAttempts: Int, isWorthRetrying: (Atte
             }
         }
     }
+}
+
+/**
+ * Runs [attempt], then [release] whatever happened, through the failure policy.
+ * A release that fails after a failed attempt is suppressed onto the attempt's cause; otherwise, as after a successful attempt whose result still stands, it goes to [onReleaseFailure].
+ */
+internal fun <T> attemptReleasing(release: () -> Unit, onReleaseFailure: (Throwable) -> Unit, attempt: () -> Attempt<T>): Attempt<T> {
+
+    var outcome: Attempt<T>? = null
+    try {
+        outcome = attempt()
+        return outcome
+    } finally {
+        catchingFailures(release).onFailure { failure -> outcome.keepReleaseFailure(failure, onReleaseFailure) }
+    }
+}
+
+private fun Attempt<*>?.keepReleaseFailure(failure: Throwable, onReleaseFailure: (Throwable) -> Unit) = when (this) {
+    is Attempt.Failed -> cause.addSuppressed(failure)
+    else -> onReleaseFailure(failure)
 }
