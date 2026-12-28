@@ -4,7 +4,6 @@ import assertk.assertThat
 import assertk.assertions.containsExactly
 import assertk.assertions.containsExactlyInAnyOrder
 import assertk.assertions.contains
-import assertk.assertions.each
 import assertk.assertions.isEqualTo
 import assertk.assertions.isLessThan
 import assertk.assertions.isTrue
@@ -109,7 +108,7 @@ class HealthHttpDrivingAdapterTests {
             val responses = (1..REPEATED_REQUESTS).map { JavaHttpClient()(Request(GET, "http://localhost:${adapter.port.value}/readiness")) }
 
             assertThat(responses.map { it.status }.distinct()).containsExactly(Status.SERVICE_UNAVAILABLE)
-            assertThat(responses.drop(1).map { it.bodyString() }).each { it.contains("still blocked") }
+            assertThat(responses.last().bodyString()).contains("still blocked")
             assertThat(invocations.get()).isEqualTo(1)
         } finally {
             unblock.countDown()

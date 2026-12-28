@@ -72,7 +72,8 @@ class ReadinessProbes internal constructor(components: Iterable<ReadinessAware>,
                 val current = inFlight.get()
                 when {
                     current == null || current.job.isCompleted -> claim(current)?.let { return it.result() }
-                    current.job.isCancelled -> return ReadinessCheckResult.Failed("readiness check of '$name' is still blocked in a call started ${current.startedAt.elapsedNow()} ago")
+                    // Past the deadline even before its cancellation lands, which leaves no window for a late caller to wait on a check that can no longer answer in time.
+                    current.job.isCancelled || current.startedAt.elapsedNow() >= timeout -> return ReadinessCheckResult.Failed("readiness check of '$name' is still blocked in a call started ${current.startedAt.elapsedNow()} ago")
                     else -> return current.result()
                 }
             }
@@ -139,8 +140,3 @@ fun Iterable<ReadinessAware>.readinessProbes(timeout: Duration): ReadinessProbes
 // For tests, which run checks and their deadlines in virtual time.
 internal fun Iterable<ReadinessAware>.readinessProbes(timeout: Duration, dispatcher: CoroutineDispatcher, deadlineDispatcher: CoroutineDispatcher = dispatcher, timeSource: TimeSource): ReadinessProbes = ReadinessProbes(components = this, timeout = timeout, dispatcher = dispatcher, deadlineDispatcher = deadlineDispatcher, timeSource = timeSource)
 
-/** One component's readiness, as a [ReadinessProbes] check gives it. */
-data class ComponentReadiness(val component: ReadinessAware, val result: ReadinessCheckResult) {
-
-    companion object
-}

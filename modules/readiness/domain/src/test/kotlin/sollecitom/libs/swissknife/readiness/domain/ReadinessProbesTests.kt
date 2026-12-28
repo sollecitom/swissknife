@@ -6,6 +6,7 @@ import assertk.assertions.each
 import assertk.assertions.isEqualTo
 import assertk.assertions.isInstanceOf
 import assertk.assertions.isNotNull
+import assertk.assertions.isSameInstanceAs
 import assertk.assertions.prop
 import assertk.assertions.isTrue
 import kotlinx.coroutines.CompletableDeferred
@@ -17,6 +18,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestCoroutineScheduler
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runCurrent
@@ -70,8 +72,8 @@ class ReadinessProbesTests {
             runCurrent()
             answer.complete(Unit)
 
-            assertThat(first.await()).containsExactly(ComponentReadiness(component = component, result = ReadinessCheckResult.Failed("unreachable")))
-            assertThat(second.await()).isEqualTo(first.await())
+            assertThat(first.await().single().result).isEqualTo(ReadinessCheckResult.Failed("unreachable"))
+            assertThat(second.await().single().result).isSameInstanceAs(first.await().single().result)
             assertThat(checks.get()).isEqualTo(1)
         }
     }
@@ -93,7 +95,7 @@ class ReadinessProbesTests {
             runCurrent()
             answer.complete(Unit)
 
-            assertThat(staying.await()).containsExactly(ComponentReadiness(component = component, result = ReadinessCheckResult.Passed))
+            assertThat(staying.await().single().result).isEqualTo(ReadinessCheckResult.Passed)
         }
     }
 
@@ -117,6 +119,26 @@ class ReadinessProbesTests {
             assertThat(second.single().result).isEqualTo(ReadinessCheckResult.Failed("readiness check of 'blocked broker' is still blocked in a call started ${TIMEOUT + LATER} ago"))
             assertThat(checks.get()).isEqualTo(1)
             unblock.complete(Unit)
+        }
+    }
+
+    @Test
+    fun `probing a component past its deadline before the deadline's cancellation lands`() = runTest {
+
+        val checks = AtomicInteger()
+        val component = readinessAware("late broker") {
+            checks.incrementAndGet()
+            awaitCancellation()
+        }
+        // A scheduler nobody advances, so the deadline never gets to cancel the check.
+        val stalledDeadlines = StandardTestDispatcher(TestCoroutineScheduler())
+
+        listOf(component).readinessProbes(timeout = TIMEOUT, dispatcher = StandardTestDispatcher(testScheduler), deadlineDispatcher = stalledDeadlines, timeSource = testScheduler.timeSource).use { probes ->
+            probes.check()
+            val late = probes.check()
+
+            assertThat(late.single().result).isEqualTo(ReadinessCheckResult.Failed("readiness check of 'late broker' is still blocked in a call started $TIMEOUT ago"))
+            assertThat(checks.get()).isEqualTo(1)
         }
     }
 

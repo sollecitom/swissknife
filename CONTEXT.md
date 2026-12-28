@@ -35,7 +35,7 @@ All modules live under `modules/` and are organized by concern area. Each module
 | `serialization/` | Generic Serializer/Deserializer interfaces |
 | `protected-value/` | Encrypted value protection with AES-GCM implementation |
 | `hashing/` | Hash function abstractions and Blake3 implementation |
-| `readiness/` | Readiness check domain: every check bounded by a timeout, run on `Dispatchers.IO`, a throwing or blocking check failing on its own |
+| `readiness/` | Readiness check domain: every check bounded by a timeout, run on a view of `Dispatchers.IO`, a throwing or blocking check failing on its own; checked again and again, each component has at most one check in flight, held by `ReadinessProbes` |
 | `service/` | Service identity/lifecycle and HTTP readiness adapters |
 | `compliance-checker/` | Generic compliance rule engine for checking any target against rule sets |
 | `test/` | Shared test utilities (assertions, parameterized tests, standard output capture) and Testcontainers support |
