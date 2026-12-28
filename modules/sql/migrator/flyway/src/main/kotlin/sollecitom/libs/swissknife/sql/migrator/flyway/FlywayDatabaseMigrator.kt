@@ -1,17 +1,26 @@
 package sollecitom.libs.swissknife.sql.migrator.flyway
 
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.runInterruptible
 import org.flywaydb.core.Flyway
+import org.flywaydb.core.api.FlywayException
 import sollecitom.libs.swissknife.logger.core.loggable.Loggable
 import sollecitom.libs.swissknife.sql.domain.SqlConnectionOptions
 import sollecitom.libs.swissknife.sql.migrator.domain.SqlDatabaseMigrator
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.minutes
+import kotlin.time.Duration.Companion.seconds
 
 /**
  * A migrator applying the versioned SQL migrations found at [locations] to the [database] at [connectionOptions].
  * Each location is in Flyway's form, such as `classpath:database/migrations`, and the migrations from every location run together, in the order of their versions.
+ *
+ * A migrator waits for another one holding the migrations lock, for up to 5 minutes each time it needs the lock. Flyway counts that wait in tries a second apart, and keeps the count in a
+ * process-wide static (its `RetryStrategy`) that each run sets, so a migrator in the same process configured otherwise would change it for runs already started.
  */
-fun SqlDatabaseMigrator.Companion.flyway(connectionOptions: SqlConnectionOptions, database: FlywayDatabase, locations: Set<String> = flywayDefaultLocations): SqlDatabaseMigrator = FlywayDatabaseMigrator(connectionOptions, database, locations)
+fun SqlDatabaseMigrator.Companion.flyway(connectionOptions: SqlConnectionOptions, database: FlywayDatabase, locations: Set<String> = flywayDefaultLocations): SqlDatabaseMigrator = FlywayDatabaseMigrator(connectionOptions, database, locations, lockWait = FlywayDatabaseMigrator.LOCK_WAIT)
 
 /** Applies the migrations found at [locations] to the [database] at [connectionOptions], as [flyway] describes. */
 suspend fun SqlDatabaseMigrator.Companion.applyFlywayMigrations(connectionOptions: SqlConnectionOptions, database: FlywayDatabase, locations: Set<String> = flywayDefaultLocations) {
@@ -22,16 +31,24 @@ suspend fun SqlDatabaseMigrator.Companion.applyFlywayMigrations(connectionOption
 /** Where migrations are found unless told otherwise: the `database/migrations` folder on the classpath. */
 val SqlDatabaseMigrator.Companion.flywayDefaultLocations: Set<String> get() = FlywayDatabaseMigrator.defaultLocations
 
-internal class FlywayDatabaseMigrator(private val connectionOptions: SqlConnectionOptions, private val database: FlywayDatabase, private val locations: Set<String>) : SqlDatabaseMigrator {
+internal class FlywayDatabaseMigrator(private val connectionOptions: SqlConnectionOptions, private val database: FlywayDatabase, private val locations: Set<String>, private val lockWait: Duration) : SqlDatabaseMigrator {
 
     override suspend fun applyMigrations() {
 
         logger.info { "Started running migrations from $locations against ${connectionOptions.jdbcURI}" }
-        val applied = withContext(Dispatchers.IO) { flyway().migrate().migrationsExecuted }
+        val applied = migrateInterruptibly()
         logger.info { "Finished running migrations from $locations against ${connectionOptions.jdbcURI}: $applied applied" }
     }
 
     override suspend fun stop() {}
+
+    // Cancelling the caller interrupts Flyway's sleep between tries for the lock; Flyway reports the interruption as its own failure, which is read as the cancellation it is.
+    private suspend fun migrateInterruptibly(): Int = try {
+        runInterruptible(Dispatchers.IO) { flyway().migrate().migrationsExecuted }
+    } catch (failure: FlywayException) {
+        currentCoroutineContext().ensureActive()
+        throw failure
+    }
 
     private fun flyway(): Flyway {
 
@@ -41,6 +58,7 @@ internal class FlywayDatabaseMigrator(private val connectionOptions: SqlConnecti
             // Flyway would otherwise skip a misnamed file or a missing location with a warning, and the run would succeed with the schema behind.
             validateMigrationNaming(true)
             failOnMissingLocations(true)
+            lockRetryCount(lockWait.inFlywayLockTries())
         }
         database.configure(configuration)
         return configuration.load()
@@ -49,5 +67,13 @@ internal class FlywayDatabaseMigrator(private val connectionOptions: SqlConnecti
     companion object : Loggable() {
 
         internal val defaultLocations = setOf("classpath:database/migrations")
+
+        /** How long a migrator waits for the migrations lock each time it needs it: long enough for another migrator to finish a migration. */
+        internal val LOCK_WAIT = 5.minutes
+
+        // Flyway tries the lock again once a second, a pause it doesn't let us change.
+        private val FLYWAY_LOCK_RETRY_INTERVAL = 1.seconds
+
+        private fun Duration.inFlywayLockTries(): Int = (this / FLYWAY_LOCK_RETRY_INTERVAL).toInt()
     }
 }

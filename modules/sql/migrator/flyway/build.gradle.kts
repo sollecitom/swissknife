@@ -9,4 +9,8 @@ dependencies {
     api(libs.flyway.core)
 
     implementation(projects.loggerCore)
+
+    testImplementation(projects.sqlPostgresMigratorFlyway)
+    testImplementation(projects.sqlPostgresContainer)
+    testImplementation(projects.testUtils)
 }
