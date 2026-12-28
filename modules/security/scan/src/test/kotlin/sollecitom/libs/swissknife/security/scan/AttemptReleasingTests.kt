@@ -4,6 +4,7 @@ import assertk.assertThat
 import assertk.assertions.containsExactly
 import assertk.assertions.isEmpty
 import assertk.assertions.isEqualTo
+import assertk.assertions.isSameInstanceAs
 import assertk.assertions.isTrue
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.TestInstance
@@ -61,5 +62,29 @@ class AttemptReleasingTests {
 
         assertThat(attempt).failedThrowing<OutOfMemoryError>()
         assertThat(released).isTrue()
+    }
+
+    @Test
+    fun `failing to release after an attempt that throws`() {
+
+        val attemptFailure = IllegalStateException("scan crashed")
+        val releaseFailure = IllegalStateException("container already gone")
+
+        val attempt = runCatching { attemptReleasing<String>(release = { throw releaseFailure }, onReleaseFailure = {}) { throw attemptFailure } }
+
+        assertThat(attempt.exceptionOrNull()).isSameInstanceAs(attemptFailure)
+        assertThat(attemptFailure.suppressed.toList()).containsExactly(releaseFailure)
+    }
+
+    @Test
+    fun `failing fatally to release after an attempt that throws`() {
+
+        val attemptFailure = IllegalStateException("scan crashed")
+        val releaseFailure = OutOfMemoryError("no memory left")
+
+        val attempt = runCatching { attemptReleasing<String>(release = { throw releaseFailure }, onReleaseFailure = {}) { throw attemptFailure } }
+
+        assertThat(attempt.exceptionOrNull()).isSameInstanceAs(attemptFailure)
+        assertThat(attemptFailure.suppressed.toList()).containsExactly(releaseFailure)
     }
 }

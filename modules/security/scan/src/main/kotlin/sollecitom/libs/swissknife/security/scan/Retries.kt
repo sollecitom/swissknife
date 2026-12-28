@@ -2,21 +2,21 @@ package sollecitom.libs.swissknife.security.scan
 
 import sollecitom.libs.swissknife.kotlin.extensions.throwables.catchingFailures
 
-internal sealed interface Attempt<out T> {
+internal sealed interface Attempt<out VALUE> {
 
-    data class Succeeded<out T>(val value: T) : Attempt<T>
+    data class Succeeded<out VALUE>(val value: VALUE) : Attempt<VALUE>
 
     data class Failed(val cause: Exception, val output: String) : Attempt<Nothing>
 }
 
-internal sealed interface RetryOutcome<out T> {
+internal sealed interface RetryOutcome<out VALUE> {
 
-    data class Succeeded<out T>(val value: T) : RetryOutcome<T>
+    data class Succeeded<out VALUE>(val value: VALUE) : RetryOutcome<VALUE>
 
     data class GaveUp(val attempts: Int, val lastFailure: Attempt.Failed) : RetryOutcome<Nothing>
 }
 
-internal fun <T> attemptWithRetries(maximumAttempts: Int, isWorthRetrying: (Attempt.Failed) -> Boolean, beforeRetry: (Attempt.Failed, attemptsLeft: Int) -> Unit, attempt: () -> Attempt<T>): RetryOutcome<T> {
+internal fun <VALUE> attemptWithRetries(maximumAttempts: Int, isWorthRetrying: (Attempt.Failed) -> Boolean, beforeRetry: (Attempt.Failed, attemptsLeft: Int) -> Unit, attempt: () -> Attempt<VALUE>): RetryOutcome<VALUE> {
 
     var attempts = 0
     while (true) {
@@ -35,19 +35,33 @@ internal fun <T> attemptWithRetries(maximumAttempts: Int, isWorthRetrying: (Atte
 /**
  * Runs [attempt], then [release] whatever happened, through the failure policy.
  * A release that fails after a failed attempt is suppressed onto the attempt's cause; otherwise, as after a successful attempt whose result still stands, it goes to [onReleaseFailure].
+ * When the attempt throws, that failure is what the caller gets, with any release failure suppressed onto it, even a fatal one.
  */
-internal fun <T> attemptReleasing(release: () -> Unit, onReleaseFailure: (Throwable) -> Unit, attempt: () -> Attempt<T>): Attempt<T> {
+internal fun <VALUE> attemptReleasing(release: () -> Unit, onReleaseFailure: (Throwable) -> Unit, attempt: () -> Attempt<VALUE>): Attempt<VALUE> {
 
-    var outcome: Attempt<T>? = null
+    val outcome = try {
+        attempt()
+    } catch (thrown: Throwable) {
+        releaseAfter(thrown, release)
+        throw thrown
+    }
+    catchingFailures(release).onFailure { failure -> outcome.keepReleaseFailure(failure, onReleaseFailure) }
+    return outcome
+}
+
+// A release failure thrown from a finally block would replace the attempt's own failure, so it's caught whatever it is and suppressed onto it.
+private fun releaseAfter(thrown: Throwable, release: () -> Unit) {
+
     try {
-        outcome = attempt()
-        return outcome
-    } finally {
-        catchingFailures(release).onFailure { failure -> outcome.keepReleaseFailure(failure, onReleaseFailure) }
+        release()
+    } catch (releaseFailure: Throwable) {
+        if (releaseFailure !== thrown) {
+            thrown.addSuppressed(releaseFailure)
+        }
     }
 }
 
-private fun Attempt<*>?.keepReleaseFailure(failure: Throwable, onReleaseFailure: (Throwable) -> Unit) = when (this) {
+private fun Attempt<*>.keepReleaseFailure(failure: Throwable, onReleaseFailure: (Throwable) -> Unit) = when (this) {
     is Attempt.Failed -> cause.addSuppressed(failure)
-    else -> onReleaseFailure(failure)
+    is Attempt.Succeeded -> onReleaseFailure(failure)
 }
