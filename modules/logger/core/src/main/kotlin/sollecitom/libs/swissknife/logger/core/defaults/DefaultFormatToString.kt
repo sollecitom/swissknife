@@ -5,7 +5,6 @@ import sollecitom.libs.swissknife.logger.core.LogEntry
 import sollecitom.libs.swissknife.logger.core.LoggingContext
 import org.json.JSONObject
 
-@Suppress("DEPRECATION")
 object DefaultFormatToString : FormatLogEntry<String> {
 
     private val longestLoggingLevelNameLength = sollecitom.libs.swissknife.logger.core.LoggingLevel.entries.maxByOrNull { it.name.length }!!.name.length
