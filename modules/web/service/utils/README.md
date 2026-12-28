@@ -1,3 +1,3 @@
 # Web Service Utils
 
-`LocalWebService` implementation for running web services locally during development and testing.
+Holds nothing since `LocalWebService`, which nothing used, was removed.
