@@ -16,7 +16,7 @@ keycloak = "26.0.13"
 test-containers = "2.0.5"
 test-containers-keycloak = "4.4.1"
 swagger-parser = "2.1.49"
-atlassian-swagger-request-validator = "3.0.0"
+atlassian-openapi-request-validator = "3.0.0"
 pulsar = "5.0.2"
 avro = "1.12.2"
 yauaa = "8.4.0"
@@ -82,7 +82,7 @@ test-containers-postgres = { module = "org.testcontainers:testcontainers-postgre
 keycloak-authz-client = { module = "org.keycloak:keycloak-authz-client", version.ref = "keycloak" }
 test-containers-kycloak = { module = "com.github.dasniko:testcontainers-keycloak", version.ref = "test-containers-keycloak" }
 swagger-parser = { module = "io.swagger.parser.v3:swagger-parser-v3", version.ref = "swagger-parser" }
-swagger-request-validator = { module = "com.atlassian.oai:swagger-request-validator-core", version.ref = "atlassian-swagger-request-validator" }
+openapi-request-validator = { module = "com.atlassian.oai:openapi-request-validator-core", version.ref = "atlassian-openapi-request-validator" }
 pulsar-client-admin = { module = "org.apache.pulsar:pulsar-client-admin", version.ref = "pulsar" }
 apache-avro-core = { module = "org.apache.avro:avro", version.ref = "avro" }
 yet-another-user-agent-analyzer = { module = "nl.basjes.parse.useragent:yauaa", version.ref = "yauaa" }

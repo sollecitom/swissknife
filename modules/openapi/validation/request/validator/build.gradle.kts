@@ -5,7 +5,7 @@ plugins {
 
 dependencies {
     api(projects.openapiParser)
-    api(libs.swagger.request.validator) {
+    api(libs.openapi.request.validator) {
         exclude(group = "commons-codec", module = "commons-codec")
     }
 
