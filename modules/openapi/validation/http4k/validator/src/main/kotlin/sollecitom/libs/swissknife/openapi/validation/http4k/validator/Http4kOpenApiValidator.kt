@@ -14,7 +14,7 @@ interface Http4kOpenApiValidator {
 
     /**
      * Validates a [response] for the given [path] and [method] against the OpenAPI spec: its body against the schema declared for its status and its own content type.
-     * [acceptHeader] is what the request accepted, which a check could hold the response to; today's checks read only the response.
+     * [acceptHeader] is what the request accepted: a body sent without a content type is checked against the schema for that type.
      */
     fun validate(path: String, method: Method, acceptHeader: ContentType, response: Response): ValidationReport
 

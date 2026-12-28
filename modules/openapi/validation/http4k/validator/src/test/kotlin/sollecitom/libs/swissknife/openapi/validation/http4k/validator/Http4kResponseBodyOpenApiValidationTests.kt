@@ -162,6 +162,36 @@ class Http4kResponseBodyOpenApiValidationTests {
     }
 
     @Test
+    fun `are rejected as invalid when a body sent without a content type does not match the schema of the accepted type`() {
+
+        val response = Response(Status.OK).body("""{"kind":"thing"}""")
+
+        val report = validator.validate(PATH, Method.GET, ContentType.APPLICATION_JSON, response)
+
+        assertThat(report).containsOnly(ValidationReportError.Response.Body.MissingRequiredField)
+    }
+
+    @Test
+    fun `are rejected as invalid when a body sent without a content type is not valid JSON of the accepted type`() {
+
+        val response = Response(Status.OK).body("""{"name":""")
+
+        val report = validator.validate(PATH, Method.GET, ContentType.APPLICATION_JSON, response)
+
+        assertThat(report).hasExactlyOneErrorWithKey(ValidationReportError.Response.InvalidJson.key)
+    }
+
+    @Test
+    fun `are confirmed valid when a body sent without a content type matches the schema of the accepted type`() {
+
+        val response = Response(Status.OK).body("""{"name":"thing"}""")
+
+        val report = validator.validate(PATH, Method.GET, ContentType.APPLICATION_JSON, response)
+
+        assertThat(report).hasNoErrors()
+    }
+
+    @Test
     fun `are confirmed valid when only declaring the headers of the default response`() {
 
         val response = Response(Status.INTERNAL_SERVER_ERROR).header("Content-Type", "application/json").body("""{"message":"boom"}""")

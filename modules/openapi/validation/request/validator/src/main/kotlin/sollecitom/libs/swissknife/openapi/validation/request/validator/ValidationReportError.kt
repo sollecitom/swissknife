@@ -21,6 +21,8 @@ sealed class ValidationReportError(val key: String) {
             data object MissingRequiredField : Body("validation.request.body.schema.required")
 
             data object InvalidType : Body("validation.request.body.schema.type")
+
+            data object UndeclaredField : Body("validation.request.body.schema.additionalProperties")
         }
     }
 

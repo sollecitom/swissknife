@@ -4,8 +4,9 @@ import com.atlassian.oai.validator.OpenApiInteractionValidator
 import com.atlassian.oai.validator.model.SimpleRequest
 import com.atlassian.oai.validator.model.SimpleRequest.*
 import com.atlassian.oai.validator.model.SimpleResponse
-import com.atlassian.oai.validator.report.LevelResolverFactory
+import com.atlassian.oai.validator.report.LevelResolver
 import com.atlassian.oai.validator.report.ValidationReport
+import com.atlassian.oai.validator.report.ValidationReport.Level.IGNORE
 import sollecitom.libs.swissknife.http4k.utils.contentType
 import sollecitom.libs.swissknife.openapi.validation.http4k.validator.Http4kOpenApiValidator
 import sollecitom.libs.swissknife.openapi.validation.http4k.validator.model.ResponseWithHeaders
@@ -26,17 +27,20 @@ operator fun Http4kOpenApiValidator.Companion.invoke(openApi: OpenAPI, rejectUnk
 
 internal class StandardHttp4kOpenApiValidator(openApi: OpenAPI, rejectUnknownRequestParameters: Boolean, rejectUnknownResponseHeaders: Boolean) : Http4kOpenApiValidator {
 
-    private val requestValidator: OpenApiInteractionValidator = OpenApiInteractionValidator.createFor(openApi).withRejectUnknownRequestHeaders(rejectUnknownRequestParameters, openApi).build()
-    // Without the level resolver, the validator closes every schema that leaves additionalProperties unset, so a oneOf wrapper rejects its branches' properties; JSON Schema leaves such schemas open.
-    private val responseValidator: OpenApiInteractionValidator = OpenApiInteractionValidator.createFor(openApi).withLevelResolver(LevelResolverFactory.withAdditionalPropertiesIgnored()).withRejectUnknownResponseHeaders(rejectUnknownResponseHeaders).build()
+    private val requestValidator: OpenApiInteractionValidator = OpenApiInteractionValidator.createFor(openApi).withLevelResolver(levels).withRejectUnknownRequestHeaders(rejectUnknownRequestParameters, openApi).build()
+    private val responseValidator: OpenApiInteractionValidator = OpenApiInteractionValidator.createFor(openApi).withLevelResolver(levels).withRejectUnknownResponseHeaders(rejectUnknownResponseHeaders).build()
 
     override fun validate(request: Request): ValidationReport = requestValidator.validateRequest(request.adapted())
 
-    override fun validate(path: String, method: Method, acceptHeader: ContentType, response: Response): ValidationReport = responseValidator.validateResponse(path, method.adapted(), response.adapted())
+    override fun validate(path: String, method: Method, acceptHeader: ContentType, response: Response): ValidationReport = responseValidator.validateResponse(path, method.adapted(), response.adapted(acceptHeader))
 
-    private fun Response.adapted(): ResponseWithHeaders = SimpleResponse.Builder.status(status.code).apply {
+    // The validator checks a body only against its content type, so a body sent without one is held to the type the request accepted instead of going unchecked.
+    private fun Response.adapted(acceptHeader: ContentType): ResponseWithHeaders = SimpleResponse.Builder.status(status.code).apply {
         withBody(body)
         headers.toMultiMap().forEach { header -> withHeader(header.key, header.value.toList()) }
+        if (header("Content-Type") == null && body.length != 0L) {
+            withContentType(acceptHeader.value)
+        }
     }.build().let { ResponseWithHeadersAdapter(it, headers) }
 
     private fun Method.adapted(): OpenApiRequest.Method = OpenApiRequest.Method.valueOf(name)
@@ -85,5 +89,10 @@ internal class StandardHttp4kOpenApiValidator(openApi: OpenAPI, rejectUnknownReq
         is MemoryBody -> withBody(body.payload.array())
         is StreamBody -> withBody(body.stream)
         else -> error("Unknown body type $body")
+    }
+
+    private companion object {
+        // The library's default levels, plus open schemas where additionalProperties is unset: otherwise the validator closes them, so a oneOf wrapper rejects its branches' properties, while JSON Schema leaves them open.
+        val levels: LevelResolver = LevelResolver.create().withLevel("validation.request.parameter.query.unexpected", IGNORE).withLevel("validation.schema.additionalProperties", IGNORE).build()
     }
 }
