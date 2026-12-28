@@ -34,6 +34,8 @@ Every setting a library reads is typed, declared with its default and meaning by
 | `logging.levels` (`LOGGING_LEVELS`) | the quietened third-party loggers | `StandardLoggingConfiguration` | per-logger levels, such as `org.example=DEBUG,org.other=WARN`, each over the default ones |
 | `logging.format` (`LOGGING_FORMAT`) | `plain` | `StandardLoggingConfiguration` | `plain` text or `json` (`LogFormat.JSON.configurationValue`) |
 
+Pulsar's own settings keep Pulsar's defaults, and since Pulsar 5 the client verifies a TLS broker's hostname by default (`tlsHostnameVerificationEnable` is `true`): the client refuses to connect to a broker whose certificate has no subject alternative name matching the host it reaches the broker at. Fix the certificate rather than setting `<root>.configuration.tlsHostnameVerificationEnable=false`, which lets any certificate a trusted authority signed stand in for the broker.
+
 The SQL client's settings can also come from the connection URL's query options (`connectTimeout`, `maxSize`, `maxAcquireTime`), which apply when the setting isn't set and are refused when it is.
 
 A group of settings read together (`PulsarClientConfiguration.settings`, `SqlConnectionConfiguration.clientSettings` and `options`, `StandardLoggingConfiguration`, `HealthHttpDrivingAdapter.Configuration.from`, `checkStartupReadiness`, `ProcessHalter.fromEnvironment`, and `TrivyImageScanner` reading `securityScan.maximumAttempts`) refuses every problem at once as one `ConfigurationRefused`, whose `problems` are typed `ConfigurationProblem`s (`MissingValue`, `InvalidValue`, `OutOfRange`, `UnknownSetting`, `SetTwice`), each naming its setting without printing a value it may not show.
