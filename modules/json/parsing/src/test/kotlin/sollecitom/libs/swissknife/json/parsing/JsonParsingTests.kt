@@ -119,6 +119,14 @@ class JsonParsingTests {
             assertThat(attempt).failedThrowing<JSONException>().transform("messages along its causes") { refusal -> generateSequence<Throwable>(refusal) { it.cause }.map { it.message.orEmpty() }.toList() }.each { it.doesNotContain(SECRET) }
         }
 
+        @Test
+        fun `attempting to parse an object that repeats a name`() {
+
+            val attempt = runCatching { JSONObject.parse("""{"a":1,"a":2}""") }
+
+            assertThat(attempt).failedThrowing<JSONException>().prop(Throwable::message).isEqualTo("not standard JSON: an object repeats a name at line 1, column 11")
+        }
+
         private fun textsHidingASecret() = parameterizedTestArguments(
             "an unquoted value" to """{"a":$SECRET}""",
             "a duplicate name" to """{"$SECRET":1,"$SECRET":2}""",

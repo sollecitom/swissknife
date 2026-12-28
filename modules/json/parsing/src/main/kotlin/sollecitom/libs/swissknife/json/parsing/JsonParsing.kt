@@ -164,8 +164,11 @@ private fun notStandardJson(refused: JacksonException) = JSONException("not stan
 private fun JacksonException.kindDescription() = when (this) {
     is UnexpectedEndOfInputException -> "the text ends inside a JSON value"
     is StreamConstraintsException -> "a number, string, name or nesting is over its limit"
-    else -> "the text breaks the JSON grammar"
+    else -> if (isDuplicateName()) "an object repeats a name" else "the text breaks the JSON grammar"
 }
+
+// Jackson reports a duplicate name with no exception type of its own, only this fixed start of its message, which the tests pin.
+private fun JacksonException.isDuplicateName() = originalMessage.orEmpty().startsWith("Duplicate Object property")
 
 private fun notStandardJson(reason: String, parser: JsonParser) = JSONException("not standard JSON: $reason ${parser.currentLocation().positionDescription()}")
 
