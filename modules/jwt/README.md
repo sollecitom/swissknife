@@ -27,8 +27,8 @@ public key.
 **Still waiting.** Status checked on 2026-12-03:
 
 1. **ML-KEM key establishment for JWE.** Still an IETF draft, and not in jose4j, so encryption stays RSA-OAEP-256.
-2. **ML-DSA keys from a JWKS.** jose4j can't parse the `AKP` key type, so `newJKSJwtProcessor` can't verify ML-DSA
-   tokens. Only processors given the issuer's public key directly can.
+2. **ML-DSA keys from a JWKS.** jose4j can't parse the `AKP` key type, so a processor resolving keys from a JWKS
+   couldn't verify ML-DSA tokens. The processors take the issuer's public key directly.
 3. **Keycloak issuing ML-DSA tokens.** From 26.5, its core library defines the ML-DSA algorithms and parses `AKP` keys,
    but 26.8.2, the latest release, still has no key provider or signer for them, so its tokens stay RSA or ECDSA.
 
