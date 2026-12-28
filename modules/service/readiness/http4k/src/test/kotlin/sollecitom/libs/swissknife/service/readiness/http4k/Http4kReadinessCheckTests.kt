@@ -10,6 +10,7 @@ import kotlinx.coroutines.CoroutineScope
 import sollecitom.libs.swissknife.core.domain.text.Name
 import sollecitom.libs.swissknife.readiness.domain.ReadinessAware
 import sollecitom.libs.swissknife.readiness.domain.ReadinessCheckResult
+import sollecitom.libs.swissknife.readiness.domain.readinessProbes
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.TestInstance
 import org.junit.jupiter.api.TestInstance.Lifecycle.PER_CLASS
@@ -21,11 +22,9 @@ import kotlin.time.measureTimedValue
 class Http4kReadinessCheckTests {
 
     @Test
-    fun `checking a module's component that doesn't answer in time`() {
+    fun `checking a component that doesn't answer in time`() {
 
-        val check = readinessAware { awaitCancellation() }.http4kReadinessCheckWithModuleName(Name("module"), timeout = SHORT_TIMEOUT)
-
-        val result = check()
+        val result = listOf(readinessAware { awaitCancellation() }).readinessProbes(timeout = SHORT_TIMEOUT).use { probes -> probes.http4kReadinessCheck()() }
 
         assertThat(result.pass).isFalse()
     }
@@ -33,9 +32,7 @@ class Http4kReadinessCheckTests {
     @Test
     fun `checking a component that's ready`() {
 
-        val check = readinessAware { ReadinessCheckResult.Passed }.http4kReadinessCheck(timeout = LONG_ENOUGH)
-
-        val result = check()
+        val result = listOf(readinessAware { ReadinessCheckResult.Passed }).readinessProbes(timeout = LONG_ENOUGH).use { probes -> probes.http4kReadinessCheck()() }
 
         assertThat(result.pass).isTrue()
     }
@@ -44,9 +41,7 @@ class Http4kReadinessCheckTests {
     fun `checking several components at once, each of them ready or not`() {
 
         val components = setOf(readinessAware(Name("database")) { ReadinessCheckResult.Passed }, readinessAware(Name("broker")) { ReadinessCheckResult.Failed("unreachable") })
-        val check = components.http4kReadinessCheckOfAll(timeout = LONG_ENOUGH)
-
-        val result = check()
+        val result = components.readinessProbes(timeout = LONG_ENOUGH).use { probes -> probes.http4kReadinessCheck()() }
 
         val passByName = result.associate { part -> part.name to part.pass }
         assertThat(passByName).isEqualTo(mapOf("database" to true, "broker" to false))
@@ -56,9 +51,7 @@ class Http4kReadinessCheckTests {
     fun `checking several components at once, none of which answers`() {
 
         val components = (1..CONCURRENT_CHECKS).map { index -> readinessAware(Name("component $index")) { awaitCancellation() } }
-        val check = components.http4kReadinessCheckOfAll(timeout = SHORT_TIMEOUT)
-
-        val (result, took) = measureTimedValue { check() }
+        val (result, took) = components.readinessProbes(timeout = SHORT_TIMEOUT).use { probes -> measureTimedValue { probes.http4kReadinessCheck()() } }
 
         assertThat(result.pass).isFalse()
         assertThat(took).isLessThan(SHORT_TIMEOUT * CONCURRENT_CHECKS)
@@ -68,9 +61,7 @@ class Http4kReadinessCheckTests {
     fun `checking at once a healthy component and one whose check throws`() {
 
         val components = setOf(readinessAware(Name("database")) { ReadinessCheckResult.Passed }, readinessAware(Name("broker")) { throw IllegalStateException("broken client") })
-        val check = components.http4kReadinessCheckOfAll(timeout = LONG_ENOUGH)
-
-        val result = check()
+        val result = components.readinessProbes(timeout = LONG_ENOUGH).use { probes -> probes.http4kReadinessCheck()() }
 
         val passByName = result.associate { part -> part.name to part.pass }
         assertThat(passByName).isEqualTo(mapOf("database" to true, "broker" to false))
@@ -84,9 +75,7 @@ class Http4kReadinessCheckTests {
             ReadinessCheckResult.Passed
         }
         val components = setOf(readinessAware(Name("database")) { ReadinessCheckResult.Passed }, blocking)
-        val check = components.http4kReadinessCheckOfAll(timeout = SHORT_TIMEOUT)
-
-        val (result, took) = measureTimedValue { check() }
+        val (result, took) = components.readinessProbes(timeout = SHORT_TIMEOUT).use { probes -> measureTimedValue { probes.http4kReadinessCheck()() } }
 
         val passByName = result.associate { part -> part.name to part.pass }
         assertThat(passByName).isEqualTo(mapOf("database" to true, "broker" to false))

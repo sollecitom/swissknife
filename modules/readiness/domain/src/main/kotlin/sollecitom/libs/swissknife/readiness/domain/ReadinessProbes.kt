@@ -34,13 +34,13 @@ import kotlin.time.TimeSource
  * Each check has the timeout the group was created with, from the moment it starts: a caller joining a check in flight waits at most what's left of it. At the timeout the check is cancelled and counts as failed.
  * A check that suspends ends then. A check truly blocked in a call keeps its thread until the call returns: meanwhile every caller is told at once that it's still blocked, and no other check of that component starts.
  *
- * The slot per component bounds the threads the checks hold to one per component. The checks run on a view of [Dispatchers.IO] capped at the number of components, created with the group: it isolates them from the application's own IO load,
+ * The slot per component bounds the threads the checks hold to one per component. Each check's deadline runs on [Dispatchers.Default], off the view, so blocked checks holding every thread of the view never hold it back. The checks run on a view of [Dispatchers.IO] capped at the number of components, created with the group: it isolates them from the application's own IO load,
  * as the view's threads don't count against the limit of [Dispatchers.IO], so checks blocked on a stuck dependency can't starve the application's IO, nor can a busy application delay the checks. A check that switches to [Dispatchers.IO] itself leaves the view and loses that isolation.
  *
  * A check that throws an [Exception] fails with a reason naming only the exception's class, as the reason may be served over HTTP. The exception is logged as a warning once per check run, however many callers join it: with its stack trace the first time and whenever its class changes, in one line otherwise.
  * The logs therefore carry exception messages the reason leaves out. An [Error] reaches every caller. A caller cancelled while it waits, such as a client hanging up, leaves the check running for the others.
  */
-class ReadinessProbes internal constructor(components: Iterable<ReadinessAware>, private val timeout: Duration, dispatcher: CoroutineDispatcher, private val timeSource: TimeSource) : AutoCloseable {
+class ReadinessProbes internal constructor(components: Iterable<ReadinessAware>, private val timeout: Duration, dispatcher: CoroutineDispatcher, private val deadlineDispatcher: CoroutineDispatcher, private val timeSource: TimeSource) : AutoCloseable {
 
     private val probes = components.toSet().map(::Probe)
     private val scope = CoroutineScope(SupervisorJob() + dispatcher)
@@ -50,7 +50,7 @@ class ReadinessProbes internal constructor(components: Iterable<ReadinessAware>,
     }
 
     /** Each component's readiness, in the order the components came: each joins its component's check in flight, if any, or starts a new one. */
-    suspend fun check(): Map<ReadinessAware, ReadinessCheckResult> = coroutineScope { probes.map { probe -> async { probe.component to probe.check() } }.awaitAll().toMap() }
+    suspend fun check(): List<ComponentReadiness> = coroutineScope { probes.map { probe -> async { ComponentReadiness(component = probe.component, result = probe.check()) } }.awaitAll() }
 
     // The first failure as soon as it comes, or null once every check passed.
     internal suspend fun firstFailure(): ReadinessCheckResult? = probes.map { probe -> flow { emit(probe.check()) } }.merge().firstOrNull { !it.passed }
@@ -88,7 +88,8 @@ class ReadinessProbes internal constructor(components: Iterable<ReadinessAware>,
             }
             run.job.invokeOnCompletion { inFlight.compareAndSet(run, null) }
             run.job.start()
-            val deadline = scope.launch {
+            // Off the capped view, whose threads may all be held by blocked checks, which would hold the deadline back until they return.
+            val deadline = scope.launch(deadlineDispatcher) {
                 delay(timeout - run.startedAt.elapsedNow())
                 run.job.cancel()
             }
@@ -133,7 +134,13 @@ class ReadinessProbes internal constructor(components: Iterable<ReadinessAware>,
 }
 
 /** A group of probes checking these components' readiness again and again, each check counting as failed if it doesn't answer within [timeout]; see [ReadinessProbes]. Keep the group for as long as the readiness is checked, and close it when done. */
-fun Iterable<ReadinessAware>.readinessProbes(timeout: Duration): ReadinessProbes = readinessProbes(timeout = timeout, dispatcher = Dispatchers.IO.limitedParallelism(count().coerceAtLeast(1)), timeSource = TimeSource.Monotonic)
+fun Iterable<ReadinessAware>.readinessProbes(timeout: Duration): ReadinessProbes = readinessProbes(timeout = timeout, dispatcher = Dispatchers.IO.limitedParallelism(count().coerceAtLeast(1)), deadlineDispatcher = Dispatchers.Default, timeSource = TimeSource.Monotonic)
 
-// For tests, which run checks in virtual time.
-internal fun Iterable<ReadinessAware>.readinessProbes(timeout: Duration, dispatcher: CoroutineDispatcher, timeSource: TimeSource): ReadinessProbes = ReadinessProbes(components = this, timeout = timeout, dispatcher = dispatcher, timeSource = timeSource)
+// For tests, which run checks and their deadlines in virtual time.
+internal fun Iterable<ReadinessAware>.readinessProbes(timeout: Duration, dispatcher: CoroutineDispatcher, deadlineDispatcher: CoroutineDispatcher = dispatcher, timeSource: TimeSource): ReadinessProbes = ReadinessProbes(components = this, timeout = timeout, dispatcher = dispatcher, deadlineDispatcher = deadlineDispatcher, timeSource = timeSource)
+
+/** One component's readiness, as a [ReadinessProbes] check gives it. */
+data class ComponentReadiness(val component: ReadinessAware, val result: ReadinessCheckResult) {
+
+    companion object
+}

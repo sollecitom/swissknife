@@ -20,7 +20,7 @@ import sollecitom.libs.swissknife.service.readiness.http4k.http4kReadinessCheck
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
 
-/** A driving adapter that exposes health/readiness checks and Prometheus metrics on a dedicated HTTP port. Use [HealthHttpDrivingAdapter.Companion.create] to create one. */
+/** A driving adapter that exposes health/readiness checks and Prometheus metrics on a dedicated HTTP port. Use [HealthHttpDrivingAdapter.Companion.create] to create one. A stopped adapter can't be restarted: [stop] closes its readiness probes for good. */
 class HealthHttpDrivingAdapter internal constructor(configuration: Configuration, meterRegistry: PrometheusMeterRegistry, checks: Set<ReadinessCheck>, private val probes: ReadinessProbes, renderer: ReadinessCheckResultRenderer) : DrivingAdapter.WithPortBinding {
 
     private val api = healthHttpApi(requestedPort = configuration.requestedPort, meterRegistry, checks = checks, renderer = renderer)

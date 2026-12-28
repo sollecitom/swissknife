@@ -66,7 +66,7 @@ class PulsarClientAndCheckTests : LifecycleManager by LifecycleManager.standard 
 
         val readiness = client.checkReadiness(timeout = LONGER_THAN_LOOKUP_TIMEOUT)
 
-        assertThat(readiness).isEqualTo(ReadinessCheckResult.Failed("Failed to connect to 'Apache Pulsar' as part of a readiness check."))
+        assertThat(readiness).isEqualTo(ReadinessCheckResult.Failed("failed to connect to 'Apache Pulsar' as part of a readiness check"))
         stopAll { client.shutdown() }
     }
 

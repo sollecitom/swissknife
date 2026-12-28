@@ -47,7 +47,7 @@ class ReadinessProbesTests {
             awaitCancellation()
         }
 
-        val results = listOf(component).readinessProbes(timeout = REAL_TIMEOUT).use { probes -> (1..RACING_CALLERS).map { async(Dispatchers.Default) { probes.check().getValue(component) } }.awaitAll() }
+        val results = listOf(component).readinessProbes(timeout = REAL_TIMEOUT).use { probes -> (1..RACING_CALLERS).map { async(Dispatchers.Default) { probes.check().single().result } }.awaitAll() }
 
         assertThat(checks.get()).isEqualTo(1)
         assertThat(results.distinct()).containsExactly(ReadinessCheckResult.Failed("readiness check of 'racing broker' timed out after $REAL_TIMEOUT"))
@@ -70,7 +70,7 @@ class ReadinessProbesTests {
             runCurrent()
             answer.complete(Unit)
 
-            assertThat(first.await()).isEqualTo(mapOf(component to ReadinessCheckResult.Failed("unreachable")))
+            assertThat(first.await()).containsExactly(ComponentReadiness(component = component, result = ReadinessCheckResult.Failed("unreachable")))
             assertThat(second.await()).isEqualTo(first.await())
             assertThat(checks.get()).isEqualTo(1)
         }
@@ -93,7 +93,7 @@ class ReadinessProbesTests {
             runCurrent()
             answer.complete(Unit)
 
-            assertThat(staying.await()).isEqualTo(mapOf(component to ReadinessCheckResult.Passed))
+            assertThat(staying.await()).containsExactly(ComponentReadiness(component = component, result = ReadinessCheckResult.Passed))
         }
     }
 
@@ -113,8 +113,8 @@ class ReadinessProbesTests {
             advanceTimeBy(LATER)
             val second = probes.check()
 
-            assertThat(first.getValue(component)).isEqualTo(ReadinessCheckResult.Failed("readiness check of 'blocked broker' timed out after $TIMEOUT"))
-            assertThat(second.getValue(component)).isEqualTo(ReadinessCheckResult.Failed("readiness check of 'blocked broker' is still blocked in a call started ${TIMEOUT + LATER} ago"))
+            assertThat(first.single().result).isEqualTo(ReadinessCheckResult.Failed("readiness check of 'blocked broker' timed out after $TIMEOUT"))
+            assertThat(second.single().result).isEqualTo(ReadinessCheckResult.Failed("readiness check of 'blocked broker' is still blocked in a call started ${TIMEOUT + LATER} ago"))
             assertThat(checks.get()).isEqualTo(1)
             unblock.complete(Unit)
         }
@@ -137,7 +137,7 @@ class ReadinessProbesTests {
             advanceUntilIdle()
             val afterwards = probes.check()
 
-            assertThat(afterwards.getValue(component)).isEqualTo(ReadinessCheckResult.Passed)
+            assertThat(afterwards.single().result).isEqualTo(ReadinessCheckResult.Passed)
             assertThat(checks.get()).isEqualTo(2)
         }
     }
@@ -162,7 +162,7 @@ class ReadinessProbesTests {
             val afterwards = probes.check()
 
             assertThat(cancelled.isCompleted).isTrue()
-            assertThat(afterwards.getValue(component)).isEqualTo(ReadinessCheckResult.Failed("readiness check of 'silent broker' timed out after $TIMEOUT"))
+            assertThat(afterwards.single().result).isEqualTo(ReadinessCheckResult.Failed("readiness check of 'silent broker' timed out after $TIMEOUT"))
             assertThat(checks.get()).isEqualTo(2)
         }
     }
@@ -179,7 +179,7 @@ class ReadinessProbesTests {
 
         val (results, logs) = withCapturedLogsOf(ReadinessProbes) {
             probesOf(component).use { probes ->
-                val callers = (1..WAITING_CALLERS).map { async { probes.check().getValue(component) } }
+                val callers = (1..WAITING_CALLERS).map { async { probes.check().single().result } }
                 runCurrent()
                 answer.complete(Unit)
                 callers.awaitAll()
@@ -211,7 +211,7 @@ class ReadinessProbesTests {
 
         val component = readinessAware("broker") { throw kotlinx.coroutines.CancellationException("the client's call was cancelled") }
 
-        val result = probesOf(component).use { probes -> probes.check().getValue(component) }
+        val result = probesOf(component).use { probes -> probes.check().single().result }
 
         assertThat(result).isEqualTo(ReadinessCheckResult.Failed("readiness check of 'broker' threw CancellationException"))
     }
@@ -239,7 +239,7 @@ class ReadinessProbesTests {
         }
         val probes = probesOf(component)
 
-        val waiting = async { probes.check().getValue(component) }
+        val waiting = async { probes.check().single().result }
         runCurrent()
         probes.close()
         val result = waiting.await()

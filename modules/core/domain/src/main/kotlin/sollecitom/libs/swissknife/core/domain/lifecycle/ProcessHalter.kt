@@ -35,6 +35,7 @@ class ProcessHalter(
         val defaultShutdownGracePeriod = 30.seconds
 
         /** The shutdown grace periods a process halter accepts, and the setting configuring one too: at least `1ms`, as a shorter period sleeps `0ms` and the forced halt races the orderly exit, and at most `Int.MAX_VALUE` milliseconds, so never for ever. */
+        // A copy of configuration-domain's durationsInWholeMilliseconds, which this module can't depend on, as configuration-domain depends on it.
         val acceptedShutdownGracePeriods: ClosedRange<Duration> = 1.milliseconds..Int.MAX_VALUE.milliseconds
 
         // Declared after the default and the range it reads, which would otherwise still be unset.

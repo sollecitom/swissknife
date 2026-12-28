@@ -29,7 +29,7 @@ class PostgresReadinessCheck(override val sqlClient: DatabaseClient, override va
         } catch (error: Exception) {
             currentCoroutineContext().ensureActive()
             logger.debug(error) { "Failed to connect to ${readinessCheckName.value}" }
-            ReadinessCheckResult.Failed("Failed to connect to '${adapterName.value}' as part of a readiness check.")
+            ReadinessCheckResult.Failed("failed to connect to '${adapterName.value}' as part of a readiness check")
         }
     }
 
