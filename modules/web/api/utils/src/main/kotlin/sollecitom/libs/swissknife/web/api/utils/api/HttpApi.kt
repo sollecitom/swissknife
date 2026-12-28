@@ -33,8 +33,8 @@ class HttpApi(private val app: HttpHandler, private val requestedPort: Requested
         server.stop()
     }
 
-    // The channel the server listens on once started, for tests checking how it was bound.
-    internal val listeningChannel: ServerSocketChannel get() = checkNotNull((jetty.connectors.single() as ServerConnector).transport as ServerSocketChannel?) { "the server listens on no channel until it's started" }
+    // The channel the server listens on while it runs, for tests checking how it was bound.
+    internal val listeningChannel: ServerSocketChannel get() = checkNotNull((jetty.connectors.single() as ServerConnector).transport as ServerSocketChannel?) { "the server listens on no channel unless it's running" }
 
     private fun server(mainApp: SuspendingHttpHandler) = mainApp.asBlockingHandler().asServer(Jetty(requestedPort.value, jetty))
 

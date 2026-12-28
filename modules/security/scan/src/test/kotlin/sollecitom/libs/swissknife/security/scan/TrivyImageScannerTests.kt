@@ -2,21 +2,37 @@ package sollecitom.libs.swissknife.security.scan
 
 import assertk.assertThat
 import assertk.assertions.contains
+import assertk.assertions.containsExactly
 import assertk.assertions.hasSize
 import assertk.assertions.isEmpty
 import assertk.assertions.isEqualTo
 import assertk.assertions.isFalse
 import assertk.assertions.isNull
 import assertk.assertions.isTrue
+import assertk.assertions.prop
 import org.junit.jupiter.api.Nested
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.TestInstance
 import org.junit.jupiter.api.TestInstance.Lifecycle.PER_CLASS
 import org.junit.jupiter.api.assertThrows
+import sollecitom.libs.swissknife.configuration.domain.ConfigurationProblem.InvalidValue
+import sollecitom.libs.swissknife.configuration.domain.ConfigurationRefused
+import sollecitom.libs.swissknife.configuration.domain.Environment
+import sollecitom.libs.swissknife.test.utils.assertions.failedThrowing
 import java.io.File
 
 @TestInstance(PER_CLASS)
 class TrivyImageScannerTests {
+
+    @Test
+    fun `reading a maximum number of attempts that isn't a whole number`() {
+
+        val environment = Environment.from("securityScan.maximumAttempts" to "three")
+
+        val attempt = runCatching { TrivyImageScanner.maximumAttemptsIn(environment) }
+
+        assertThat(attempt).failedThrowing<ConfigurationRefused>().prop(ConfigurationRefused::problems).containsExactly(InvalidValue(setting = "securityScan.maximumAttempts"))
+    }
 
     @Test
     fun `a bare repository exports latest only even when the registry has a port`() {

@@ -1,13 +1,19 @@
 package sollecitom.libs.swissknife.service.domain
 
 import assertk.assertThat
+import assertk.assertions.containsExactly
 import assertk.assertions.isEqualTo
+import assertk.assertions.prop
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.TestInstance
 import org.junit.jupiter.api.TestInstance.Lifecycle.PER_CLASS
+import sollecitom.libs.swissknife.configuration.domain.ConfigurationProblem.OutOfRange
+import sollecitom.libs.swissknife.configuration.domain.ConfigurationRefused
 import sollecitom.libs.swissknife.configuration.domain.Environment
 import sollecitom.libs.swissknife.configuration.domain.EnvironmentKey
+import sollecitom.libs.swissknife.configuration.domain.durationsInWholeMilliseconds
 import sollecitom.libs.swissknife.core.domain.lifecycle.ProcessHalter
+import sollecitom.libs.swissknife.test.utils.assertions.failedThrowing
 import kotlin.time.Duration.Companion.seconds
 
 @TestInstance(PER_CLASS)
@@ -29,5 +35,29 @@ class ProcessHalterFromEnvironmentTests {
         val gracePeriod = EnvironmentKey.shutdownGracePeriod(environment)
 
         assertThat(gracePeriod).isEqualTo(45.seconds)
+    }
+
+    @Test
+    fun `attempting to create a process halter with a negative shutdown grace period`() {
+
+        val environment = Environment.from(mapOf(EnvironmentKey.shutdownGracePeriod to "-1s"))
+
+        val attempt = runCatching { ProcessHalter.fromEnvironment(environment) }
+
+        assertThat(attempt).failedThrowing<ConfigurationRefused>().prop(ConfigurationRefused::problems).containsExactly(OutOfRange(setting = EnvironmentKey.shutdownGracePeriod.name, value = "-1s", accepts = ACCEPTED_PERIODS))
+    }
+
+    @Test
+    fun `attempting to create a process halter with an unbounded shutdown grace period`() {
+
+        val environment = Environment.from(mapOf(EnvironmentKey.shutdownGracePeriod to "Infinity"))
+
+        val attempt = runCatching { ProcessHalter.fromEnvironment(environment) }
+
+        assertThat(attempt).failedThrowing<ConfigurationRefused>().prop(ConfigurationRefused::problems).containsExactly(OutOfRange(setting = EnvironmentKey.shutdownGracePeriod.name, value = "Infinity", accepts = ACCEPTED_PERIODS))
+    }
+
+    private companion object {
+        val ACCEPTED_PERIODS = "at least ${durationsInWholeMilliseconds.start} and at most ${durationsInWholeMilliseconds.endInclusive}"
     }
 }

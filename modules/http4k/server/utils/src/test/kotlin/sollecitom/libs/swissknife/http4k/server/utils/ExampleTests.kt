@@ -9,10 +9,14 @@ import org.http4k.core.Method
 import org.http4k.core.Request
 import org.http4k.core.Response
 import org.http4k.core.Status.Companion.OK
-import org.http4k.server.JettyLoom
+import org.eclipse.jetty.server.Server
+import org.eclipse.jetty.server.ServerConnector
+import org.eclipse.jetty.util.thread.QueuedThreadPool
+import org.http4k.server.Jetty
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.TestInstance
 import org.junit.jupiter.api.TestInstance.Lifecycle.PER_CLASS
+import java.util.concurrent.Executors.newVirtualThreadPerTaskExecutor
 
 @TestInstance(PER_CLASS)
 class ExampleTests {
@@ -29,7 +33,7 @@ class ExampleTests {
             return Response(OK).body("Hello, ${request.query("name")}!")
         }
 
-        ::testApp.asServer(JettyLoom(0)).start().use { server ->
+        ::testApp.asServer(jettyLoomOnARandomPort()).start().use { server ->
             val client = ApacheClient()
             val request = Request(Method.GET, "http://localhost:${server.port()}").query("name", "John Doe")
 
@@ -38,4 +42,9 @@ class ExampleTests {
             assertThat(isServerThreadVirtual).isTrue()
         }
     }
+
+    // Like http4k's JettyLoom(0), but without address reuse, so on macOS the port can't be one another process holds on loopback, which would answer the request instead.
+    private fun jettyLoomOnARandomPort() = Jetty(0, Server(QueuedThreadPool().apply { virtualThreadsExecutor = newVirtualThreadPerTaskExecutor() }).apply {
+        addConnector(ServerConnector(this).apply { reuseAddress = false })
+    })
 }

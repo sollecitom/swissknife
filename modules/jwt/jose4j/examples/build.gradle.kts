@@ -8,6 +8,5 @@ dependencies {
     testImplementation(projects.jwtTestUtils)
     testImplementation(projects.jwtJose4jProcessor)
     testImplementation(projects.jwtJose4jIssuer)
-    testRuntimeOnly(projects.loggingStandardTestConfiguration)
     testRuntimeOnly(projects.loggerSlf4jAdapter)
 }

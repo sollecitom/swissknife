@@ -7,6 +7,6 @@ dependencies {
     api(projects.testUtils)
     api(libs.test.containers.junit.jupiter)
     implementation(libs.org.json)
-    runtimeOnly(projects.loggingStandardTestConfiguration)
+    implementation(projects.configurationDomain)
     runtimeOnly(projects.loggerSlf4jAdapter)
 }

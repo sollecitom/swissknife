@@ -58,8 +58,9 @@ class HttpApiTests {
         assertThat(attempt).failedThrowing<IllegalStateException>()
     }
 
-    // A port nothing listens on now, so the server can take it as a specified port.
+    // A port nothing listens on now, so the server can take it as a specified port; without address reuse, as one held on loopback could otherwise be handed out.
     private fun freePort(): Int = ServerSocketChannel.open().use { probe ->
+        probe.setOption(SO_REUSEADDR, false)
         probe.bind(InetSocketAddress(0))
         (probe.localAddress as InetSocketAddress).port
     }

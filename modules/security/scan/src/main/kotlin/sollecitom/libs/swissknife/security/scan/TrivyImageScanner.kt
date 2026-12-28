@@ -8,6 +8,8 @@ import org.testcontainers.containers.output.ToStringConsumer
 import org.testcontainers.containers.startupcheck.OneShotStartupCheckStrategy
 import org.testcontainers.images.builder.Transferable
 import org.testcontainers.utility.DockerImageName
+import sollecitom.libs.swissknife.configuration.domain.Environment
+import sollecitom.libs.swissknife.configuration.domain.EnvironmentKey
 import java.io.File
 import java.time.Duration
 
@@ -30,6 +32,10 @@ object TrivyImageScanner {
     // The system property naming the host directory that keeps Trivy's DB cache across runs.
     internal const val CACHE_DIRECTORY_PROPERTY = "securityScan.cacheDirectory"
     private val DELAY_BETWEEN_ATTEMPTS: Duration = Duration.ofSeconds(5)
+    private val maximumAttemptsKey = EnvironmentKey.int().defaulted("securityScan.maximumAttempts", DEFAULT_MAXIMUM_ATTEMPTS)
+
+    // The number of attempts [environment] sets, refusing a value that isn't a whole number rather than silently using the default.
+    internal fun maximumAttemptsIn(environment: Environment): Int = maximumAttemptsKey(environment)
 
     /**
      * Scans the given Docker [imageName] for vulnerabilities at or above the specified [severities].
@@ -55,7 +61,7 @@ object TrivyImageScanner {
         trivyIgnoreContent: String? = null,
         trivyVersion: String = System.getProperty("securityScan.trivyVersion") ?: DEFAULT_TRIVY_VERSION,
         cacheDirectory: File = defaultCacheDirectory(),
-        maximumAttempts: Int = System.getProperty("securityScan.maximumAttempts")?.toIntOrNull() ?: DEFAULT_MAXIMUM_ATTEMPTS
+        maximumAttempts: Int = maximumAttemptsIn(Environment.from(System.getProperties(), emptyMap()))
     ): List<Vulnerability> {
 
         require(maximumAttempts >= 1) { "maximumAttempts must be >= 1 but was $maximumAttempts" }
