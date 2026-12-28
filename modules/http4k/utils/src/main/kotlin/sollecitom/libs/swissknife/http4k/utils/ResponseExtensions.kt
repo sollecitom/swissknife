@@ -7,7 +7,7 @@ import org.http4k.core.Response
 import org.http4k.filter.ResponseFilters
 import org.json.JSONArray
 import org.json.JSONObject
-import sollecitom.libs.swissknife.json.utils.parse
+import sollecitom.libs.swissknife.json.parsing.parse
 
 /** This response's body as one JSON object, refusing anything [JSONObject.parse] refuses. */
 fun Response.bodyJsonObject(): JSONObject = JSONObject.parse(body.bytes())

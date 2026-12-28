@@ -1,4 +1,4 @@
-package sollecitom.libs.swissknife.json.utils
+package sollecitom.libs.swissknife.json.parsing
 
 import org.json.JSONArray
 import org.json.JSONException

@@ -8,7 +8,7 @@ The AES-GCM factory now authenticates the field name and typed owner in a versio
 
 ### JSON parsing
 
-JSON text is parsed through `json-utils`' factories, never org.json's constructors: `JSONObject.parse(text)` and `JSONArray.parse(text)`, or their `ByteArray` forms, which also refuse bytes that aren't UTF-8. They accept only standard JSON (RFC 8259, without lone surrogates) and throw org.json's `JSONException` for anything else, naming what was wrong and where, never the text. The HTTP body lenses and the Pulsar JSON schema read bytes through them, so a malformed request body is a 400 and a malformed message a `SchemaSerializationException`. Code that branches on whether text is JSON uses `attemptToParse`, which returns a `JsonParsing` result; `JSONObject.parseLeadingValue` reads the object a text starts with and ignores what follows.
+JSON text is parsed through `json-parsing`'s factories (which `json-utils` exposes), never org.json's constructors: `JSONObject.parse(text)` and `JSONArray.parse(text)`, or their `ByteArray` forms, which also refuse bytes that aren't UTF-8. They accept only standard JSON (RFC 8259, without lone surrogates) and throw org.json's `JSONException` for anything else, naming what was wrong and where, never the text. The HTTP body lenses and the Pulsar JSON schema read bytes through them, so a malformed request body is a 400 and a malformed message a `SchemaSerializationException`. Code that branches on whether text is JSON uses `attemptToParse`, which returns a `JsonParsing` result; `JSONObject.parseLeadingValue` reads the object a text starts with and ignores what follows.
 
 ### Configuration and service modules
 

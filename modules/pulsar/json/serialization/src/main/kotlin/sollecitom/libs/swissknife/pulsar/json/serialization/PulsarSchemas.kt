@@ -3,7 +3,7 @@ package sollecitom.libs.swissknife.pulsar.json.serialization
 import org.apache.pulsar.client.api.Schema
 import org.apache.pulsar.client.api.SchemaSerializationException
 import org.json.JSONObject
-import sollecitom.libs.swissknife.json.utils.parse
+import sollecitom.libs.swissknife.json.parsing.parse
 import sollecitom.libs.swissknife.json.utils.serde.JsonSerde
 
 /** A Pulsar [Schema] for this serde, carrying the JSON as a UTF-8 string. */

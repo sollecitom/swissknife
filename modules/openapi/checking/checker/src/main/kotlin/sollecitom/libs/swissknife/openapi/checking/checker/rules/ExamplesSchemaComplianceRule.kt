@@ -12,9 +12,9 @@ import io.swagger.v3.oas.models.parameters.RequestBody
 import io.swagger.v3.oas.models.responses.ApiResponse
 import org.json.JSONArray
 import org.json.JSONObject
-import sollecitom.libs.swissknife.json.utils.JsonParsing
-import sollecitom.libs.swissknife.json.utils.attemptToParse
-import sollecitom.libs.swissknife.json.utils.parse
+import sollecitom.libs.swissknife.json.parsing.JsonParsing
+import sollecitom.libs.swissknife.json.parsing.attemptToParse
+import sollecitom.libs.swissknife.json.parsing.parse
 import sollecitom.libs.swissknife.compliance.checker.domain.ComplianceRule
 import sollecitom.libs.swissknife.json.utils.JsonSchema
 import sollecitom.libs.swissknife.json.utils.asSchema

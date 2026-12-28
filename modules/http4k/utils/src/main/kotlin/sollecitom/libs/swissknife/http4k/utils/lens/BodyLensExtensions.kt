@@ -15,7 +15,7 @@ import org.http4k.lens.httpBodyRoot
 import org.json.JSONArray
 import org.json.JSONObject
 import sollecitom.libs.swissknife.http4k.utils.bytes
-import sollecitom.libs.swissknife.json.utils.parse
+import sollecitom.libs.swissknife.json.parsing.parse
 
 /** Creates a body lens spec for a JSON object with `application/json` content type, reading the body's bytes and refusing anything [JSONObject.parse] refuses. */
 fun Body.Companion.jsonObject(description: String? = null, contentNegotiation: ContentNegotiation = ContentNegotiation.StrictNoDirective): BiDiBodyLensSpec<JSONObject> = jsonBody(ObjectParam, description, contentNegotiation).map({ body -> JSONObject.parse(body.bytes()) }, { json -> Body(json.toString()) })

@@ -5,7 +5,7 @@ import sollecitom.libs.swissknife.jwt.domain.StringOrURI
 import kotlin.time.Instant
 import org.jose4j.jwt.JwtClaims
 import org.json.JSONObject
-import sollecitom.libs.swissknife.json.utils.parse
+import sollecitom.libs.swissknife.json.parsing.parse
 
 internal class JoseJwtAdapter(private val delegate: JwtClaims) : JWT {
 

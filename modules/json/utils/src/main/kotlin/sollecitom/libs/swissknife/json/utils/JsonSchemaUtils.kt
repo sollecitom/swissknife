@@ -7,6 +7,7 @@ import com.github.erosb.jsonsKema.SchemaClient
 import com.github.erosb.jsonsKema.SchemaLoader
 import com.github.erosb.jsonsKema.SchemaLoaderConfig
 import org.json.JSONObject
+import sollecitom.libs.swissknife.json.parsing.parse
 import java.io.InputStream
 import java.net.URI
 

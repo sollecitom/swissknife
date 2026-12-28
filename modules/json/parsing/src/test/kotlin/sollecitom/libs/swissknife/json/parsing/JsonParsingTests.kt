@@ -1,4 +1,4 @@
-package sollecitom.libs.swissknife.json.utils
+package sollecitom.libs.swissknife.json.parsing
 
 import assertk.assertThat
 import assertk.assertions.containsExactly
@@ -162,7 +162,7 @@ class JsonParsingTests {
 
             val parsed = JSONObject.parseLeadingValue(text)
 
-            assertThat(parsed.getRequiredInt("a")).isEqualTo(1)
+            assertThat(parsed.get("a")).isEqualTo(1)
         }
 
         @Test

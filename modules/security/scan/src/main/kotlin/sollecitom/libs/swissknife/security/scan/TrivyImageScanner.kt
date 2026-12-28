@@ -13,7 +13,7 @@ import org.testcontainers.utility.DockerImageName
 import sollecitom.libs.swissknife.configuration.domain.ConfigurationProblems
 import sollecitom.libs.swissknife.configuration.domain.Environment
 import sollecitom.libs.swissknife.configuration.domain.EnvironmentKey
-import sollecitom.libs.swissknife.json.utils.parseLeadingValue
+import sollecitom.libs.swissknife.json.parsing.parseLeadingValue
 import java.io.File
 import java.time.Duration
 
