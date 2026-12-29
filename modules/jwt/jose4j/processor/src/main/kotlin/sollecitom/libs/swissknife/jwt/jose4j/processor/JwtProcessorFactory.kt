@@ -11,56 +11,52 @@ fun newJwtProcessor(issuerId: StringOrURI, issuerPublicKey: PublicKey, configura
 fun newJwtProcessor(issuer: JwtParty, configuration: JwtProcessor.Configuration = newJwtProcessorConfiguration()): JwtProcessor {
 
     ensureMLDSAJoseAlgorithmsAreRegistered()
-    return JoseJwtProcessor { consumerBuilder(issuer, configuration) }
+    return JoseJwtProcessor { verifying(issuer, configuration) }
 }
 
-private fun consumerBuilder(issuer: JwtParty, configuration: JwtProcessor.Configuration): JwtConsumerBuilder {
+private fun JwtConsumerBuilder.verifying(issuer: JwtParty, configuration: JwtProcessor.Configuration) {
 
-    val builder = JwtConsumerBuilder()
-    builder.setExpectedIssuer(issuer.id.value)
-    builder.setSkipDefaultAudienceValidation()
-    builder.setVerificationKey(issuer.publicKey)
+    setExpectedIssuer(issuer.id.value)
+    setSkipDefaultAudienceValidation()
+    setVerificationKey(issuer.publicKey)
     if (configuration.requireSubject) {
-        builder.setRequireSubject()
+        setRequireSubject()
     }
     if (configuration.requireIssuedAt) {
-        builder.setRequireIssuedAt()
+        setRequireIssuedAt()
     }
     if (configuration.requireExpirationTime) {
-        builder.setRequireExpirationTime()
+        setRequireExpirationTime()
     }
-    configuration.maximumFutureValidityInMinutes?.let(builder::setMaxFutureValidityInMinutes)
-    builder.setJwsAlgorithmConstraints(AlgorithmConstraints.ConstraintType.PERMIT, *configuration.acceptableSignatureAlgorithms.toTypedArray())
-    return builder
+    configuration.maximumFutureValidityInMinutes?.let(this::setMaxFutureValidityInMinutes)
+    setJwsAlgorithmConstraints(AlgorithmConstraints.ConstraintType.PERMIT, *configuration.acceptableSignatureAlgorithms.toTypedArray())
 }
 
 fun newAudienceSpecificJwtProcessor(audience: JwtAudience, issuerId: StringOrURI, issuerPublicKey: PublicKey, configuration: JwtProcessor.Configuration = newJwtProcessorConfiguration()): JwtProcessor {
 
     ensureMLDSAJoseAlgorithmsAreRegistered()
-    return JoseJwtProcessor { audienceSpecificConsumerBuilder(audience, issuerId, issuerPublicKey, configuration) }
+    return JoseJwtProcessor { verifyingFor(audience, issuerId, issuerPublicKey, configuration) }
 }
 
-private fun audienceSpecificConsumerBuilder(audience: JwtAudience, issuerId: StringOrURI, issuerPublicKey: PublicKey, configuration: JwtProcessor.Configuration): JwtConsumerBuilder {
+private fun JwtConsumerBuilder.verifyingFor(audience: JwtAudience, issuerId: StringOrURI, issuerPublicKey: PublicKey, configuration: JwtProcessor.Configuration) {
 
-    val builder = JwtConsumerBuilder()
-    builder.setExpectedIssuer(issuerId.value)
-    builder.setVerificationKey(issuerPublicKey)
-    builder.setExpectedAudience(audience.id.value)
-    builder.setDecryptionKey(audience.privateKey)
+    setExpectedIssuer(issuerId.value)
+    setVerificationKey(issuerPublicKey)
+    setExpectedAudience(audience.id.value)
+    setDecryptionKey(audience.privateKey)
     if (configuration.requireSubject) {
-        builder.setRequireSubject()
+        setRequireSubject()
     }
     if (configuration.requireIssuedAt) {
-        builder.setRequireIssuedAt()
+        setRequireIssuedAt()
     }
     if (configuration.requireExpirationTime) {
-        builder.setRequireExpirationTime()
+        setRequireExpirationTime()
     }
-    configuration.maximumFutureValidityInMinutes?.let(builder::setMaxFutureValidityInMinutes)
-    builder.setJwsAlgorithmConstraints(AlgorithmConstraints.ConstraintType.PERMIT, *configuration.acceptableSignatureAlgorithms.toTypedArray())
-    builder.setJweAlgorithmConstraints(AlgorithmConstraints.ConstraintType.PERMIT, *configuration.acceptableEncryptionKeyEstablishmentAlgorithms.toTypedArray())
-    builder.setJweContentEncryptionAlgorithmConstraints(AlgorithmConstraints.ConstraintType.PERMIT, *configuration.acceptableContentEncryptionAlgorithms.map { it.value }.toTypedArray())
-    return builder
+    configuration.maximumFutureValidityInMinutes?.let(this::setMaxFutureValidityInMinutes)
+    setJwsAlgorithmConstraints(AlgorithmConstraints.ConstraintType.PERMIT, *configuration.acceptableSignatureAlgorithms.toTypedArray())
+    setJweAlgorithmConstraints(AlgorithmConstraints.ConstraintType.PERMIT, *configuration.acceptableEncryptionKeyEstablishmentAlgorithms.toTypedArray())
+    setJweContentEncryptionAlgorithmConstraints(AlgorithmConstraints.ConstraintType.PERMIT, *configuration.acceptableContentEncryptionAlgorithms.map { it.value }.toTypedArray())
 }
 
 fun newAudienceSpecificJwtProcessor(audience: JwtAudience, issuerId: StringOrURI, issuerPublicKey: PublicKey, acceptableSignatureAlgorithms: Set<String> = newJwtProcessorConfiguration().acceptableSignatureAlgorithms, acceptableEncryptionKeyEstablishmentAlgorithms: Set<String> = newJwtProcessorConfiguration().acceptableEncryptionKeyEstablishmentAlgorithms, acceptableContentEncryptionAlgorithms: Set<JwtContentEncryptionAlgorithm> = newJwtProcessorConfiguration().acceptableContentEncryptionAlgorithms): JwtProcessor = newAudienceSpecificJwtProcessor(audience, issuerId, issuerPublicKey, newJwtProcessorConfiguration(acceptableSignatureAlgorithms = acceptableSignatureAlgorithms, acceptableEncryptionKeyEstablishmentAlgorithms = acceptableEncryptionKeyEstablishmentAlgorithms, acceptableContentEncryptionAlgorithms = acceptableContentEncryptionAlgorithms))
