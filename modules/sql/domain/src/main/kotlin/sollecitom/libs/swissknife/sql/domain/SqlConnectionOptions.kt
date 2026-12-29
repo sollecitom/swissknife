@@ -10,8 +10,8 @@ data class SqlConnectionOptions(val schemeLessURI: URI, val user: Name, val pass
     val r2dbcURI = uriWithScheme(R2DBC)
     val jdbcURI = uriWithScheme(JDBC)
 
-    /** Where the database is (scheme, host, port and path), without the query or user info, which can carry secrets such as `password` or `sslpassword`; safe to log. */
-    val location: URI = URI(schemeLessURI.scheme, null, schemeLessURI.host, schemeLessURI.port, schemeLessURI.path, null, null)
+    /** Where the database is (scheme, every host and port, and path), without the query or user info, which can carry secrets such as `password` or `sslpassword`; safe to log. */
+    val location: URI = URI.create("${schemeLessURI.scheme}://${schemeLessURI.rawAuthority.orEmpty().substringAfterLast('@')}${schemeLessURI.rawPath.orEmpty()}")
 
     /** Prepends the given [scheme] (e.g., "jdbc" or "r2dbc") to the base URI. */
     fun uriWithScheme(scheme: String): URI = "${scheme}:${schemeLessURI}".let(URI::create)

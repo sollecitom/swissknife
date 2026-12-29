@@ -75,6 +75,14 @@ class SqlConnectionOptionsTests {
         }
 
         @Test
+        fun `the location keeps every host of a URL with several hosts`() {
+
+            val multiHost = SqlConnectionOptions(URI("postgresql://someone:secret@first:5432,second:5433/mydb?password=query-secret"), Name("admin"), Password("secret"))
+
+            assertThat(multiHost.location).isEqualTo(URI("postgresql://first:5432,second:5433/mydb"))
+        }
+
+        @Test
         fun `the description carries no secret from the URI or the password`() {
 
             val description = options.toString()
