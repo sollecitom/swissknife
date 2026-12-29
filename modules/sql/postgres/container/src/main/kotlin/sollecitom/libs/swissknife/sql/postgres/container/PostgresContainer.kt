@@ -3,6 +3,8 @@ package sollecitom.libs.swissknife.sql.postgres.container
 import sollecitom.libs.swissknife.core.domain.security.Password
 import sollecitom.libs.swissknife.core.domain.text.Name
 import sollecitom.libs.swissknife.sql.domain.SqlConnectionOptions
+import sollecitom.libs.swissknife.sql.postgres.connection.PostgresConnectionSettings
+import sollecitom.libs.swissknife.sql.postgres.connection.ResolvedPostgresConnection
 import sollecitom.libs.swissknife.sql.postgres.container.PostgresDockerContainer.Companion.defaultImageVersion
 import org.testcontainers.containers.Network
 import org.testcontainers.postgresql.PostgreSQLContainer
@@ -35,6 +37,9 @@ class PostgresDockerContainer(imageName: DockerImageName = DockerImageName.parse
     fun withNetwork(network: Network): PostgresDockerContainer = also { container.withNetwork(network) }
 
     fun withNetworkAliases(vararg aliases: String): PostgresDockerContainer = also { container.withNetworkAliases(*aliases) }
+
+    /** Starts the server with [settings], each a server setting's name and its value, such as `"ssl" to "on"`; called before [start]. */
+    fun withServerSettings(vararg settings: Pair<String, String>): PostgresDockerContainer = also { container.withCommand(*serverCommand(settings.toList()).toTypedArray()) }
 
     fun start() = container.start()
 
@@ -76,6 +81,12 @@ class PostgresDockerContainer(imageName: DockerImageName = DockerImageName.parse
         val schemeLessURI = "postgresql://$host:${getMappedPort(POSTGRESQL_PORT)}/${databaseName}".let(URI::create)
         return SqlConnectionOptions(schemeLessURI, username, password)
     }
+
+    /** A connection to the database at [options], this container's own by default, named [applicationName] in the server's sessions, and opened within [settings]' timeouts. */
+    fun resolvedConnection(applicationName: Name, options: SqlConnectionOptions = connectionOptions(), settings: PostgresConnectionSettings = PostgresConnectionSettings()): ResolvedPostgresConnection = ResolvedPostgresConnection.of(options, settings, applicationName)
+
+    // The image's server with Testcontainers' own setting, which skips flushing to disk, then [settings].
+    private fun serverCommand(settings: List<Pair<String, String>>) = listOf("postgres", "-c", "fsync=off") + settings.flatMap { (name, value) -> listOf("-c", "$name=$value") }
 
     companion object {
         private val SQL_IDENTIFIER = Regex("[a-z_][a-z0-9_]*")
