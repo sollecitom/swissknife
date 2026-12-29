@@ -43,9 +43,9 @@ internal class FlywayDatabaseMigrator(private val connectionOptions: SqlConnecti
 
     override suspend fun applyMigrations() {
 
-        logger.info { "Started running migrations from $locations against ${connectionOptions.jdbcURI}" }
+        logger.info { "Started running migrations from $locations against ${connectionOptions.location}" }
         val applied = migrateInterruptibly()
-        logger.info { "Finished running migrations from $locations against ${connectionOptions.jdbcURI}: $applied applied" }
+        logger.info { "Finished running migrations from $locations against ${connectionOptions.location}: $applied applied" }
     }
 
     override suspend fun stop() {}

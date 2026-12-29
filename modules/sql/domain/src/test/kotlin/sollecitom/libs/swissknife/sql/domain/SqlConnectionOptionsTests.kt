@@ -1,6 +1,8 @@
 package sollecitom.libs.swissknife.sql.domain
 
 import assertk.assertThat
+import assertk.assertions.contains
+import assertk.assertions.doesNotContain
 import assertk.assertions.isEqualTo
 import sollecitom.libs.swissknife.core.domain.security.Password
 import sollecitom.libs.swissknife.core.domain.text.Name
@@ -53,6 +55,32 @@ class SqlConnectionOptionsTests {
             val customURI = options.uriWithScheme("custom")
 
             assertThat(customURI).isEqualTo(URI("custom:postgresql://localhost:5432/mydb"))
+        }
+    }
+
+    @Nested
+    @TestInstance(PER_CLASS)
+    inner class SafeDescription {
+
+        private val options = SqlConnectionOptions(
+            schemeLessURI = URI("postgresql://someone:userinfo-secret@localhost:5432/mydb?password=query-secret&sslpassword=ssl-secret"),
+            user = Name("admin"),
+            password = Password("secret")
+        )
+
+        @Test
+        fun `the location keeps where the database is and drops the query and user info`() {
+
+            assertThat(options.location).isEqualTo(URI("postgresql://localhost:5432/mydb"))
+        }
+
+        @Test
+        fun `the description carries no secret from the URI or the password`() {
+
+            val description = options.toString()
+
+            listOf("userinfo-secret", "query-secret", "ssl-secret", "value='secret'").forEach { secret -> assertThat(description).doesNotContain(secret) }
+            assertThat(description).contains("postgresql://localhost:5432/mydb")
         }
     }
 
