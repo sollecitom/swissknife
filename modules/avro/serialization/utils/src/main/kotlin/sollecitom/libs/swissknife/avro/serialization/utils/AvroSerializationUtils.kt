@@ -24,7 +24,7 @@ object AvroSerializationUtils {
             output.close()
             return output.toByteArray()
         } catch (e: NullPointerException) {
-            error(e.description())
+            throw IllegalStateException(e.description(), e)
         }
     }
 

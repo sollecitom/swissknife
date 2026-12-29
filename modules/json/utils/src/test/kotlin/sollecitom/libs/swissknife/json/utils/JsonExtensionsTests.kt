@@ -486,4 +486,42 @@ class JsonExtensionsTests {
             assertThat(result).failedThrowing<ArithmeticException>()
         }
     }
+
+    @Nested
+    @TestInstance(PER_CLASS)
+    inner class ValuesOfTheWrongType {
+
+        private val json = JSONObject().put("text", "not what was asked for").put("number", 42).put("object", JSONObject()).put("array", JSONArray())
+
+        @Test
+        fun `a value of the wrong type reads as absent`() {
+
+            assertThat(json.getBigIntegerOrNull("text")).isNull()
+            assertThat(json.getBigDecimalOrNull("text")).isNull()
+            assertThat(json.getStringOrNull("number")).isNull()
+            assertThat(json.getJSONObjectOrNull("text")).isNull()
+            assertThat(json.getDoubleOrNull("object")).isNull()
+            assertThat(json.getArrayOrNull("object")).isNull()
+            assertThat(json.getBooleanOrNull("text")).isNull()
+        }
+
+        @Test
+        fun `a big integer far too small to be a whole number reads as absent`() {
+
+            val tiny = JSONObject("""{"x": 1e-999999999}""")
+
+            assertThat(tiny.getBigIntegerOrNull("x")).isNull()
+        }
+
+        @Test
+        fun `an item that isn't an object reads as absent`() {
+
+            val array = JSONArray().put("text").put(JSONObject.NULL).put(JSONObject().put("key", "value"))
+
+            assertThat(array.getItem(0)).isNull()
+            assertThat(array.getItem(1)).isNull()
+            assertThat(array.getItem(3)).isNull()
+            assertThat(array.getItem(2)).isNotNull()
+        }
+    }
 }

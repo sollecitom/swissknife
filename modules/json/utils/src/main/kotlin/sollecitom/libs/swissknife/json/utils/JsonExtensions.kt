@@ -11,9 +11,12 @@ import java.util.*
 fun JSONObject.getLongOrNull(field: String): Long? = optBigDecimal(field, null)?.longValueExact()
 fun JSONObject.getRequiredLong(field: String): Long = getLongOrNull(field) ?: missingField(field)
 
+// org.json truncates a decimal to an integer outside its own catch, so a value too small for that throws an ArithmeticException.
 fun JSONObject.getBigIntegerOrNull(field: String): BigInteger? = try {
     getBigInteger(field)
 } catch (_: JSONException) {
+    null
+} catch (_: ArithmeticException) {
     null
 }
 fun JSONObject.getRequiredBigInteger(field: String): BigInteger = getBigIntegerOrNull(field) ?: missingField(field)
