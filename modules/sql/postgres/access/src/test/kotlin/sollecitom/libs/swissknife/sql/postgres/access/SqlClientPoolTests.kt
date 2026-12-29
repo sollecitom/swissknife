@@ -197,7 +197,7 @@ class SqlClientPoolTests : LifecycleManager by LifecycleManager.standard {
             val attempt = runCatching { client.inTransaction { stream("SELECT n FROM generate_series(1, 10) AS n", emptyList()) { }.collect { delay(2.seconds) } } }
 
             assertThat(attempt.isFailure).isEqualTo(true)
-            awaitUntil { observer.sessionsOf(name, states = BUSY + "idle") == 0L }
+            awaitUntil { observer.sessionsOf(name) == 0L }
         }
     }
 

@@ -8,6 +8,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.single
 import kotlinx.coroutines.flow.toList
@@ -158,15 +159,18 @@ class SqlTransactionTests {
         var sibling: Result<Long>? = null
 
         client.withConnection {
-            launch {
-                transactionStarted.await()
-                sibling = runCatching { client.update("INSERT INTO $table VALUES (1)") }
-                siblingTried.complete(Unit)
-            }
-            client.inTransaction {
-                update("INSERT INTO $table VALUES (2)")
-                transactionStarted.complete(Unit)
-                siblingTried.await()
+            // A sibling started inside the scope, so it calls through the held connection.
+            coroutineScope {
+                launch {
+                    transactionStarted.await()
+                    sibling = runCatching { client.update("INSERT INTO $table VALUES (1)") }
+                    siblingTried.complete(Unit)
+                }
+                client.inTransaction {
+                    update("INSERT INTO $table VALUES (2)")
+                    transactionStarted.complete(Unit)
+                    siblingTried.await()
+                }
             }
             client.update("INSERT INTO $table VALUES (3)")
             // Autocommit is back: another client sees the write while this scope still holds the connection.
@@ -238,7 +242,7 @@ class SqlTransactionTests {
 
     private suspend fun SqlTransaction.show(setting: String) = query("SHOW $setting", emptyList(), RowLimit.of(1)) { it.getValue<String>(setting) }.single()
 
-    private suspend fun table(): String = "numbers_${names.incrementAndGet()}".also { other.update("CREATE TABLE $it (n INT)") }
+    private suspend fun table(): String = "numbers_${names.incrementAndGet()}".also { other.update("CREATE TABLE $it (n INT PRIMARY KEY)") }
 
     private suspend fun rowsOf(table: String) = other.query("SELECT n FROM $table ORDER BY n", emptyList(), RowLimit.of(100)) { it.getValue<Int>("n") }.toList()
 

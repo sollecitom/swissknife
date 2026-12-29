@@ -33,6 +33,7 @@ import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.ServerSocket
 import java.net.Socket
+import java.net.SocketTimeoutException
 import java.net.URI
 import java.sql.Connection
 import java.sql.DriverManager
@@ -276,18 +277,21 @@ class ResolvedPostgresConnectionTests {
     @AfterAll
     fun stopPostgres() = postgres.stop()
 
-    // Connects to [server], which never accepts, until a connect hangs, so the next one does too; skips the test where the system never stops completing connects.
+    // Connects to [server], which never accepts, until a connect hangs, so the next one does too. Skips the test where the system refuses connects to a full queue at once, or never stops completing them: only a hanging connect needs the connection timeout.
     private fun fillAcceptQueueOf(server: ServerSocket): List<Socket> {
 
         val queued = mutableListOf<Socket>()
         repeat(MAX_QUEUED_CONNECTIONS) {
             val socket = Socket()
-            val connected = runCatching { socket.connect(InetSocketAddress(server.inetAddress, server.localPort), 200) }.isSuccess
-            if (!connected) {
-                socket.close()
-                return queued
+            val failure = runCatching { socket.connect(InetSocketAddress(server.inetAddress, server.localPort), 200) }.exceptionOrNull()
+            if (failure == null) {
+                queued += socket
+                return@repeat
             }
-            queued += socket
+            socket.close()
+            if (failure is SocketTimeoutException) return queued
+            queued.forEach(Socket::close)
+            Assumptions.abort<Nothing>("this system refuses connects to a full accept queue at once, so only a real network shows the connection timeout ending a connect that hangs")
         }
         queued.forEach(Socket::close)
         Assumptions.abort<Nothing>("this system completes every TCP connect to a server that never accepts, so a full accept queue can't be shown here")

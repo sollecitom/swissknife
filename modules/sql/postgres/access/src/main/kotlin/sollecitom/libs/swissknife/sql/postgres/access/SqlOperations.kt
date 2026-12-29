@@ -21,10 +21,10 @@ interface SqlOperations {
      */
     fun <ROW> query(sql: String, bindings: List<Pair<String, Any?>>, limit: RowLimit, parse: RowParser<ROW>): Flow<ROW>
 
-    /** Runs [sql] and returns how many rows it changed. */
+    /** Runs [sql], any statement, and returns how many rows it changed, 0 for a statement that returns rows. */
     suspend fun update(sql: String, bindings: List<Pair<String, Any?>> = emptyList()): Long
 
-    /** Runs [sql] once for each set of [bindings], in one batch, and returns how many rows each run changed. */
+    /** Runs [sql], a statement returning no rows, once for each set of [bindings], in one batch, and returns how many rows each run changed. */
     suspend fun updateEach(sql: String, bindings: List<List<Pair<String, Any?>>>): List<Long>
 }
 

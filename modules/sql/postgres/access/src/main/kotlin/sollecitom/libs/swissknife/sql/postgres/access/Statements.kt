@@ -33,10 +33,11 @@ internal fun <ROW> Connection.boundedRead(statements: StatementRegistry, call: S
     }
 }
 
-/** Runs [call] once, returning how many rows it changed. */
+/** Runs [call] once, returning how many rows it changed: any statement, as the R2DBC client ran, reporting 0 for one that returns rows. */
 internal fun Connection.update(statements: StatementRegistry, call: SqlCall): Long = statements.register(prepareStatement(call.sql)).use { statement ->
     call.bindTo(statement, call.valueSets.single())
-    statement.executeLargeUpdate()
+    statement.execute()
+    statement.largeUpdateCount.coerceAtLeast(0)
 }
 
 /** Runs [call] once for each of its value sets, in one batch, returning how many rows each run changed. */

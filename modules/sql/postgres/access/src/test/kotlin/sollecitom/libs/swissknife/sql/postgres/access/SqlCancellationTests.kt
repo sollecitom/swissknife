@@ -179,7 +179,7 @@ class SqlCancellationTests {
                 { client.query("SELECT pg_sleep(30)", emptyList(), RowLimit.of(1)) { }.toList() },
                 { client.inTransaction { stream("SELECT pg_sleep(30)", emptyList()) { }.toList() } },
                 { client.update("SELECT pg_sleep(30)") },
-                { client.updateEach("SELECT pg_sleep(:seconds)", listOf(listOf("seconds" to 30.0))) },
+                { client.updateEach("INSERT INTO ${table()} SELECT 1 FROM pg_sleep(:seconds)", listOf(listOf("seconds" to 30.0))) },
             )
             calls.forEach { call ->
                 val took = measureTime { withTimeoutOrNull(300.milliseconds) { call() } }
