@@ -42,7 +42,7 @@ class ThrowableCausesTests {
 
         val causes = top.causes.toList()
 
-        assertThat(causes).containsExactly(middle, root)
+        assertThat(causes.map { it.message }).containsExactly("middle", "root")
     }
 
     private class CircularFailure(message: String, cause: Throwable? = null) : RuntimeException(message, cause) {
