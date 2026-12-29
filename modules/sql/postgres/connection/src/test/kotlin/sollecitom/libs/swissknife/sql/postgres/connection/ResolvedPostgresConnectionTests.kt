@@ -13,6 +13,7 @@ import assertk.assertions.messageContains
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withTimeout
 import org.junit.jupiter.api.AfterAll
+import org.junit.jupiter.api.Assumptions
 import org.junit.jupiter.api.Nested
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.TestInstance
@@ -26,7 +27,12 @@ import sollecitom.libs.swissknife.sql.postgres.container.PostgresDockerContainer
 import sollecitom.libs.swissknife.sql.postgres.container.newPostgresContainer
 import sollecitom.libs.swissknife.test.utils.assertions.failedThrowing
 import sollecitom.libs.swissknife.test.utils.execution.utils.test
+import sollecitom.libs.swissknife.test.utils.network.LoopbackRelay
+import sollecitom.libs.swissknife.test.utils.network.SilentServer
+import java.net.InetAddress
 import java.net.InetSocketAddress
+import java.net.ServerSocket
+import java.net.Socket
 import java.net.URI
 import java.sql.Connection
 import java.sql.DriverManager
@@ -118,6 +124,16 @@ class ResolvedPostgresConnectionTests {
     }
 
     @Test
+    fun `connecting through a URL with libpq's other scheme`() {
+
+        val options = postgres.connectionOptions().let { it.copy(schemeLessURI = URI(it.schemeLessURI.toString().replaceFirst("postgresql:", "postgres:"))) }
+
+        val answer = postgres.resolvedConnection(APPLICATION_NAME, defaultSslMode = PostgresSslMode.Disable, options = options).dataSource(NetworkTimeoutOnceOpen.None).connection.use { it.text("SELECT 1") }
+
+        assertThat(answer).isEqualTo("1")
+    }
+
+    @Test
     fun `connecting with a current schema`() {
 
         val searchPath = connect(query = "currentSchema=orders").use { it.text("SHOW search_path") }
@@ -152,14 +168,17 @@ class ResolvedPostgresConnectionTests {
             assertThat(attempt).isSuccess()
         }
 
+        // A bounded timeout longer than the response timeout replaces it once the connection is open.
         @Test
-        fun `running a statement that outlasts the network timeout once open`() {
+        fun `running statements within and beyond a network timeout once open that's longer than the response timeout`() {
 
-            val timeout = 1.seconds
+            val timeout = 4.seconds
 
-            val attempt = runCatching { connect(networkTimeoutOnceOpen = NetworkTimeoutOnceOpen.Bounded.of(timeout)).use { it.execute("SELECT pg_sleep(${timeout.inWholeSeconds + 2})") } }
+            val within = runCatching { connect(networkTimeoutOnceOpen = NetworkTimeoutOnceOpen.Bounded.of(timeout)).use { it.execute("SELECT pg_sleep(3)") } }
+            val beyond = runCatching { connect(networkTimeoutOnceOpen = NetworkTimeoutOnceOpen.Bounded.of(timeout)).use { it.execute("SELECT pg_sleep(6)") } }
 
-            assertThat(attempt).failedThrowing<PSQLException>()
+            assertThat(within).isSuccess()
+            assertThat(beyond).failedThrowing<PSQLException>()
         }
     }
 
@@ -198,8 +217,10 @@ class ResolvedPostgresConnectionTests {
         fun `connecting to a server whose first answer comes later than the login timeout a pool sets`() {
 
             postgres.relay().use { relay ->
-                relay.answering = LoopbackRelay.Answering.FirstBytesAfter(1500.milliseconds)
-                val dataSource = postgres.resolvedConnection(APPLICATION_NAME, defaultSslMode = ONE_TRY_PER_HOST, options = optionsWithHosts(relay.address)).dataSource(NetworkTimeoutOnceOpen.None)
+                relay.answering = LoopbackRelay.Pace.FirstBytesAfter(1500.milliseconds)
+                // A response timeout well beyond the first answer's delay, so only the login timeout a pool sets could fail the opening.
+                val settings = PostgresConnectionSettings(responseTimeout = 3.seconds)
+                val dataSource = postgres.resolvedConnection(APPLICATION_NAME, defaultSslMode = ONE_TRY_PER_HOST, options = optionsWithHosts(relay.address), settings = settings).dataSource(NetworkTimeoutOnceOpen.None)
                 dataSource.loginTimeout = 1
 
                 val attempt = runCatching { dataSource.connection.use { } }
@@ -208,17 +229,38 @@ class ResolvedPostgresConnectionTests {
             }
         }
 
+        // A server whose accept queue is full never completes a TCP connect, so only the connection timeout ends the attempt, where the driver's own default would wait 10s.
+        @Test
+        fun `connecting to a server whose accept queue is full`() {
+
+            ServerSocket(0, 1, InetAddress.getLoopbackAddress()).use { server ->
+                val queued = fillAcceptQueueOf(server)
+                try {
+                    val settings = PostgresConnectionSettings(connectionTimeout = 1.seconds, responseTimeout = 1.seconds)
+                    val address = "${server.inetAddress.hostAddress}:${server.localPort}"
+                    val dataSource = postgres.resolvedConnection(APPLICATION_NAME, defaultSslMode = ONE_TRY_PER_HOST, options = optionsWithHosts(address), settings = settings).dataSource(NetworkTimeoutOnceOpen.None)
+
+                    val (attempt, took) = measureTimedValue { runCatching { dataSource.connection.use { } } }
+
+                    assertThat(attempt).failedThrowing<PSQLException>()
+                    assertThat(took).isBetween(settings.connectionTimeout, settings.connectionTimeout + 2.seconds)
+                } finally {
+                    queued.forEach(Socket::close)
+                }
+            }
+        }
+
         @Test
         fun `connecting to a server that trickles its answers`() = test(timeout = 30.seconds) {
 
             postgres.relay().use { relay ->
-                relay.answering = LoopbackRelay.Answering.Trickling(interval = 200.milliseconds)
+                relay.answering = LoopbackRelay.Pace.Trickling(interval = 200.milliseconds)
                 val settings = PostgresConnectionSettings(connectionTimeout = 1.seconds, responseTimeout = 2.seconds, loginTimeout = 4.seconds)
                 val dataSource = postgres.resolvedConnection(APPLICATION_NAME, defaultSslMode = ONE_TRY_PER_HOST, options = optionsWithHosts(relay.address), settings = settings).dataSource(NetworkTimeoutOnceOpen.None)
 
                 val (attempt, took) = measureTimedValue { runCatching { dataSource.connection.use { } } }
                 val attemptClosedItsConnection = runCatching { awaitUntil(within = 2.seconds) { relay.openConnections == 0 } }
-                relay.answering = LoopbackRelay.Answering.AtOnce
+                relay.answering = LoopbackRelay.Pace.AtOnce
                 val afterwards = runCatching { dataSource.connection.use { } }
 
                 assertThat(attempt).failedThrowing<PSQLException>()
@@ -233,6 +275,23 @@ class ResolvedPostgresConnectionTests {
 
     @AfterAll
     fun stopPostgres() = postgres.stop()
+
+    // Connects to [server], which never accepts, until a connect hangs, so the next one does too; skips the test where the system never stops completing connects.
+    private fun fillAcceptQueueOf(server: ServerSocket): List<Socket> {
+
+        val queued = mutableListOf<Socket>()
+        repeat(MAX_QUEUED_CONNECTIONS) {
+            val socket = Socket()
+            val connected = runCatching { socket.connect(InetSocketAddress(server.inetAddress, server.localPort), 200) }.isSuccess
+            if (!connected) {
+                socket.close()
+                return queued
+            }
+            queued += socket
+        }
+        queued.forEach(Socket::close)
+        Assumptions.abort<Nothing>("this system completes every TCP connect to a server that never accepts, so a full accept queue can't be shown here")
+    }
 
     private fun connect(query: String? = null, networkTimeoutOnceOpen: NetworkTimeoutOnceOpen = NetworkTimeoutOnceOpen.None, defaultSslMode: PostgresSslMode = PostgresSslMode.Prefer): Connection = postgres.resolvedConnection(APPLICATION_NAME, defaultSslMode = defaultSslMode, options = optionsWithHosts(postgres.address, query = query)).dataSource(networkTimeoutOnceOpen).connection
 
@@ -266,6 +325,8 @@ class ResolvedPostgresConnectionTests {
         // The certificate and key the Postgres image ships for TLS.
         // A default TLS mode that tries each host once, so the opening tests' timings count one response timeout per silent host.
         val ONE_TRY_PER_HOST = PostgresSslMode.Disable
+        // How many connects to a server that never accepts to try before deciding the system never stops completing them.
+        const val MAX_QUEUED_CONNECTIONS = 512
         const val SNAKEOIL_CERTIFICATE = "/etc/ssl/certs/ssl-cert-snakeoil.pem"
         const val SNAKEOIL_KEY = "/etc/ssl/private/ssl-cert-snakeoil.key"
         // The name the driver gives the threads its own connect executor starts.

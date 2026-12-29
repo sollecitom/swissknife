@@ -19,10 +19,10 @@ import kotlin.time.Duration.Companion.seconds
  * Resolves a connection from what was read, recording each problem: one function for every way a connection is resolved, so one read from an environment and one built in code are checked alike.
  * An input is nothing when reading it already failed, recording why; the checks that need it are skipped, and every other check still runs.
  */
-internal fun ConfigurationProblems.resolvedConnection(options: SqlConnectionOptions?, connectionTimeout: Duration?, responseTimeout: Duration?, loginTimeout: Duration?, applicationName: Name, defaultSslMode: PostgresSslMode, names: ConnectionSettingNames): ResolvedPostgresConnection? {
+internal fun ConfigurationProblems.resolvedConnection(options: SqlConnectionOptions?, connectionTimeout: Duration?, responseTimeout: Duration?, loginTimeout: Duration?, applicationName: Name, defaultSslMode: PostgresSslMode, userRefusals: UrlOptionRefusals, names: ConnectionSettingNames): ResolvedPostgresConnection? {
 
     val url = options?.schemeLessURI?.let { connectionUrl(it, defaultSslMode, names) }
-    val acceptsTheOptions = url?.let { acceptsTheOptionsOf(it, names) } ?: false
+    val acceptsTheOptions = url?.let { acceptsTheOptionsOf(it, userRefusals, names) } ?: false
     val settings = settings(connectionTimeout, responseTimeout, loginTimeout, url, names)
     return when {
         options != null && url != null && acceptsTheOptions && settings != null -> ResolvedPostgresConnection(options, settings, url.clientProperties(settings, applicationName))
@@ -33,6 +33,7 @@ internal fun ConfigurationProblems.resolvedConnection(options: SqlConnectionOpti
 // The URL's hosts and query options, read as the driver reads them, or nothing, recording why, if the URL carries user information.
 private fun ConfigurationProblems.connectionUrl(uri: URI, defaultSslMode: PostgresSslMode, names: ConnectionSettingNames): ConnectionUrl? {
 
+    if (uri.scheme !in POSTGRES_SCHEMES) { return null.also { add(NotAccepted(setting = names.url, reason = "must start with postgresql:// or postgres://, the schemes Postgres's own clients read")) } }
     // Split as the driver splits the URL, never as a URI: the hosts end at the path, and the options run from the first `?` to the end, a `#` and what follows included.
     val text = uri.toString()
     // With no hosts, the driver connects to its default host.
@@ -45,10 +46,10 @@ private fun ConfigurationProblems.connectionUrl(uri: URI, defaultSslMode: Postgr
     return ConnectionUrl(hosts, options, defaultSslMode)
 }
 
-private fun ConfigurationProblems.acceptsTheOptionsOf(url: ConnectionUrl, names: ConnectionSettingNames): Boolean {
+private fun ConfigurationProblems.acceptsTheOptionsOf(url: ConnectionUrl, userRefusals: UrlOptionRefusals, names: ConnectionSettingNames): Boolean {
 
     val refused = RefusedUrlOptions(names)
-    val problems = url.options.mapNotNull { (name, _) -> refused.reasonFor(name)?.let { NotAccepted(setting = names.urlOption(name), reason = it) } }.distinct()
+    val problems = url.options.mapNotNull { (name, value) -> (refused.reasonFor(name) ?: userRefusals.reasonFor(name, value))?.let { NotAccepted(setting = names.urlOption(name), reason = it) } }.distinct()
     problems.forEach(::add)
     return problems.isEmpty()
 }
@@ -97,6 +98,9 @@ private fun PostgresConnectionSettings.loginEndingBeforeTheLastHost(url: Connect
 }
 
 private fun ConnectionUrl.retriesPhrase() = if (responseTimeoutsPerSilentHost > 1) ", twice each, since the TLS mode ${sslMode.driverName} tries each host again in the other TLS mode" else ""
+
+// The driver reads only the first; libpq reads both, and the R2DBC driver read the second too, so the client passes the driver the first for either.
+internal val POSTGRES_SCHEMES = setOf("postgresql", "postgres")
 
 // The timeouts the driver takes in whole seconds in an `Int`, from the least it can wait without reading 0 as no timeout at all.
 private val wholeSecondTimeouts: ClosedRange<Duration> = 1.seconds..Int.MAX_VALUE.seconds

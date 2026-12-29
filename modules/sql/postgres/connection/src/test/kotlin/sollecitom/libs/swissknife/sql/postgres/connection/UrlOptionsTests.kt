@@ -95,6 +95,16 @@ class UrlOptionsTests {
     }
 
     @Test
+    fun `resolving a URL with libpq's other scheme, and attempting one with a scheme Postgres doesn't read`() {
+
+        val postgres = runCatching { ResolvedPostgresConnection.of(options(url = "postgres://localhost:5432/database"), applicationName = APPLICATION_NAME, defaultSslMode = DEFAULT_SSL_MODE) }
+        val other = runCatching { ResolvedPostgresConnection.of(options(url = "mysql://localhost:5432/database"), applicationName = APPLICATION_NAME, defaultSslMode = DEFAULT_SSL_MODE) }
+
+        assertThat(postgres).isSuccess()
+        assertThat(other).failedThrowing<ConfigurationRefused>().prop(ConfigurationRefused::problems).single().isInstanceOf<NotAccepted>().prop(NotAccepted::reason).contains("postgresql://")
+    }
+
+    @Test
     fun `attempting to connect with credentials in the URL's user information`() {
 
         val attempt = runCatching { ResolvedPostgresConnection.of(options(url = "postgresql://user:$URL_PASSWORD@localhost:5432/database"), applicationName = APPLICATION_NAME, defaultSslMode = DEFAULT_SSL_MODE) }

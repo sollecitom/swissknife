@@ -1,6 +1,5 @@
 package sollecitom.libs.swissknife.sql.postgres.connection
 
-import sollecitom.libs.swissknife.sql.domain.SqlConnectionConfiguration
 import kotlin.time.Duration
 
 /**
@@ -9,7 +8,7 @@ import kotlin.time.Duration
  * [PostgresConnectionConfiguration] reads them from an environment; [ResolvedPostgresConnection.of] checks them, each against the others.
  */
 class PostgresConnectionSettings(
-    val connectionTimeout: Duration = SqlConnectionConfiguration.defaultConnectionTimeout,
+    val connectionTimeout: Duration = PostgresConnectionConfiguration.defaultConnectionTimeout,
     val responseTimeout: Duration = PostgresConnectionConfiguration.defaultResponseTimeout,
     val loginTimeout: Duration = PostgresConnectionConfiguration.defaultLoginTimeout,
 ) {

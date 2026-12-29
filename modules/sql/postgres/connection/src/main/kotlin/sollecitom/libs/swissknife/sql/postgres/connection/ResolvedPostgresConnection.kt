@@ -22,12 +22,13 @@ class ResolvedPostgresConnection internal constructor(private val options: SqlCo
     /**
      * A new data source opening connections as resolved, each opening bounded by [settings]; once a connection is open, each read on it waits as [networkTimeoutOnceOpen] says.
      * Its login timeout can't be changed: a pool would set it from how long one caller waits, while an opening serves the pool.
+     * [pinnedProperties] are driver properties whoever uses the connection sets over the URL's, such as `logServerErrorDetail=false`.
      */
-    fun dataSource(networkTimeoutOnceOpen: NetworkTimeoutOnceOpen): DataSource {
+    fun dataSource(networkTimeoutOnceOpen: NetworkTimeoutOnceOpen, pinnedProperties: Map<String, String> = emptyMap()): DataSource {
 
         val driver = PGSimpleDataSource()
-        driver.setURL(options.jdbcURI.toString())
-        clientProperties.forEach { (name, value) -> driver.setProperty(name, value) }
+        driver.setURL("jdbc:postgresql:" + options.schemeLessURI.toString().substringAfter(':'))
+        (clientProperties + pinnedProperties).forEach { (name, value) -> driver.setProperty(name, value) }
         driver.user = options.user.value
         driver.password = options.password.value
         return ResolvedConnectionDataSource(driver, networkTimeoutOnceOpen, settings.loginTimeout)
@@ -62,13 +63,13 @@ class ResolvedPostgresConnection internal constructor(private val options: SqlCo
 
         /**
          * The connection at [options], whose opening is bounded by [settings], named [applicationName] in the server's sessions and logs unless the URL's `ApplicationName` names it.
-         * [defaultSslMode] is the TLS mode when the URL asks for none, with no `sslmode`, and no `ssl` or `ssl=false`: whoever uses the connection decides it.
+         * [defaultSslMode] is the TLS mode when the URL asks for none, with no `sslmode`, and no `ssl` or `ssl=false`: whoever uses the connection decides it, as it decides [userRefusals], the URL options its own use overrides.
          * Refuses, naming every problem at once as a `ConfigurationRefused`, a URL query option that's refused, user information in the URL, and timeouts that contradict each other, each named as `<root>.…`.
          */
-        fun of(options: SqlConnectionOptions, settings: PostgresConnectionSettings = PostgresConnectionSettings(), applicationName: Name, defaultSslMode: PostgresSslMode): ResolvedPostgresConnection {
+        fun of(options: SqlConnectionOptions, settings: PostgresConnectionSettings = PostgresConnectionSettings(), applicationName: Name, defaultSslMode: PostgresSslMode, userRefusals: UrlOptionRefusals = UrlOptionRefusals.none): ResolvedPostgresConnection {
 
             val problems = ConfigurationProblems()
-            val resolved = problems.resolvedConnection(options, settings.connectionTimeout, settings.responseTimeout, settings.loginTimeout, applicationName, defaultSslMode, ConnectionSettingNames.documented())
+            val resolved = problems.resolvedConnection(options, settings.connectionTimeout, settings.responseTimeout, settings.loginTimeout, applicationName, defaultSslMode, userRefusals, ConnectionSettingNames.documented())
             problems.reportAndRefuseIfAny()
             return resolved!!
         }

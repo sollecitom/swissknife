@@ -23,7 +23,6 @@ import sollecitom.libs.swissknife.configuration.domain.ConfigurationRefused
 import sollecitom.libs.swissknife.configuration.domain.Environment
 import sollecitom.libs.swissknife.configuration.domain.UnknownKeys
 import sollecitom.libs.swissknife.core.domain.text.Name
-import sollecitom.libs.swissknife.sql.domain.SqlConnectionConfiguration
 import sollecitom.libs.swissknife.test.utils.assertions.failedThrowing
 import kotlin.time.Duration.Companion.seconds
 
@@ -37,7 +36,7 @@ class PostgresConnectionConfigurationTests {
 
         val connection = configuration.resolve(environment(), APPLICATION_NAME, DEFAULT_SSL_MODE)
 
-        assertThat(connection.settings.connectionTimeout).isEqualTo(SqlConnectionConfiguration.defaultConnectionTimeout)
+        assertThat(connection.settings.connectionTimeout).isEqualTo(PostgresConnectionConfiguration.defaultConnectionTimeout)
         assertThat(connection.settings.responseTimeout).isEqualTo(PostgresConnectionConfiguration.defaultResponseTimeout)
         assertThat(connection.settings.loginTimeout).isEqualTo(PostgresConnectionConfiguration.defaultLoginTimeout)
     }
@@ -45,7 +44,7 @@ class PostgresConnectionConfigurationTests {
     @Test
     fun `resolving a connection whose timeouts the environment sets`() {
 
-        val environment = environment(configuration.connection.connectionTimeout.environmentName to "3s", configuration.responseTimeout.environmentName to "1s", configuration.loginTimeout.environmentName to "4500ms")
+        val environment = environment(configuration.connectionTimeout.environmentName to "3s", configuration.responseTimeout.environmentName to "1s", configuration.loginTimeout.environmentName to "4500ms")
 
         val connection = configuration.resolve(environment, APPLICATION_NAME, DEFAULT_SSL_MODE)
 
@@ -57,7 +56,7 @@ class PostgresConnectionConfigurationTests {
     @Test
     fun `attempting to resolve a connection with timeouts the driver can't take`() {
 
-        val environment = environment(configuration.connection.connectionTimeout.environmentName to "1500ms", configuration.responseTimeout.environmentName to "0s", configuration.loginTimeout.environmentName to "1500us")
+        val environment = environment(configuration.connectionTimeout.environmentName to "1500ms", configuration.responseTimeout.environmentName to "0s", configuration.loginTimeout.environmentName to "1500us")
 
         val attempt = runCatching { configuration.resolve(environment, APPLICATION_NAME, DEFAULT_SSL_MODE) }
 
@@ -151,7 +150,7 @@ class PostgresConnectionConfigurationTests {
         @Test
         fun `attempting to resolve a connection under a root that refuses unknown keys, beside every key declared and a misspelt one`() {
 
-            val environment = environment(strict.connection.connectionTimeout.environmentName to "5s", strict.responseTimeout.environmentName to "2s", strict.loginTimeout.environmentName to "15s", "POSTGRES_CONNECTION_TIMOUT" to "5s")
+            val environment = environment(strict.connectionTimeout.environmentName to "5s", strict.responseTimeout.environmentName to "2s", strict.loginTimeout.environmentName to "15s", "POSTGRES_CONNECTION_TIMOUT" to "5s")
 
             val attempt = runCatching { strict.resolve(environment, APPLICATION_NAME, DEFAULT_SSL_MODE) }
 

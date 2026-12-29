@@ -9,7 +9,7 @@ internal class ConnectionSettingNames(configuration: PostgresConnectionConfigura
     val url = configuration.connection.url.name
     val username = configuration.connection.username.name
     val password = configuration.connection.password.name
-    val connectionTimeout = configuration.connection.connectionTimeout.name
+    val connectionTimeout = configuration.connectionTimeout.name
     val responseTimeout = configuration.responseTimeout.name
     val loginTimeout = configuration.loginTimeout.name
 

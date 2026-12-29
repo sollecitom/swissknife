@@ -8,7 +8,7 @@ Under `<root>`, beside `<root>.connection.url` and the credentials, which `SqlCo
 
 | Setting | Default | Meaning |
 |---|---|---|
-| `<root>.connection.timeout` | `5s` | the TCP connects of one attempt together, in whole seconds: the driver counts one budget from the attempt's start, so time spent on a silent host counts too. Declared by `SqlConnectionConfiguration` |
+| `<root>.connection.timeout` | `5s` | the TCP connects of one attempt together, in whole seconds: the driver counts one budget from the attempt's start, so time spent on a silent host counts too |
 | `<root>.connection.response.timeout` | `2s` | how long each read may stay silent while a host's connection opens (TLS, start-up, authentication), in whole seconds; when it passes, the attempt moves to the next host. It ends where the connection is open |
 | `<root>.connection.login.timeout` | `15s` | the whole opening of one connection: every host, TLS and authentication, in whole milliseconds. A server that answers each read in time but never finishes opening fails here. It's never derived from how long a caller waits for a pooled connection, since an opening serves the pool |
 
@@ -34,7 +34,7 @@ The URL's query options are the Postgres JDBC driver's, and it reads them as the
 
 Options are read as the driver reads them: from the first `?` to the end of the URL, a `#` and what follows included.
 
-User information in the URL is refused too: the driver would read it as part of the host, so a password there could reach a connection failure's message. Whoever uses the connection refuses what its own use overrides, in its own words.
+The URL starts with `postgresql://` or `postgres://`, as Postgres's own clients read it, and any other scheme is refused. User information in the URL is refused too: the driver would read it as part of the host, so a password there could reach a connection failure's message. Whoever uses the connection refuses what its own use overrides, in its own words.
 
 Some options behave as the driver makes them: the configured credentials win over `user` and `password` in the query; the driver's start-up parameters override `TimeZone`, `DateStyle`, `client_encoding` and `application_name` in `options`, and `currentSchema` overrides its `search_path`; Postgres keeps the first 63 bytes of `ApplicationName`.
 
@@ -44,3 +44,5 @@ Resolving a connection sets beside the URL's options:
 
 1. `sslmode` to the default TLS mode when the URL asks for none: no `sslmode`, and no `ssl` or `ssl=false`, which the driver reads as asking for none;
 2. `ApplicationName` from the caller's name, unless the URL gives one, so operators see which service holds a session.
+
+Whoever uses the connection can add its own refusals, worded for its users, with `UrlOptionRefusals` at resolution, and pin driver properties over the URL's with `dataSource(networkTimeoutOnceOpen, pinnedProperties)`: the SQL client (`sql-postgres-access`) pins `logServerErrorDetail=false` and refuses what its pool and its statements on each new connection override.
