@@ -44,15 +44,24 @@ class SqlConnectionConfiguration(val root: String, private val unknownKeys: Unkn
     /** How long a caller waits for a pooled connection, opening a new one included, before it fails, instead of waiting for ever on an exhausted pool. */
     val poolAcquireTimeout = EnvironmentKey.duration().defaulted("$root.pool.acquire.timeout", defaultPoolAcquireTimeout)
 
+    /** Every setting declared here, for a configuration composing this one, which judges the keys under [root] against these and its own. */
+    val keys: Set<Key<*>> = setOf(url, username, password, connectionTimeout, poolMaximumSize, poolAcquireTimeout)
+
     /** The connection options set in [environment]. Refuses, naming every problem at once, a missing or invalid option, and a key under [root] that names no setting here if [unknownKeys] refuses them. */
     fun options(environment: Environment): SqlConnectionOptions {
 
         val problems = ConfigurationProblems()
-        problems.addUnknownKeys(environment, root = root, settings = settings, unknownKeys = unknownKeys)
+        problems.addUnknownKeys(environment, root = root, settings = keys, unknownKeys = unknownKeys)
         val options = problems.options(environment)
         problems.reportAndRefuseIfAny()
         return options!!
     }
+
+    /**
+     * The connection options set in [environment], or nothing if they can't be read, recording each problem in [problems].
+     * For a configuration composing this one: it leaves the keys under [root] that name no setting to the composer, which judges them against [keys] and its own, since judging them here would refuse the composer's.
+     */
+    fun options(environment: Environment, problems: ConfigurationProblems): SqlConnectionOptions? = problems.options(environment)
 
     /**
      * The client's connection options and settings in [environment], each setting with a default at it unless the environment or the URL's query options set it.
@@ -61,7 +70,7 @@ class SqlConnectionConfiguration(val root: String, private val unknownKeys: Unkn
     fun clientSettings(environment: Environment): SqlClientSettings {
 
         val problems = ConfigurationProblems()
-        problems.addUnknownKeys(environment, root = root, settings = settings, unknownKeys = unknownKeys)
+        problems.addUnknownKeys(environment, root = root, settings = keys, unknownKeys = unknownKeys)
         val options = problems.options(environment)
         val urlOptions = options?.schemeLessURI?.queryOptions().orEmpty()
         val connectionTimeout = problems.settingOrUrlOption(connectionTimeout, CONNECT_TIMEOUT_OPTION, urlOptions, environment, durationsInWholeMilliseconds, ::parseIsoDuration)
@@ -70,8 +79,6 @@ class SqlConnectionConfiguration(val root: String, private val unknownKeys: Unkn
         problems.reportAndRefuseIfAny()
         return SqlClientSettings(options!!, connectionTimeout!!, poolMaximumSize!!, poolAcquireTimeout!!)
     }
-
-    private val settings: Set<Key<*>> = setOf(url, username, password, connectionTimeout, poolMaximumSize, poolAcquireTimeout)
 
     private fun ConfigurationProblems.poolMaximumSize(environment: Environment, urlOptions: Map<String, String>): SqlClientSettings.PoolMaximumSize? = when {
         !poolMaximumSize.isSetIn(environment) && MAX_SIZE_OPTION !in urlOptions -> SqlClientSettings.PoolMaximumSize.DerivedByThePool

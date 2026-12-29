@@ -23,6 +23,11 @@ sealed interface ConfigurationProblem {
         override fun toString() = "'$key' names no setting under '$root'"
     }
 
+    /** A setting or option its reader refuses whatever its value, or a value it refuses for a [reason] a range can't state, such as a file that can't be read; the value itself isn't kept. */
+    data class NotAccepted(val setting: String, val reason: String) : ConfigurationProblem {
+        override fun toString() = "'$setting' isn't accepted: $reason"
+    }
+
     /** One setting given twice, by its [setting] name and by [otherName], such as a library's own name for it. */
     data class SetTwice(val setting: String, val otherName: String) : ConfigurationProblem {
         override fun toString() = "'$setting' and '$otherName' set the same setting: set only '$setting'"
