@@ -27,6 +27,6 @@ A service, or a library over swissknife, adds reasons the way pillar adds Acme's
 
 1. **A sealed marker** extending `HttpFailure.Declared`, with every reason in its package, each a case of one code group (`data object Gone : HttpFailure.Missing, MyReason`), its effect following from its code, and a factory on the group's companion;
 2. **codecs**, one per reason (`HttpReasonJsonCodec.withoutFacts(reason)` for one without facts), gathered as `MyReason.jsonCodecs`;
-3. **a serde**, `HttpFailureJsonSerde(HttpReason.jsonCodecs + MyReason.jsonCodecs)`, which answers through `Response.failure(failure, serde)` and reads through `Response.receivedFailure(serde)`;
+3. **a serde**, `HttpFailureJsonSerde(HttpReason.jsonCodecs + MyReason.jsonCodecs)`, which answers through `Response.failure(failure, serde)` and reads through `Response.receivedFailure(serde)`. It must also include the codecs of every library it builds on that declares reasons (a service built on pillar adds `AcmeReason.jsonCodecs`), or its own reader turns that library's refusals into `Unrecognised` cases;
 4. **samples**, one per reason, with a test proving them complete (`MyReason::class.java.sealedLeaves`, from the test utils) and that each has the effect of its code (`hasTheEffectOfItsCode()`);
 5. **its own union schema**: one closed schema per reason, theirs and swissknife's, and a union of them, against which its serde tests validate every sample and its OpenAPI contract tests every response. Clients never validate against it.
