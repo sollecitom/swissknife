@@ -38,7 +38,6 @@ opentelemetry = "1.69.1"
 commons-codec = "1.23.0"
 # plugins
 sollecitom-gradle-plugins = "1.0.63"
-palantir-git-plugin = "5.2.0"
 
 [libraries]
 http4k-config = { module = "org.http4k:http4k-config" }
@@ -109,7 +108,6 @@ commons-codec = { module = "commons-codec:commons-codec", version.ref = "commons
 
 [plugins]
 kotlin-jvm = { id = "org.jetbrains.kotlin.jvm", version.ref = "kotlin" }
-com-palantir-git-version = { id = "com.palantir.git-version", version.ref = "palantir-git-plugin" }
 sollecitom-aggregate-test-metrics-conventions = { id = "sollecitom.aggregate-test-metrics-conventions", version.ref = "sollecitom-gradle-plugins" }
 sollecitom-dependency-update-conventions = { id = "sollecitom.dependency-update-conventions", version.ref = "sollecitom-gradle-plugins" }
 sollecitom-kotlin-library-conventions = { id = "sollecitom.kotlin-library-conventions", version.ref = "sollecitom-gradle-plugins" }
