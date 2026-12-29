@@ -1,6 +1,8 @@
 # SQL Postgres Migrator Flyway
 
-Postgres for `sql-migrator-flyway`: `FlywayDatabase.postgres`, Flyway's Postgres support and the Postgres JDBC driver.
+Postgres for `sql-migrator-flyway`: `FlywayDatabase.postgres(connection)`, Flyway's Postgres support and the Postgres JDBC driver. The connection is a `ResolvedPostgresConnection` (`sql-postgres-connection`), so a bad URL option or contradicting timeouts refuse start-up before Flyway runs, and opening the connection is bounded by its connection, response and login timeouts. Once open, the connection waits for the server as long as a migration takes.
+
+A migrator starter builds its own `PostgresConnectionConfiguration(root)` and resolves it with the migrator's name, which the server's sessions show, so the migrator needs no client or pool.
 
 ## Taking turns
 

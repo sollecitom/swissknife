@@ -12,8 +12,10 @@ import org.junit.jupiter.api.AfterAll
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.TestInstance
 import org.junit.jupiter.api.TestInstance.Lifecycle.PER_CLASS
+import sollecitom.libs.swissknife.core.domain.text.Name
 import sollecitom.libs.swissknife.sql.domain.SqlConnectionOptions
 import sollecitom.libs.swissknife.sql.migrator.domain.SqlDatabaseMigrator
+import sollecitom.libs.swissknife.sql.postgres.connection.PostgresSslMode
 import sollecitom.libs.swissknife.sql.postgres.container.PORT
 import sollecitom.libs.swissknife.sql.postgres.container.PostgresDockerContainer
 import sollecitom.libs.swissknife.sql.postgres.container.newPostgresContainer
@@ -41,7 +43,7 @@ class FlywayDatabaseMigratorTests {
     @Test
     fun `attempting to create a migrator with no locations`() {
 
-        val attempt = runCatching { SqlDatabaseMigrator.flyway(postgres.connectionOptions(), FlywayDatabase.postgres, locations = emptySet()) }
+        val attempt = runCatching { SqlDatabaseMigrator.flyway(FlywayDatabase.postgres(postgres.resolvedConnection(MIGRATOR, defaultSslMode = PostgresSslMode.Prefer)), locations = emptySet()) }
 
         assertThat(attempt).failedThrowing<IllegalArgumentException>()
     }
@@ -51,7 +53,7 @@ class FlywayDatabaseMigratorTests {
 
         val misnamed = "V1_create_greetings.sql"
 
-        val attempt = runCatching { SqlDatabaseMigrator.applyFlywayMigrations(newDatabase(), SwitchingOffTheChecks(), locations = setOf("classpath:database/misnamed-migrations")) }
+        val attempt = runCatching { SqlDatabaseMigrator.applyFlywayMigrations(SwitchingOffTheChecks(newDatabase().migrated(MIGRATOR)), locations = setOf("classpath:database/misnamed-migrations")) }
 
         assertThat(attempt).failedThrowing<FlywayException>().messageContains(misnamed)
     }
@@ -109,7 +111,9 @@ class FlywayDatabaseMigratorTests {
         return postgres.connectionOptions().copy(schemeLessURI = URI.create("postgresql://${postgres.host}:${postgres.getMappedPort(PostgresDockerContainer.PORT)}/$name"))
     }
 
-    private fun migrator(database: SqlConnectionOptions, applicationName: String, lockWait: Duration) = FlywayDatabaseMigrator(database.copy(schemeLessURI = URI.create("${database.schemeLessURI}?ApplicationName=$applicationName")), FlywayDatabase.postgres, setOf(GATED_MIGRATIONS), lockWait)
+    private fun migrator(database: SqlConnectionOptions, applicationName: String, lockWait: Duration) = FlywayDatabaseMigrator(database.migrated(Name(applicationName)), setOf(GATED_MIGRATIONS), lockWait)
+
+    private fun SqlConnectionOptions.migrated(applicationName: Name) = FlywayDatabase.postgres(postgres.resolvedConnection(applicationName, defaultSslMode = PostgresSslMode.Prefer, options = this))
 
     private fun isWaitingAtTheGate(database: SqlConnectionOptions, applicationName: String): Boolean = connect(database).use { connection ->
         connection.createStatement().use { statement ->
@@ -134,11 +138,11 @@ class FlywayDatabaseMigratorTests {
     }
 
     // A database whose settings undo what the migrator checks, as a database's module might by mistake.
-    private class SwitchingOffTheChecks : FlywayDatabase {
+    private class SwitchingOffTheChecks(private val postgres: FlywayDatabase) : FlywayDatabase by postgres {
 
         override fun configure(configuration: FluentConfiguration) {
 
-            FlywayDatabase.postgres.configure(configuration)
+            postgres.configure(configuration)
             configuration.validateMigrationNaming(false)
             configuration.failOnMissingLocations(false)
             configuration.placeholderReplacement(true)
@@ -149,6 +153,7 @@ class FlywayDatabaseMigratorTests {
         private const val GATED_MIGRATIONS = "classpath:database/gated-migrations"
         // The advisory lock the gated migration waits on: the key in its statement.
         private const val GATE_LOCK_KEY = 4242
+        private val MIGRATOR = Name("migrator")
         private const val HOLDER = "lock_holder"
         private const val WAITER = "lock_waiter"
         private val SHORT_WAIT = 2.seconds

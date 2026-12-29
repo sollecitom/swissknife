@@ -7,14 +7,13 @@ import kotlinx.coroutines.runInterruptible
 import org.flywaydb.core.Flyway
 import org.flywaydb.core.api.FlywayException
 import sollecitom.libs.swissknife.logger.core.loggable.Loggable
-import sollecitom.libs.swissknife.sql.domain.SqlConnectionOptions
 import sollecitom.libs.swissknife.sql.migrator.domain.SqlDatabaseMigrator
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 
 /**
- * A migrator applying the versioned SQL migrations found at [locations] to the [database] at [connectionOptions].
+ * A migrator applying the versioned SQL migrations found at [locations] to the [database].
  * Each location is in Flyway's form, such as `classpath:database/migrations`, and the migrations from every location run together, in the order of their versions.
  *
  * A migrator waits for another one holding the migrations lock, for up to 5 minutes each time it needs the lock. Flyway counts that wait in tries a second apart, and keeps the count in a
@@ -24,18 +23,18 @@ import kotlin.time.Duration.Companion.seconds
  * Refuses an empty set of [locations] with an `IllegalArgumentException`. A failed run throws Flyway's `FlywayException`, naming what failed, including a migration file named against Flyway's convention, a location that
  * doesn't exist, and a lock not taken within the wait.
  */
-fun SqlDatabaseMigrator.Companion.flyway(connectionOptions: SqlConnectionOptions, database: FlywayDatabase, locations: Set<String> = flywayDefaultLocations): SqlDatabaseMigrator = FlywayDatabaseMigrator(connectionOptions, database, locations, lockWait = FlywayDatabaseMigrator.LOCK_WAIT)
+fun SqlDatabaseMigrator.Companion.flyway(database: FlywayDatabase, locations: Set<String> = flywayDefaultLocations): SqlDatabaseMigrator = FlywayDatabaseMigrator(database, locations, lockWait = FlywayDatabaseMigrator.LOCK_WAIT)
 
-/** Applies the migrations found at [locations] to the [database] at [connectionOptions], as [flyway] describes. */
-suspend fun SqlDatabaseMigrator.Companion.applyFlywayMigrations(connectionOptions: SqlConnectionOptions, database: FlywayDatabase, locations: Set<String> = flywayDefaultLocations) {
+/** Applies the migrations found at [locations] to the [database], as [flyway] describes. */
+suspend fun SqlDatabaseMigrator.Companion.applyFlywayMigrations(database: FlywayDatabase, locations: Set<String> = flywayDefaultLocations) {
 
-    SqlDatabaseMigrator.flyway(connectionOptions, database, locations).use { it.applyMigrations() }
+    SqlDatabaseMigrator.flyway(database, locations).use { it.applyMigrations() }
 }
 
 /** Where migrations are found unless told otherwise: the `database/migrations` folder on the classpath. */
 val SqlDatabaseMigrator.Companion.flywayDefaultLocations: Set<String> get() = FlywayDatabaseMigrator.defaultLocations
 
-internal class FlywayDatabaseMigrator(private val connectionOptions: SqlConnectionOptions, private val database: FlywayDatabase, private val locations: Set<String>, private val lockWait: Duration) : SqlDatabaseMigrator {
+internal class FlywayDatabaseMigrator(private val database: FlywayDatabase, private val locations: Set<String>, private val lockWait: Duration) : SqlDatabaseMigrator {
 
     init {
         require(locations.isNotEmpty()) { "a migrator needs at least one location to find migrations at" }
@@ -43,9 +42,9 @@ internal class FlywayDatabaseMigrator(private val connectionOptions: SqlConnecti
 
     override suspend fun applyMigrations() {
 
-        logger.info { "Started running migrations from $locations against ${connectionOptions.location}" }
+        logger.info { "Started running migrations from $locations against $database" }
         val applied = migrateInterruptibly()
-        logger.info { "Finished running migrations from $locations against ${connectionOptions.location}: $applied applied" }
+        logger.info { "Finished running migrations from $locations against $database: $applied applied" }
     }
 
     override suspend fun stop() {}
@@ -64,7 +63,7 @@ internal class FlywayDatabaseMigrator(private val connectionOptions: SqlConnecti
         // The database's settings come first, so the migrator's own, set next, always win.
         database.configure(configuration)
         configuration.apply {
-            dataSource(connectionOptions.jdbcURI.toString(), connectionOptions.user.value, connectionOptions.password.value)
+            dataSource(database.dataSource())
             locations(*this@FlywayDatabaseMigrator.locations.toTypedArray())
             // Flyway would otherwise skip a misnamed file or a missing location with a warning, and the run would succeed with the schema behind.
             validateMigrationNaming(true)

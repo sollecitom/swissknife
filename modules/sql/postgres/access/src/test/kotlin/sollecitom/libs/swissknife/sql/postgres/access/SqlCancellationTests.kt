@@ -1,0 +1,401 @@
+package sollecitom.libs.swissknife.sql.postgres.access
+
+import sollecitom.libs.swissknife.sql.postgres.access.SqlClientSettings.PoolInitialSize
+import sollecitom.libs.swissknife.sql.postgres.access.SqlClientSettings.PoolMaximumSize
+import assertk.assertThat
+import assertk.assertions.containsExactly
+import assertk.assertions.isEmpty
+import assertk.assertions.isEqualTo
+import assertk.assertions.isNotEmpty
+import assertk.assertions.isLessThan
+import assertk.assertions.isNotNull
+import assertk.assertions.isNull
+import assertk.assertions.isSuccess
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.async
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.single
+import kotlinx.coroutines.flow.toList
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.asCoroutineDispatcher
+import kotlinx.coroutines.supervisorScope
+import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.EnumSource
+import java.net.URI
+import java.util.concurrent.Executor
+import java.util.concurrent.Executors
+import java.util.concurrent.RejectedExecutionException
+import org.junit.jupiter.api.AfterAll
+import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.TestInstance
+import org.junit.jupiter.api.TestInstance.Lifecycle.PER_CLASS
+import sollecitom.libs.swissknife.core.domain.text.Name
+import sollecitom.libs.swissknife.sql.postgres.container.newPostgresContainer
+import sollecitom.libs.swissknife.test.utils.assertions.failedThrowing
+import sollecitom.libs.swissknife.test.utils.execution.utils.test
+import sollecitom.libs.swissknife.test.utils.network.LoopbackRelay
+import java.util.concurrent.atomic.AtomicInteger
+import kotlin.random.Random
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.seconds
+import kotlin.time.measureTime
+
+// Sessions are counted on the server, by each client's own application name, so nothing here reaches into the client.
+@TestInstance(PER_CLASS)
+class SqlCancellationTests {
+
+    private val postgres = newPostgresContainer().apply { start() }
+    private val observer = postgres.newSqlClient(Name("sql-cancellation-tests-observer"))
+    private val names = AtomicInteger()
+
+    @Test
+    fun `cancelling a bounded read while its parser holds the rows`() = test {
+
+        val name = clientName()
+        postgres.newSqlClient(name).use { client ->
+            withTimeoutOrNull(200.milliseconds) { client.query("SELECT n FROM generate_series(1, 100) AS n", emptyList(), RowLimit.of(100)) { Thread.sleep(20) }.toList() }
+
+            awaitUntil { observer.sessionsOf(name) == 0L }
+            assertThat(client.query("SELECT 1 AS one", emptyList(), RowLimit.of(1)) { it.getValue<Int>("one") }.single()).isEqualTo(1)
+            client.holdEveryConnection(CONTAINER_CLIENT_MAXIMUM)
+        }
+    }
+
+    @Test
+    fun `cancelling a stream while its collector is slow`() = test {
+
+        val name = clientName()
+        postgres.newSqlClient(name, settings = SqlClientSettings(fetchSize = 10)).use { client ->
+            withTimeoutOrNull(300.milliseconds) { client.inTransaction { stream("SELECT n FROM generate_series(1, 1000) AS n", emptyList()) { it.getValue<Int>("n") }.collect { delay(20) } } }
+
+            awaitUntil { observer.sessionsOf(name) == 0L }
+            client.holdEveryConnection(CONTAINER_CLIENT_MAXIMUM)
+        }
+    }
+
+    @Test
+    fun `cancelling thousands of calls after random delays`() = test(timeout = 120.seconds) {
+
+        val name = clientName()
+        val random = Random(42)
+        postgres.newSqlClient(name, settings = SqlClientSettings(poolMaximumSize = PoolMaximumSize.Configured(8), poolInitialSize = PoolInitialSize.Configured(2), fetchSize = 5)).use { client ->
+            coroutineScope {
+                repeat(2000) { index ->
+                    val call = launch {
+                        when (index % 4) {
+                            0 -> client.query("SELECT pg_sleep(0.01), n FROM generate_series(1, 20) AS n", emptyList(), RowLimit.of(20)) { }.toList()
+                            1 -> client.update("SELECT pg_sleep(0.02)")
+                            2 -> client.inTransaction { stream("SELECT n FROM generate_series(1, 50) AS n", emptyList()) { }.collect { delay(1) } }
+                            else -> client.withConnection { client.update("SELECT pg_sleep(0.01)"); client.inTransaction { update("SELECT pg_sleep(0.01)") } }
+                        }
+                    }
+                    launch {
+                        delay(random.nextLong(0, 40).milliseconds)
+                        call.cancel()
+                    }
+                }
+            }
+
+            awaitUntil(within = 10.seconds) { observer.sessionsOf(name) == 0L }
+            assertThat(client.update("SELECT 1")).isEqualTo(1L)
+            client.holdEveryConnection(8)
+        }
+    }
+
+    @ParameterizedTest
+    @EnumSource(Caller::class)
+    fun `cancelling callers waiting for a pool whose connections are all held`(caller: Caller) = test(timeout = 60.seconds) {
+
+        postgres.newSqlClient(clientName(), settings = SqlClientSettings(poolMaximumSize = PoolMaximumSize.Configured(2), poolInitialSize = PoolInitialSize.Configured(0))).use { client ->
+            val releaseFirst = CompletableDeferred<Unit>()
+            val releaseSecond = CompletableDeferred<Unit>()
+            coroutineScope {
+                val holders = listOf(releaseFirst, releaseSecond).map { release -> launch { client.withConnection { client.update("SELECT 1"); release.await() } } }
+                delay(500.milliseconds)
+                val waiters = (1..200).map { launch { caller.call(client) } }
+                delay(200.milliseconds)
+                waiters.forEach { it.cancelAndJoin() }
+
+                val live = async { client.update("SELECT 1") }
+                delay(100.milliseconds)
+                val tookAfterRelease = measureTime {
+                    releaseFirst.complete(Unit)
+                    live.await()
+                }
+                releaseSecond.complete(Unit)
+                holders.forEach { it.join() }
+
+                assertThat(tookAfterRelease).isLessThan(500.milliseconds)
+            }
+            client.holdEveryConnection(2)
+        }
+    }
+
+    // A one-hop call, a scope and a transaction each wait for a connection their own way.
+    enum class Caller(val call: suspend (SqlClient) -> Unit) {
+        OneHop({ client -> client.update("SELECT 1") }),
+        Scope({ client -> client.withConnection { } }),
+        Transaction({ client -> client.inTransaction { } }),
+    }
+
+    @Test
+    fun `cancelling one of two calls queued on the same transaction`() = test {
+
+        val name = clientName()
+        postgres.newSqlClient(name).use { client ->
+            client.inTransaction {
+                val transaction = this
+                val first = async { transaction.update("SELECT pg_sleep(2)") }
+                delay(300.milliseconds)
+                val second = launch { transaction.update("SELECT 1") }
+                delay(100.milliseconds)
+                second.cancelAndJoin()
+
+                assertThat(first.await()).isEqualTo(1L)
+            }
+        }
+    }
+
+    @Test
+    fun `cancelling a call whose statement finished, inside a transaction, which then commits`() = test {
+
+        val table = table()
+        postgres.newSqlClient(clientName()).use { client ->
+            client.inTransaction {
+                withTimeoutOrNull(100.milliseconds) { query("SELECT n FROM generate_series(1, 10) AS n", emptyList(), RowLimit.of(10)) { Thread.sleep(50) }.toList() }
+                update("INSERT INTO $table VALUES (1)")
+            }
+        }
+
+        assertThat(rowsOf(table)).containsExactly(1)
+    }
+
+    @Test
+    fun `cancelling a statement that the server aborts the transaction for`() = test {
+
+        val table = table()
+        postgres.newSqlClient(clientName()).use { client ->
+            val attempt = suspendCatchingFailures {
+                client.inTransaction {
+                    update("INSERT INTO $table VALUES (1)")
+                    withTimeoutOrNull(300.milliseconds) { update("SELECT pg_sleep(30)") }
+                    update("INSERT INTO $table VALUES (2)")
+                }
+            }
+
+            assertThat(attempt).failedThrowing<SqlAccessFailure.StatementCancelled>()
+        }
+        assertThat(rowsOf(table)).containsExactly()
+    }
+
+    @Test
+    fun `cancelling long statements in a bounded read, a stream, an update and a batch`() = test(timeout = 60.seconds) {
+
+        val name = clientName()
+        postgres.newSqlClient(name).use { client ->
+            val calls: List<suspend () -> Unit> = listOf(
+                { client.query("SELECT pg_sleep(30)", emptyList(), RowLimit.of(1)) { }.toList() },
+                { client.inTransaction { stream("SELECT pg_sleep(30)", emptyList()) { }.toList() } },
+                { client.update("SELECT pg_sleep(30)") },
+                { client.updateEach("INSERT INTO ${table()} SELECT 1 FROM pg_sleep(:seconds)", listOf(listOf("seconds" to 30.0))) },
+            )
+            calls.forEach { call ->
+                val took = measureTime { withTimeoutOrNull(300.milliseconds) { call() } }
+
+                assertThat(took).isLessThan(2.seconds)
+                awaitUntil(within = 2.seconds) { observer.sessionsOf(name) == 0L }
+            }
+            client.holdEveryConnection(CONTAINER_CLIENT_MAXIMUM)
+        }
+    }
+
+    // A fetch after the first runs without the driver marking its statement running, so the statement's own cancel would never reach it: it's cancelled through the session.
+    @Test
+    fun `cancelling a stream while a later fetch waits on the server`() = test(timeout = 30.seconds) {
+
+        val name = clientName()
+        postgres.newSqlClient(name, settings = SqlClientSettings(fetchSize = 2)).use { client ->
+            val took = measureTime {
+                withTimeoutOrNull(300.milliseconds) { client.inTransaction { stream("SELECT n, CASE WHEN n > 2 THEN pg_sleep(30) END FROM generate_series(1, 3) AS n", emptyList()) { }.collect { } } }
+            }
+
+            assertThat(took).isLessThan(2.seconds)
+            awaitUntil(within = 2.seconds) { observer.sessionsOf(name) == 0L }
+            client.holdEveryConnection(CONTAINER_CLIENT_MAXIMUM)
+        }
+    }
+
+    // A caller cancelled before its step's task starts runs nothing: its statement never reaches the server, and the transaction it was in commits.
+    @Test
+    fun `cancelling a call in a transaction before its task starts`() = test(timeout = 30.seconds) {
+
+        val table = table()
+        val tasks = HoldableExecutor()
+        SqlClient.of(postgres.connectionOptions(), SqlClientSettings(poolInitialSize = PoolInitialSize.Configured(1)), clientName(), tasks.asCoroutineDispatcher()).use { client ->
+            client.inTransaction {
+                val transaction = this
+                coroutineScope {
+                    tasks.hold()
+                    val call = launch { transaction.update("INSERT INTO $table VALUES (1)") }
+                    delay(100.milliseconds)
+                    withTimeoutOrNull(1.seconds) { call.cancelAndJoin() }
+                    tasks.release()
+                    call.join()
+                }
+                update("INSERT INTO $table VALUES (2)")
+            }
+        }
+
+        assertThat(rowsOf(table)).containsExactly(2)
+    }
+
+    // The cancel is a blocking call to the server, so it runs on the client's threads, never the caller's: the driver opens the cancel's socket on whichever thread cancels.
+    @Test
+    fun `cancelling a call runs the cancel on the client's threads`() = test(timeout = 30.seconds) {
+
+        val clientThreads = Executors.newThreadPerTaskExecutor(Thread.ofVirtual().name(CLIENT_THREAD, 0).factory())
+        val options = postgres.connectionOptions().let { it.copy(schemeLessURI = URI("${it.schemeLessURI}?socketFactory=${RecordingSocketFactory::class.java.name}")) }
+        SqlClient.of(options, SqlClientSettings(poolInitialSize = PoolInitialSize.Configured(1)), clientName(), clientThreads.asCoroutineDispatcher()).use { client ->
+            client.update("SELECT 1")
+            RecordingSocketFactory.openedBy.clear()
+
+            withTimeoutOrNull(300.milliseconds) { client.update("SELECT pg_sleep(30)") }
+
+            assertThat(RecordingSocketFactory.openedBy.toList()).isNotEmpty()
+            assertThat(RecordingSocketFactory.openedBy.filterNot { it.startsWith(CLIENT_THREAD) }).isEmpty()
+        }
+    }
+
+    // A caller cancelled just as its scope's connection is handed over takes it from the hand-over and returns it to the pool: its resumption waits on a held dispatcher while the task hands the connection over.
+    @Test
+    fun `cancelling a caller just as its scope's connection is handed over`() = test(timeout = 30.seconds) {
+
+        val name = clientName()
+        val clientTasks = HoldableExecutor()
+        val callerTasks = HoldableExecutor()
+        SqlClient.of(postgres.connectionOptions(), SqlClientSettings(poolMaximumSize = PoolMaximumSize.Configured(1), poolInitialSize = PoolInitialSize.Configured(1)), name, clientTasks.asCoroutineDispatcher()).use { client ->
+            clientTasks.hold()
+            val caller = launch(callerTasks.asCoroutineDispatcher()) { client.withConnection { } }
+            delay(200.milliseconds)
+            callerTasks.hold()
+            clientTasks.release()
+            awaitUntil { observer.sessionsOf(name, states = setOf("idle")) == 1L }
+            delay(200.milliseconds)
+            caller.cancel()
+            callerTasks.release()
+            caller.join()
+
+            assertThat(caller.isCancelled).isEqualTo(true)
+            client.holdEveryConnection(1)
+        }
+    }
+
+    // A one-hop call whose task the dispatcher refuses fails, rather than waiting for a connection nobody acquires.
+    @Test
+    fun `calling through a dispatcher that refuses the call's task`() = test(timeout = 30.seconds) {
+
+        val refusing = Executor { throw RejectedExecutionException("this dispatcher runs nothing") }.asCoroutineDispatcher()
+        SqlClient.of(postgres.connectionOptions(), SqlClientSettings(poolInitialSize = PoolInitialSize.Configured(1)), clientName(), refusing).use { client ->
+            val call = supervisorScope { async { client.update("SELECT 1") }.also { withTimeout(5.seconds) { it.join() } } }
+
+            assertThat(call.getCompletionExceptionOrNull()).isNotNull()
+        }
+    }
+
+    // The commit is never cancelled midway, so a caller cancelled during it still commits.
+    @Test
+    fun `cancelling a caller while its commit is slow`() = test(timeout = 30.seconds) {
+
+        val table = table()
+        val name = clientName()
+        postgres.relay().use { relay ->
+            postgres.newSqlClient(name, options = postgres.optionsThrough(relay)).use { client ->
+                val committing = launch {
+                    client.inTransaction {
+                        update("INSERT INTO $table VALUES (1)")
+                        relay.sending = LoopbackRelay.Pace.EachChunkAfter(1.seconds)
+                    }
+                }
+                delay(300.milliseconds)
+                committing.cancelAndJoin()
+                relay.sending = LoopbackRelay.Pace.AtOnce
+
+                awaitUntil { observer.sessionsOf(name) == 0L }
+            }
+        }
+        assertThat(rowsOf(table)).containsExactly(1)
+    }
+
+    // Interrupting a pool's check of an idle connection closes a healthy socket; the client never interrupts it, so the connection stays open.
+    @Test
+    fun `cancelling a caller while the pool checks the idle connection it's about to lend`() = test(timeout = 30.seconds) {
+
+        val name = clientName()
+        postgres.relay().use { relay ->
+            postgres.newSqlClient(name, options = postgres.optionsThrough(relay), settings = SqlClientSettings(poolMaximumSize = PoolMaximumSize.Configured(1), poolInitialSize = PoolInitialSize.Configured(1))).use { client ->
+                client.update("SELECT 1")
+                delay(700.milliseconds)
+                relay.sending = LoopbackRelay.Pace.EachChunkAfter(500.milliseconds)
+                val caller = launch { client.update("SELECT 1") }
+                delay(200.milliseconds)
+                caller.cancelAndJoin()
+                relay.sending = LoopbackRelay.Pace.AtOnce
+                delay(1.seconds)
+
+                assertThat(observer.sessionsOf(name, states = setOf("idle", "active"))).isEqualTo(1L)
+                assertThat(relay.openConnections).isEqualTo(1)
+            }
+        }
+    }
+
+    @AfterAll
+    fun stop() {
+
+        observer.close()
+        postgres.stop()
+    }
+
+    private fun clientName() = Name("sql-cancellation-tests-${names.incrementAndGet()}")
+
+    // Runs its tasks on virtual threads, except while held, when it queues them until released.
+    private class HoldableExecutor : Executor {
+
+        private val queued = ArrayDeque<Runnable>()
+        private val threads = Executors.newVirtualThreadPerTaskExecutor()
+        private var held = false
+
+        @Synchronized fun hold() {
+            held = true
+        }
+
+        @Synchronized fun release() {
+            held = false
+            while (queued.isNotEmpty()) threads.execute(queued.removeFirst())
+        }
+
+        @Synchronized override fun execute(task: Runnable) {
+            if (held) queued.addLast(task) else threads.execute(task)
+        }
+    }
+
+    private companion object {
+        // The most connections a container's client holds: its initial size is 1, so its maximum is derived, 10.
+        const val CONTAINER_CLIENT_MAXIMUM = 10
+
+        // What the client's own threads are named, in the test that checks where its cancel runs.
+        const val CLIENT_THREAD = "sql-client-thread-"
+    }
+
+    private suspend fun table(): String = "numbers_${names.incrementAndGet()}".also { observer.update("CREATE TABLE $it (n INT)") }
+
+    private suspend fun rowsOf(table: String) = observer.query("SELECT n FROM $table ORDER BY n", emptyList(), RowLimit.of(100)) { it.getValue<Int>("n") }.toList()
+
+    private suspend inline fun <T> SqlClient.use(block: (SqlClient) -> T): T = try { block(this) } finally { withContext(NonCancellable) { close() } }
+}

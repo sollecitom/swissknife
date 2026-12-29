@@ -32,18 +32,6 @@ class SqlConnectionOptionsTests {
         }
 
         @Test
-        fun `r2dbc URI is correctly generated`() {
-
-            val options = SqlConnectionOptions(
-                schemeLessURI = URI("postgresql://localhost:5432/mydb"),
-                user = Name("admin"),
-                password = Password("secret")
-            )
-
-            assertThat(options.r2dbcURI).isEqualTo(URI("r2dbc:postgresql://localhost:5432/mydb"))
-        }
-
-        @Test
         fun `URI with custom scheme`() {
 
             val options = SqlConnectionOptions(
