@@ -92,11 +92,23 @@ sealed class Topic(val persistent: Boolean, val namespace: Namespace, val name: 
         fun nonPersistent(name: Name, namespace: Namespace = Namespace.default): Topic = NonPersistent(namespace, name)
     }
 
-    @JvmInline
-    value class Partition(val index: Int) {
+    /** A partition of a topic: the unit of order and of assignment within it, named by an [id] unique within its topic. Equal when the ids are. */
+    class Partition private constructor(val id: Long) {
 
-        init {
-            require(index >= 0)
+        override fun equals(other: Any?) = this === other || other is Partition && id == other.id
+
+        override fun hashCode() = id.hashCode()
+
+        override fun toString() = "Partition($id)"
+
+        companion object {
+
+            /** The partition with [id]. Refuses a negative id. */
+            fun of(id: Long): Partition {
+
+                require(id >= 0) { "A partition's id is never negative: $id" }
+                return Partition(id)
+            }
         }
     }
 }

@@ -5,9 +5,11 @@ import assertk.assertions.isEqualTo
 import assertk.assertions.isFalse
 import assertk.assertions.isFailure
 import assertk.assertions.isInstanceOf
+import assertk.assertions.isNotEqualTo
 import assertk.assertions.isNotNull
 import assertk.assertions.isTrue
 import sollecitom.libs.swissknife.core.domain.text.Name
+import sollecitom.libs.swissknife.kotlin.extensions.throwables.catchingFailures
 import org.junit.jupiter.api.Nested
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.TestInstance
@@ -209,19 +211,26 @@ class TopicTests {
     inner class Partition {
 
         @Test
-        fun `creating a valid partition`() {
+        fun `a partition holds its id`() {
 
-            val partition = Topic.Partition(0)
+            val partition = Topic.Partition.of(0)
 
-            assertThat(partition.index).isEqualTo(0)
+            assertThat(partition.id).isEqualTo(0L)
         }
 
         @Test
-        fun `creating a partition with negative index`() {
+        fun `a negative id is refused`() {
 
-            val result = runCatching { Topic.Partition(-1) }
+            val result = catchingFailures { Topic.Partition.of(-1) }
 
             assertThat(result).isFailure().isInstanceOf<IllegalArgumentException>()
+        }
+
+        @Test
+        fun `partitions are equal when their ids are`() {
+
+            assertThat(Topic.Partition.of(7)).isEqualTo(Topic.Partition.of(7))
+            assertThat(Topic.Partition.of(7)).isNotEqualTo(Topic.Partition.of(8))
         }
     }
 

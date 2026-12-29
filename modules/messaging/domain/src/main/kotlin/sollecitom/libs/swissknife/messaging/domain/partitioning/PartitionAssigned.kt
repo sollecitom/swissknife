@@ -1,8 +1,11 @@
 package sollecitom.libs.swissknife.messaging.domain.partitioning
 
-import sollecitom.libs.swissknife.core.domain.position.Index
+/** [topicPartition] was assigned to the consumer named [consumerName]. Equal when both are. */
+class PartitionAssigned(override val topicPartition: TopicPartition, override val consumerName: String) : PartitionAssignmentChange {
 
-data class PartitionAssigned(override val topicPartition: TopicPartition, override val consumerName: String) : PartitionAssignmentChange {
+    override fun equals(other: Any?) = this === other || other is PartitionAssigned && topicPartition == other.topicPartition && consumerName == other.consumerName
 
-    constructor(partitionIndex: Index, topic: String, consumerName: String) : this(TopicPartition(topic, partitionIndex), consumerName)
+    override fun hashCode() = 31 * topicPartition.hashCode() + consumerName.hashCode()
+
+    override fun toString() = "PartitionAssigned(topicPartition=$topicPartition, consumerName=$consumerName)"
 }
