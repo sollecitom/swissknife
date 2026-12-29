@@ -3,10 +3,8 @@ package sollecitom.libs.swissknife.sql.postgres.access
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
-import kotlinx.coroutines.withContext
 import org.postgresql.core.BaseConnection
 import org.postgresql.core.TransactionState
 import java.sql.Connection
@@ -41,8 +39,8 @@ internal class HeldConnection(val connection: Connection, private val tasks: Cor
         }
     }
 
-    /** Runs [work] alone on this connection, to its end, on [lastSteps], the client's threads or Dispatchers.IO should they refuse it: for the steps that end a scope. */
-    suspend fun <RESULT> finalStep(work: (Connection) -> RESULT): RESULT = withContext(NonCancellable) { mutex.withLock { toTheEnd(lastSteps) { work(connection) } } }
+    /** Runs [work] alone on this connection, to its end, on [lastSteps], the client's threads or Dispatchers.IO should they refuse it: for the steps that end a scope. The lock is taken there too, so a contended lock's resumption can't be refused either. */
+    suspend fun <RESULT> finalStep(work: (Connection) -> RESULT): RESULT = toTheEnd(lastSteps) { mutex.withLock { work(connection) } }
 
     /** Ends the scope holding this connection, after any step in flight, and returns the connection to the pool. */
     suspend fun release() = finalStep { connection ->

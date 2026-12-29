@@ -4,6 +4,7 @@ import sollecitom.libs.swissknife.kotlin.failure.policy.suspendCatchingFailures
 import sollecitom.libs.swissknife.sql.postgres.access.SqlClientSettings.PoolInitialSize
 import sollecitom.libs.swissknife.sql.postgres.access.SqlClientSettings.PoolMaximumSize
 import assertk.assertThat
+import assertk.assertions.contains
 import assertk.assertions.containsExactly
 import assertk.assertions.doesNotContain
 import assertk.assertions.isEmpty
@@ -315,6 +316,7 @@ class SqlCancellationTests {
 
             val failure = assertThat(call.getCompletionExceptionOrNull()).isNotNull()
             failure.isInstanceOf<IllegalStateException>()
+            failure.transform { it.message.orEmpty() }.contains("dispatcher")
             failure.transform { generateSequence(it, Throwable::cause).any { cause -> cause is RejectedExecutionException } }.isEqualTo(true)
             client.holdEveryConnection(1)
         }
@@ -381,8 +383,9 @@ class SqlCancellationTests {
     @Test
     fun `ending a scope and a stream after the client's executor shut down`() = test(timeout = 30.seconds) {
 
+        val name = clientName()
         val executor = Executors.newVirtualThreadPerTaskExecutor()
-        SqlClient.of(postgres.connectionOptions(), SqlClientSettings(poolInitialSize = PoolInitialSize.Configured(1), fetchSize = 2), clientName(), executor.asCoroutineDispatcher()).use { client ->
+        SqlClient.of(postgres.connectionOptions(), SqlClientSettings(poolInitialSize = PoolInitialSize.Configured(1), fetchSize = 2), name, executor.asCoroutineDispatcher()).use { client ->
             val attempt = suspendCatchingFailures {
                 client.withConnection {
                     client.inTransaction { stream("SELECT n FROM generate_series(1, 10) AS n", emptyList()) { it.getValue<Int>("n") }.first { executor.shutdown(); true } }
@@ -390,6 +393,7 @@ class SqlCancellationTests {
             }
 
             assertThat(attempt).isSuccess()
+            assertThat(observer.sessionsOf(name, states = setOf("idle in transaction", "idle in transaction (aborted)"))).isEqualTo(0L)
         }
     }
 
