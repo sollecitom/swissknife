@@ -26,7 +26,8 @@ private fun JSONObject.isMagnitudeBelowOne(field: String): Boolean {
 
     val decimal = when (val value = opt(field)) {
         is BigDecimal -> value
-        is String -> value.toBigDecimalOrNull()
+        // Only a string in decimal or exponent notation can have a magnitude below one; any other is left to org.json, unparsed here.
+        is String -> value.takeIf { text -> text.any { it == '.' || it == 'e' || it == 'E' } }?.toBigDecimalOrNull()
         else -> null
     } ?: return false
     return decimal.precision() - decimal.scale() <= 0
