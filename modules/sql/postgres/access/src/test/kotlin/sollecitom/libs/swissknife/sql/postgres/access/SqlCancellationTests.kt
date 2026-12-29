@@ -7,6 +7,7 @@ import assertk.assertThat
 import assertk.assertions.containsExactly
 import assertk.assertions.isEmpty
 import assertk.assertions.isEqualTo
+import assertk.assertions.isInstanceOf
 import assertk.assertions.isNotEmpty
 import assertk.assertions.isLessThan
 import assertk.assertions.isNotNull
@@ -298,15 +299,44 @@ class SqlCancellationTests {
         }
     }
 
-    // A one-hop call whose task the dispatcher refuses fails, rather than waiting for a connection nobody acquires.
-    @Test
-    fun `calling through a dispatcher that refuses the call's task`() = test(timeout = 30.seconds) {
+    // A call whose task the dispatcher refuses fails, saying so, rather than waiting for a task that never runs or looking like the caller's own cancellation: a one-hop call, a scope's acquisition, and a step on a held connection.
+    @ParameterizedTest
+    @EnumSource(RefusedTask::class)
+    fun `calling through a dispatcher that refuses the call's task`(refused: RefusedTask) = test(timeout = 30.seconds) {
 
-        val refusing = Executor { throw RejectedExecutionException("this dispatcher runs nothing") }.asCoroutineDispatcher()
-        SqlClient.of(postgres.connectionOptions(), SqlClientSettings(poolInitialSize = PoolInitialSize.Configured(1)), clientName(), refusing).use { client ->
-            val call = supervisorScope { async { client.update("SELECT 1") }.also { withTimeout(5.seconds) { it.join() } } }
+        val tasks = RefusableExecutor()
+        SqlClient.of(postgres.connectionOptions(), SqlClientSettings(poolInitialSize = PoolInitialSize.Configured(1)), clientName(), tasks.asCoroutineDispatcher()).use { client ->
+            val call = supervisorScope { async { refused.call(client, tasks) }.also { withTimeout(5.seconds) { it.join() } } }
 
-            assertThat(call.getCompletionExceptionOrNull()).isNotNull()
+            assertThat(call.getCompletionExceptionOrNull()).isNotNull().isInstanceOf<IllegalStateException>()
+        }
+    }
+
+    // Which task the dispatcher refuses: each call refuses from its first task on, except the step, which refuses only once its scope holds a connection.
+    enum class RefusedTask(val call: suspend (SqlClient, RefusableExecutor) -> Unit) {
+        OneHop({ client, tasks -> tasks.refusing = true; client.update("SELECT 1") }),
+        Acquisition({ client, tasks -> tasks.refusing = true; client.withConnection { } }),
+        Step({ client, tasks ->
+            client.withConnection {
+                tasks.refusing = true
+                try {
+                    client.update("SELECT 1")
+                } finally {
+                    tasks.refusing = false
+                }
+            }
+        }),
+    }
+
+    // Runs its tasks on virtual threads, refusing every one while told to.
+    class RefusableExecutor : Executor {
+
+        @Volatile var refusing = false
+        private val threads = Executors.newVirtualThreadPerTaskExecutor()
+
+        override fun execute(task: Runnable) {
+            if (refusing) throw RejectedExecutionException("this dispatcher runs nothing")
+            threads.execute(task)
         }
     }
 

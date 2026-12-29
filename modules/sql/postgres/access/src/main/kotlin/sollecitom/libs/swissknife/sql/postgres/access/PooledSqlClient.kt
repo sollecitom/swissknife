@@ -175,7 +175,7 @@ internal class PooledSqlClient private constructor(private val pool: HikariDataS
         }
         // A task that ends before acquiring, even one the dispatcher refused and never ran, fails the wait for its connection, so the caller never waits for ever.
         // A task cancelled that way fails the caller as a failure, not a cancellation, which the caller's own coroutine would take as its own and swallow.
-        running.invokeOnCompletion { cause -> if (cause != null) acquired.completeExceptionally(if (cause is CancellationException) IllegalStateException("the client's dispatcher didn't run the call", cause) else cause) }
+        running.invokeOnCompletion { cause -> if (cause != null) acquired.completeExceptionally(cause.asCallerFailure()) }
         try {
             if (!acquiredInTime(acquired) && state.compareAndSet(OneHop.Acquiring, OneHop.Abandoned)) throw ConnectionNotAcquired(poolState())
             return running.await()
@@ -195,8 +195,11 @@ internal class PooledSqlClient private constructor(private val pool: HikariDataS
             val connection = pool.connection
             if (!slot.put(connection)) connection.close()
         }
+        // As for a one-hop call: a task the dispatcher refuses fails the caller, rather than looking like its cancellation.
+        val acquired = CompletableDeferred<Unit>()
+        acquiring.invokeOnCompletion { cause -> if (cause == null) acquired.complete(Unit) else acquired.completeExceptionally(cause.asCallerFailure()) }
         try {
-            val connection = if (acquiredInTime(acquiring)) slot.take() else slot.abandon() ?: throw ConnectionNotAcquired(poolState())
+            val connection = if (acquiredInTime(acquired)) slot.take() else slot.abandon() ?: throw ConnectionNotAcquired(poolState())
             return HeldConnection(connection, tasks, dispatcher)
         } catch (cancellation: CancellationException) {
             withContext(NonCancellable + dispatcher) { slot.abandon()?.close() }

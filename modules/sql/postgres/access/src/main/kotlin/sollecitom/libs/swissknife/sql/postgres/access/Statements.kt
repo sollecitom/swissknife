@@ -25,12 +25,13 @@ internal class SqlCall private constructor(val sql: String, val valueSets: List<
     }
 }
 
-/** At most [limit] rows of [call], each parsed while it's readable; the server sends at most one row past the cap, and one past it fails. */
+/** At most [limit] rows of [call], each parsed while it's readable; the server sends at most one row past the cap, and one past it fails. Each move to a row is cancellable through the session, should it fetch. */
 internal fun <ROW> Connection.boundedRead(statements: StatementRegistry, call: SqlCall, limit: RowLimit, parse: RowParser<ROW>, insideATransaction: Boolean): List<ROW> = statements.register(prepareStatement(call.sql)).use { statement ->
     statement.maxRows = limit.maximum + 1
     call.bindTo(statement, call.valueSets.single())
     statement.executeQuery().use { results ->
-        results.parsedRows(parse, maximum = limit.maximum).also { if (results.next()) throw SqlAccessFailure.RowLimitExceeded(limit, insideATransaction) }
+        val advance = { statements.fetching(this) { results.next() } }
+        results.parsedRows(parse, maximum = limit.maximum, advance = advance).also { if (advance()) throw SqlAccessFailure.RowLimitExceeded(limit, insideATransaction) }
     }
 }
 

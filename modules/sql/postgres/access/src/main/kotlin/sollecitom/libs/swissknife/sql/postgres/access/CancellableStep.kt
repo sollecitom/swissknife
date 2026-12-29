@@ -1,6 +1,7 @@
 package sollecitom.libs.swissknife.sql.postgres.access
 
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
@@ -68,8 +69,10 @@ internal suspend fun <RESULT> CoroutineScope.cancellableStep(dispatcher: Corouti
         if (!claimed.compareAndSet(false, true)) throw CancellationException("the caller left before the step started")
         work(statements)
     }
+    val outcome = CompletableDeferred<RESULT>()
+    running.invokeOnCompletion { cause -> if (cause == null) outcome.complete(running.getCompleted()) else outcome.completeExceptionally(cause.asCallerFailure()) }
     try {
-        return running.await()
+        return outcome.await()
     } catch (cancellation: CancellationException) {
         if (claimed.compareAndSet(false, true)) throw cancellation
         withContext(NonCancellable + dispatcher) { running.cancellingUntilDone(statements) }
@@ -77,6 +80,12 @@ internal suspend fun <RESULT> CoroutineScope.cancellableStep(dispatcher: Corouti
         throw cancellation
     }
 }
+
+/**
+ * What a task's failure is to its caller: the failure itself, or, for a task cancelled though its caller wasn't, which happens only when the dispatcher refuses it and it never runs,
+ * a failure saying so: a cancellation would be taken by the caller's own coroutine as its own, and swallowed.
+ */
+internal fun Throwable.asCallerFailure(): Throwable = if (this is CancellationException) IllegalStateException("the client's dispatcher didn't run the call", this) else this
 
 /** Cancels [statements]' driver call, again every CANCEL_RETRY, until this step returns. */
 internal suspend fun Deferred<*>.cancellingUntilDone(statements: StatementRegistry) {
