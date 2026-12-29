@@ -41,6 +41,17 @@ class PulsarScalableTopicRefusalTests {
         assertThat(result).isFailure().isInstanceOf<IllegalArgumentException>().transform { it.message }.isNotNull().contains("topic://public/default/orders")
     }
 
+    @Test
+    fun `producing to a topic of an unrecognised kind is refused by name before connecting`() {
+
+        val unrecognised = Topic.parse("future://public/default/orders", unrecognisedKinds = Topic.UnrecognisedKinds.Keep)
+        val producer = unreachable.newMessageProducer(Name("producer"), unrecognised, Schema.STRING)
+
+        val result = catchingFailures { runBlocking { producer.produce(outboundMessage(key = "key", value = "value")) } }
+
+        assertThat(result).isFailure().isInstanceOf<IllegalArgumentException>().transform { it.message }.isNotNull().contains("future://public/default/orders")
+    }
+
     @AfterAll
     fun closeClient() = unreachable.close()
 }

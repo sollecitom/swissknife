@@ -35,6 +35,25 @@ class Topic private constructor(val kind: Kind, val namespace: Namespace, val na
             override val protocol = Name("topic")
         }
 
+        /** A kind a later version knows and this one doesn't, kept by its [protocol]; met only when reading another message's lineage. Equal when the protocols are. */
+        class Unrecognised private constructor(override val protocol: Name) : Kind {
+
+            override fun equals(other: Any?) = this === other || other is Unrecognised && protocol == other.protocol
+
+            override fun hashCode() = protocol.hashCode()
+
+            override fun toString() = "Unrecognised(${protocol.value})"
+
+            internal companion object {
+
+                fun of(protocol: Name): Unrecognised {
+
+                    require(Kind.known.none { it.protocol == protocol }) { "Protocol '${protocol.value}' names a known kind" }
+                    return Unrecognised(protocol)
+                }
+            }
+        }
+
         companion object {
 
             /** Every kind this version knows. */
@@ -43,6 +62,16 @@ class Topic private constructor(val kind: Kind, val namespace: Namespace, val na
             /** The kind whose protocol is [protocol]. Refuses a protocol no known kind has, naming the accepted ones. */
             internal fun withProtocol(protocol: Name): Kind = known.firstOrNull { it.protocol == protocol } ?: error("Unknown topic protocol '${protocol.value}': accepts ${known.joinToString { "'${it.protocol.value}'" }}")
         }
+    }
+
+    /** What parsing does with a protocol no known kind has. */
+    enum class UnrecognisedKinds {
+
+        /** Refuses it, naming the accepted protocols. */
+        Refuse,
+
+        /** Keeps it as [Kind.Unrecognised]: only for reading another message's lineage, which a later version may have written. */
+        Keep
     }
 
     data class Namespace(val tenant: Name, val name: Name) {
@@ -59,22 +88,29 @@ class Topic private constructor(val kind: Kind, val namespace: Namespace, val na
 
         internal const val SEPARATOR = '/'
         private const val EXPECTED_PARTS_COUNT = 5
-        private val PROTOCOL_GROUP = Kind.known.joinToString(separator = "|", prefix = "(", postfix = ")") { it.protocol.value }
+        private const val PROTOCOL_GROUP = "([a-z][a-z0-9+.\\-]*)"
         private const val TENANT_GROUP = "([\\w.=:\\-]+)"
         private const val NAMESPACE_GROUP = "([\\w.=:\\-]+)"
         private const val NAME_GROUP = "([\\w.=:\\-]+)"
-        private val PATTERN = "$PROTOCOL_GROUP://$TENANT_GROUP/$NAMESPACE_GROUP/$NAME_GROUP"
+        private const val PATTERN = "$PROTOCOL_GROUP://$TENANT_GROUP/$NAMESPACE_GROUP/$NAME_GROUP"
         private val compiled by lazy { Pattern.compile(PATTERN) }
 
-        /** Parses a topic's full name, `<protocol>://<tenant>/<namespace>/<name>`. Refuses a protocol no known kind has, a part containing `-:TOPIC:` or `-:ID:`, and anything else that doesn't match. */
-        fun parse(rawTopic: String): Topic {
+        /**
+         * Parses a topic's full name, `<protocol>://<tenant>/<namespace>/<name>`. Refuses anything that doesn't match, a part containing `-:TOPIC:` or `-:ID:`, and a protocol no known kind has unless [unrecognisedKinds] keeps it.
+         * Keeping it is only for reading another message's lineage: producing to or consuming from such a topic is refused.
+         */
+        fun parse(rawTopic: String, unrecognisedKinds: UnrecognisedKinds = UnrecognisedKinds.Refuse): Topic {
 
             require(rawTopic.count { it == SEPARATOR } < EXPECTED_PARTS_COUNT) { "Invalid topic. Maximum $EXPECTED_PARTS_COUNT parts are expected." }
             val matcher = compiled.matcher(rawTopic)
             if (!matcher.matches()) {
                 error("Topic format '$rawTopic' does not match the expected pattern $PATTERN")
             }
-            val kind = Kind.withProtocol(matcher.group(1).let(::Name))
+            val protocol = matcher.group(1).let(::Name)
+            val kind = when (unrecognisedKinds) {
+                UnrecognisedKinds.Refuse -> Kind.withProtocol(protocol)
+                UnrecognisedKinds.Keep -> Kind.known.firstOrNull { it.protocol == protocol } ?: Kind.Unrecognised.of(protocol)
+            }
             val namespace = Namespace(tenant = matcher.group(2).let(::Name), name = matcher.group(3).let(::Name))
             val topicName = matcher.group(4).let(::Name)
             return of(kind, namespace, topicName)

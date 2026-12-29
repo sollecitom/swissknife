@@ -153,6 +153,34 @@ class TopicTests {
         }
 
         @Test
+        fun `a protocol no known kind has is refused by default`() {
+
+            val result = catchingFailures { Topic.parse("future://tenant/namespace/orders") }
+
+            assertThat(result).isFailure().isInstanceOf<IllegalStateException>()
+        }
+
+        @Test
+        fun `a protocol no known kind has is kept when asked, equal by protocol`() {
+
+            val topic = Topic.parse("future://tenant/namespace/orders", unrecognisedKinds = Topic.UnrecognisedKinds.Keep)
+
+            assertThat(topic.kind).isInstanceOf<Topic.Kind.Unrecognised>()
+            assertThat(topic.protocol).isEqualTo(Name("future"))
+            assertThat(topic.fullName).isEqualTo(Name("future://tenant/namespace/orders"))
+            assertThat(topic).isEqualTo(Topic.parse("future://tenant/namespace/orders", unrecognisedKinds = Topic.UnrecognisedKinds.Keep))
+            assertThat(topic).isNotEqualTo(Topic.parse("later://tenant/namespace/orders", unrecognisedKinds = Topic.UnrecognisedKinds.Keep))
+        }
+
+        @Test
+        fun `a known protocol is read as its kind even when unknown ones are kept`() {
+
+            val topic = Topic.parse("topic://tenant/namespace/orders", unrecognisedKinds = Topic.UnrecognisedKinds.Keep)
+
+            assertThat(topic.kind).isEqualTo(Topic.Kind.Scalable)
+        }
+
+        @Test
         fun `parsing a topic with underscores in its tenant, namespace and name`() {
 
             val rawTopic = "persistent://my_tenant/my_namespace/my_topic"
