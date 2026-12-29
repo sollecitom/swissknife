@@ -13,12 +13,23 @@ fun JSONObject.getLongOrNull(field: String): Long? = wholeNumberOrNull(field, Lo
 fun JSONObject.getRequiredLong(field: String): Long = getLongOrNull(field) ?: missingField(field)
 
 // org.json truncates a decimal to an integer outside its own catch, so a value too small for that throws an ArithmeticException.
-fun JSONObject.getBigIntegerOrNull(field: String): BigInteger? = try {
+// A decimal whose magnitude is below one truncates to zero; answered first, since org.json's truncation of one like 1e-600000000 builds a power of ten for minutes.
+fun JSONObject.getBigIntegerOrNull(field: String): BigInteger? = if (isMagnitudeBelowOne(field)) BigInteger.ZERO else try {
     getBigInteger(field)
 } catch (_: JSONException) {
     null
 } catch (_: ArithmeticException) {
     null
+}
+
+private fun JSONObject.isMagnitudeBelowOne(field: String): Boolean {
+
+    val decimal = when (val value = opt(field)) {
+        is BigDecimal -> value
+        is String -> value.toBigDecimalOrNull()
+        else -> null
+    } ?: return false
+    return decimal.precision() - decimal.scale() <= 0
 }
 fun JSONObject.getRequiredBigInteger(field: String): BigInteger = getBigIntegerOrNull(field) ?: missingField(field)
 
