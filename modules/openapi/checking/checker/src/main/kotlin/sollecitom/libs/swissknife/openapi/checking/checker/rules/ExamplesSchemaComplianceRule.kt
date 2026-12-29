@@ -82,11 +82,9 @@ class ExamplesSchemaComplianceRule(private val mediaTypesToCheck: Set<String>, p
     private fun Parameter.jsonSchemaViolations() = examplesWithSchema.mapNotNull { example -> example.applicationJsonSchemaViolations() }.toSet()
 
     context(apiLocation: OpenApiLocation)
-    private fun MediaTypeWithName.violations(): Set<ComplianceRule.Result.Violation<OpenAPI>> = when (name) {
-        APPLICATION_JSON -> {
-            examplesWithSchema.mapNotNull { example -> example.applicationJsonSchemaViolations() }.toSet()
-        }
-
+    // A structured JSON media type (RFC 6839), such as application/problem+json, holds JSON like application/json.
+    private fun MediaTypeWithName.violations(): Set<ComplianceRule.Result.Violation<OpenAPI>> = when {
+        name == APPLICATION_JSON || name.endsWith(JSON_SUFFIX) -> examplesWithSchema.mapNotNull { example -> example.applicationJsonSchemaViolations() }.toSet()
         else -> emptySet() // other media types aren't supported yet
     }
 
@@ -229,6 +227,7 @@ class ExamplesSchemaComplianceRule(private val mediaTypesToCheck: Set<String>, p
     companion object {
         const val defaultJsonSchemasDirectory = "schemas/json"
         private const val APPLICATION_JSON = "application/json"
+        private const val JSON_SUFFIX = "+json"
 
         private val validationPath = listOf("validation")
     }
