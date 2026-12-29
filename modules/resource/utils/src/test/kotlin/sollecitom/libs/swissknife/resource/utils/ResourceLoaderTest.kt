@@ -65,7 +65,7 @@ private class ResourceLoaderTest {
 
         val url = ResourceLoader.resolveOrNull(fileName)
 
-        assertThat(url).isEqualTo(ResourceLoader.resolve(fileName))
+        assertThat(url?.readText()).isEqualTo(fileContent)
     }
 
     @Test
