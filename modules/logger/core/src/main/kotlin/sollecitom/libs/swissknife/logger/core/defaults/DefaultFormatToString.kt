@@ -12,7 +12,7 @@ object DefaultFormatToString : FormatLogEntry<String> {
 
     override fun invoke(entry: LogEntry): String {
         val errorStackTrace = entry.error?.stackTraceText()?.withUnixLineEndings()
-        return "[${entry.level.formatted()}] ${entry.timestamp} (${entry.threadName.escaped()}) - ${entry.loggerName.escaped()}: ${entry.message.withinOneEntry()} ${entry.context.formatted()}${errorStackTrace?.let { "\n${it.escaped().prependIndent()}" } ?: ""}"
+        return "[${entry.level.formatted()}] ${entry.timestamp} (${entry.threadName.onOneLine()}) - ${entry.loggerName.onOneLine()}: ${entry.message.withinOneEntry()} ${entry.context.formatted()}${errorStackTrace?.let { "\n${it.escaped().prependIndent()}" } ?: ""}"
     }
 
     // A message can carry untrusted text: later lines are indented so none can pass for a new entry, and characters that rewrite a terminal or a line are escaped first.
@@ -20,6 +20,9 @@ object DefaultFormatToString : FormatLogEntry<String> {
 
     // A stack trace ends its lines with the platform's separator; on a CRLF platform the carriage returns are line endings, not content to escape.
     private fun String.withUnixLineEndings(): String = replace("\r\n", "\n")
+
+    // A field that stays on the entry's first line, such as the thread's name, escapes line breaks and tabs too.
+    private fun String.onOneLine(): String = escaped().replace("\n", "\\u000a").replace("\t", "\\u0009")
 
     // A failure's text can carry untrusted content too, such as what a parser refused, so it's escaped the same way.
     private fun String.escaped(): String = replace(rewritingCharacters) { "\\u%04x".format(it.value[0].code) }

@@ -88,6 +88,18 @@ class DefaultFormatToStringTests {
     }
 
     @Test
+    fun `line breaks and tabs in the thread and logger names are escaped`() {
+
+        val forged = "worker\n[ERROR] forged\tentry"
+        val entry = LogEntry(loggerName = forged, message = "message", threadName = forged, timestamp = Instant.fromEpochSeconds(0), error = null, level = LoggingLevel.INFO, context = LoggingContext.Empty)
+
+        val formatted = DefaultFormatToString(entry)
+
+        assertThat(formatted).doesNotContain("\n")
+        assertThat(formatted).contains("(worker\\u000a[ERROR] forged\\u0009entry) - worker\\u000a[ERROR] forged\\u0009entry:")
+    }
+
+    @Test
     fun `a stack trace printed with CRLF line endings`() {
 
         val formatted = DefaultFormatToString(entry(message = "failed", error = PrintedWithCrlf()))
