@@ -1,4 +1,4 @@
-package sollecitom.libs.swissknife.kotlin.extensions.throwables
+package sollecitom.libs.swissknife.kotlin.failure.policy
 
 import assertk.assertThat
 import assertk.assertions.isSameInstanceAs

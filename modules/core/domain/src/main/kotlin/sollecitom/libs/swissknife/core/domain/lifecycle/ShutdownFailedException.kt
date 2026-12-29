@@ -11,6 +11,6 @@ class ShutdownFailedException internal constructor(failures: List<FailureToStop>
 }
 
 /** A component that failed to stop, by the name it logged under, and why. */
-internal class FailureToStop(val componentName: String, val cause: Exception)
+internal class FailureToStop(val componentName: String, val cause: Throwable)
 
 private fun List<FailureToStop>.message() = "failed to stop ${joinToString { it.componentName }}"

@@ -247,6 +247,17 @@ class ReadinessProbesTests {
     }
 
     @Test
+    fun `a check that isn't implemented yet beside one that passes`() = runTest {
+
+        val unfinished = readinessAware("unfinished broker") { TODO("check the broker") }
+        val ready = readinessAware("ready broker") { ReadinessCheckResult.Passed }
+
+        val results = probesOf(unfinished, ready).use { probes -> probes.check().map { it.result } }
+
+        assertThat(results).containsExactly(ReadinessCheckResult.Failed("readiness check of 'unfinished broker' threw NotImplementedError"), ReadinessCheckResult.Passed)
+    }
+
+    @Test
     fun `closing the probes while a check is in flight`() = runTest {
 
         val cancelled = CompletableDeferred<Unit>()

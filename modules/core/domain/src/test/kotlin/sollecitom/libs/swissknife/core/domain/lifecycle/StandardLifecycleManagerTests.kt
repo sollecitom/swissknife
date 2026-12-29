@@ -11,10 +11,12 @@ import assertk.assertions.messageContains
 import assertk.assertions.single
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.TestInstance
@@ -22,6 +24,7 @@ import org.junit.jupiter.api.TestInstance.Lifecycle.PER_CLASS
 import sollecitom.libs.swissknife.logger.test.utils.hasMessagesContaining
 import sollecitom.libs.swissknife.logger.test.utils.withCapturedLogs
 import sollecitom.libs.swissknife.test.utils.assertions.failedThrowing
+import java.util.concurrent.Executors
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.time.Duration.Companion.seconds
 
@@ -43,6 +46,42 @@ class StandardLifecycleManagerTests : LifecycleManager by LifecycleManager.stand
 
         assertThat(attempt).failedThrowing<ShutdownFailedException>()
         assertThat(later.stopped).isTrue()
+    }
+
+    @Test
+    fun `shutting down components when an earlier one isn't implemented yet`() = runTest {
+
+        val unfinished = UnfinishedComponent()
+        val later = StoppingComponent()
+
+        val attempt = runCatching {
+            stopAll {
+                unfinished.shutdown()
+                later.shutdown()
+            }
+        }
+
+        assertThat(attempt).failedThrowing<ShutdownFailedException>().suppressedFailures().single().isInstanceOf<NotImplementedError>()
+        assertThat(later.stopped).isTrue()
+    }
+
+    @Test
+    fun `shutting down a blocking component after one interrupted on another thread`() = runTest {
+
+        val interrupted = InterruptedElsewhereComponent()
+        val blocking = BlockingComponent()
+
+        val attempt = interrupted.use {
+            runCatching {
+                stopAll {
+                    interrupted.shutdown()
+                    blocking.shutdown()
+                }
+            }
+        }
+
+        assertThat(attempt).failedThrowing<ShutdownFailedException>().suppressedFailures().single().isInstanceOf<InterruptedException>()
+        assertThat(blocking.stopped).isTrue()
     }
 
     @Test
@@ -169,6 +208,33 @@ class StandardLifecycleManagerTests : LifecycleManager by LifecycleManager.stand
     private class FailingComponent(private val failure: Exception) : Stoppable {
 
         override suspend fun stop() = throw failure
+    }
+
+    private class UnfinishedComponent : Stoppable {
+
+        override suspend fun stop() = TODO("stop the component")
+    }
+
+    // Interrupted on a thread of its own, so the interruption reaches the shutdown from another thread than the one it happened on.
+    private class InterruptedElsewhereComponent : Stoppable, AutoCloseable {
+
+        private val ownThread = Executors.newSingleThreadExecutor().asCoroutineDispatcher()
+
+        override suspend fun stop() = withContext(ownThread) { throw InterruptedException("interrupted") }
+
+        override fun close() = ownThread.close()
+    }
+
+    // Blocks in an interruptible call, which fails at once if the shutdown's thread carries an interrupt flag.
+    private class BlockingComponent : Stoppable {
+
+        var stopped = false
+
+        override suspend fun stop() {
+
+            Thread.sleep(1)
+            stopped = true
+        }
     }
 
     private class AnotherFailingComponent(private val failure: Exception) : Stoppable {
