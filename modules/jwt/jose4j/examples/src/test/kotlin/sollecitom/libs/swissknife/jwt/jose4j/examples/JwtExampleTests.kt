@@ -30,6 +30,7 @@ import sollecitom.libs.swissknife.jwt.test.utils.newKeyPair
 import sollecitom.libs.swissknife.jwt.test.utils.newRSAJwtAudience
 import sollecitom.libs.swissknife.jwt.test.utils.newRandomMLDSAJwtIssuer
 import sollecitom.libs.swissknife.jwt.test.utils.newX25519JwtAudience
+import sollecitom.libs.swissknife.kotlin.extensions.throwables.catchingFailures
 import sollecitom.libs.swissknife.kotlin.extensions.time.truncatedToSeconds
 import sollecitom.libs.swissknife.test.utils.assertions.containsSameElementsAs
 import sollecitom.libs.swissknife.test.utils.assertions.failedThrowing
@@ -296,7 +297,7 @@ class JwtExampleTests : Generators by Generators.testProvider {
         val processor = newJwtProcessor(issuer.id, issuer.publicKey)
         val issuedJwt = validClaims(issuer.id.value).let(issuer::issueJwt)
 
-        val attempt = runCatching { processor.readAndVerify(issuedJwt, time = now() + 1.hours) }
+        val attempt = catchingFailures { processor.readAndVerify(issuedJwt, time = now() + 1.hours) }
 
         assertThat(attempt).failedThrowing<InvalidJwtException>()
     }
@@ -310,7 +311,7 @@ class JwtExampleTests : Generators by Generators.testProvider {
         val claims = validClaims(issuer.id.value) { it.setAudience(audience.id.value) }
         val issuedEncryptedJwt = issuer.issueEncryptedJwt(claims, audience, contentEncryptionAlgorithm = JwtContentEncryptionAlgorithm.AES_256_CBC_HMAC_SHA_512)
 
-        val attempt = runCatching { processor.readAndVerify(issuedEncryptedJwt, time = now() + 1.hours) }
+        val attempt = catchingFailures { processor.readAndVerify(issuedEncryptedJwt, time = now() + 1.hours) }
 
         assertThat(attempt).failedThrowing<InvalidJwtException>()
     }
