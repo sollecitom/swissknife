@@ -14,6 +14,7 @@ import org.json.JSONObject
 import org.junit.jupiter.api.Nested
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.TestInstance
+import org.junit.jupiter.api.Timeout
 import org.junit.jupiter.api.TestInstance.Lifecycle.PER_CLASS
 import kotlin.time.Clock
 import java.math.BigDecimal
@@ -578,11 +579,22 @@ class JsonExtensionsTests {
         }
 
         @Test
-        fun `a big integer far too small to be a whole number reads as absent`() {
+        fun `a big integer far too small to be a whole number truncates to zero`() {
 
             val tiny = JSONObject("""{"x": 1e-999999999}""")
 
-            assertThat(tiny.getBigIntegerOrNull("x")).isNull()
+            assertThat(tiny.getBigIntegerOrNull("x")).isEqualTo(BigInteger.ZERO)
+        }
+
+        @Test
+        @Timeout(5)
+        fun `a big integer whose truncation would take a huge power of ten truncates to zero at once`() {
+
+            val tiny = JSONObject("""{"x": 1e-600000000, "y": "1e-600000000", "z": -0.5}""")
+
+            assertThat(tiny.getBigIntegerOrNull("x")).isEqualTo(BigInteger.ZERO)
+            assertThat(tiny.getBigIntegerOrNull("y")).isEqualTo(BigInteger.ZERO)
+            assertThat(tiny.getBigIntegerOrNull("z")).isEqualTo(BigInteger.ZERO)
         }
 
         @Test
