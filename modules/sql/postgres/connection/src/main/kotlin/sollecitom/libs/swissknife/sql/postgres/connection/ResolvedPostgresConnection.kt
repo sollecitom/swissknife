@@ -62,7 +62,7 @@ class ResolvedPostgresConnection internal constructor(private val options: SqlCo
 
         /**
          * The connection at [options], whose opening is bounded by [settings], named [applicationName] in the server's sessions and logs unless the URL's `ApplicationName` names it.
-         * [defaultSslMode] is the TLS mode when the URL asks for none, neither `sslmode` nor `ssl=true`: whoever uses the connection decides it.
+         * [defaultSslMode] is the TLS mode when the URL asks for none, with no `sslmode`, and no `ssl` or `ssl=false`: whoever uses the connection decides it.
          * Refuses, naming every problem at once as a `ConfigurationRefused`, a URL query option that's refused, user information in the URL, and timeouts that contradict each other, each named as `<root>.…`.
          */
         fun of(options: SqlConnectionOptions, settings: PostgresConnectionSettings = PostgresConnectionSettings(), applicationName: Name, defaultSslMode: PostgresSslMode): ResolvedPostgresConnection {

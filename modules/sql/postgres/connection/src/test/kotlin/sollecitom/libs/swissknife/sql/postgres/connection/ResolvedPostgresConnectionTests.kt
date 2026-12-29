@@ -171,7 +171,7 @@ class ResolvedPostgresConnectionTests {
         fun `connecting past a silent host`() {
 
             SilentServer().use { silent ->
-                val dataSource = postgres.resolvedConnection(APPLICATION_NAME, defaultSslMode = PostgresSslMode.Prefer, options = optionsWithHosts(silent.address, postgres.address)).dataSource(NetworkTimeoutOnceOpen.None)
+                val dataSource = postgres.resolvedConnection(APPLICATION_NAME, defaultSslMode = ONE_TRY_PER_HOST, options = optionsWithHosts(silent.address, postgres.address)).dataSource(NetworkTimeoutOnceOpen.None)
 
                 val (attempt, took) = measureTimedValue { runCatching { dataSource.connection.use { } } }
 
@@ -184,7 +184,7 @@ class ResolvedPostgresConnectionTests {
         fun `connecting past a silent host with a TLS mode that tries each host twice`() {
 
             SilentServer().use { silent ->
-                val dataSource = postgres.resolvedConnection(APPLICATION_NAME, defaultSslMode = PostgresSslMode.Prefer, options = optionsWithHosts(silent.address, postgres.address, query = "sslmode=prefer")).dataSource(NetworkTimeoutOnceOpen.None)
+                val dataSource = postgres.resolvedConnection(APPLICATION_NAME, defaultSslMode = ONE_TRY_PER_HOST, options = optionsWithHosts(silent.address, postgres.address, query = "sslmode=prefer")).dataSource(NetworkTimeoutOnceOpen.None)
 
                 val (attempt, took) = measureTimedValue { runCatching { dataSource.connection.use { } } }
 
@@ -199,7 +199,7 @@ class ResolvedPostgresConnectionTests {
 
             postgres.relay().use { relay ->
                 relay.answering = LoopbackRelay.Answering.FirstBytesAfter(1500.milliseconds)
-                val dataSource = postgres.resolvedConnection(APPLICATION_NAME, defaultSslMode = PostgresSslMode.Prefer, options = optionsWithHosts(relay.address)).dataSource(NetworkTimeoutOnceOpen.None)
+                val dataSource = postgres.resolvedConnection(APPLICATION_NAME, defaultSslMode = ONE_TRY_PER_HOST, options = optionsWithHosts(relay.address)).dataSource(NetworkTimeoutOnceOpen.None)
                 dataSource.loginTimeout = 1
 
                 val attempt = runCatching { dataSource.connection.use { } }
@@ -214,7 +214,7 @@ class ResolvedPostgresConnectionTests {
             postgres.relay().use { relay ->
                 relay.answering = LoopbackRelay.Answering.Trickling(interval = 200.milliseconds)
                 val settings = PostgresConnectionSettings(connectionTimeout = 1.seconds, responseTimeout = 2.seconds, loginTimeout = 4.seconds)
-                val dataSource = postgres.resolvedConnection(APPLICATION_NAME, defaultSslMode = PostgresSslMode.Prefer, options = optionsWithHosts(relay.address), settings = settings).dataSource(NetworkTimeoutOnceOpen.None)
+                val dataSource = postgres.resolvedConnection(APPLICATION_NAME, defaultSslMode = ONE_TRY_PER_HOST, options = optionsWithHosts(relay.address), settings = settings).dataSource(NetworkTimeoutOnceOpen.None)
 
                 val (attempt, took) = measureTimedValue { runCatching { dataSource.connection.use { } } }
                 val attemptClosedItsConnection = runCatching { awaitUntil(within = 2.seconds) { relay.openConnections == 0 } }
@@ -264,6 +264,8 @@ class ResolvedPostgresConnectionTests {
         // A value a row holds, which only the server's detail line names.
         const val ROW_VALUE = "holder-named-only-in-the-detail"
         // The certificate and key the Postgres image ships for TLS.
+        // A default TLS mode that tries each host once, so the opening tests' timings count one response timeout per silent host.
+        val ONE_TRY_PER_HOST = PostgresSslMode.Disable
         const val SNAKEOIL_CERTIFICATE = "/etc/ssl/certs/ssl-cert-snakeoil.pem"
         const val SNAKEOIL_KEY = "/etc/ssl/private/ssl-cert-snakeoil.key"
         // The name the driver gives the threads its own connect executor starts.

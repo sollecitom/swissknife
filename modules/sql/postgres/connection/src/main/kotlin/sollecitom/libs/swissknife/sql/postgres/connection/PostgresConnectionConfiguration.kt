@@ -39,7 +39,7 @@ class PostgresConnectionConfiguration(val root: String, private val unknownKeys:
 
     /**
      * The connection configured in [environment], checked, and named [applicationName] in the server's sessions and logs unless the URL's `ApplicationName` names it.
-     * [defaultSslMode] is the TLS mode when the URL asks for none, neither `sslmode` nor `ssl=true`: whoever uses the connection decides it.
+     * [defaultSslMode] is the TLS mode when the URL asks for none, with no `sslmode`, and no `ssl` or `ssl=false`: whoever uses the connection decides it.
      * Refuses, naming every problem at once, a missing or invalid setting, a URL query option that's refused, user information in the URL, timeouts that contradict each other,
      * and a key under [root] that names no setting here if [unknownKeys] refuses them.
      */
