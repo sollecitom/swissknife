@@ -16,13 +16,12 @@ import org.junit.jupiter.api.AfterAll
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.TestInstance
 import org.junit.jupiter.api.TestInstance.Lifecycle.PER_CLASS
-import sollecitom.libs.swissknife.core.domain.text.Name
-import sollecitom.libs.swissknife.core.test.utils.text.random
 import sollecitom.libs.swissknife.pulsar.messaging.adapter.decoding.AvroDecodeStack.Companion.encoded
 import sollecitom.libs.swissknife.pulsar.messaging.adapter.decoding.AvroDecodeStack.Companion.schemaResource
 import sollecitom.libs.swissknife.pulsar.test.utils.admin
 import sollecitom.libs.swissknife.pulsar.test.utils.newPulsarContainer
 import java.time.Duration
+import java.util.UUID
 import org.apache.avro.Schema as AvroSchema
 import org.apache.avro.generic.GenericData as AvroData
 
@@ -135,11 +134,11 @@ class PulsarDecodingBrokerTests {
 
     private fun <VALUE, RESULT> receiving(topic: String, schema: Schema<VALUE>, decode: (Message<VALUE>) -> RESULT): RESULT {
 
-        val consumer = client.newStreamConsumer(schema).topic(topic).subscriptionName(Name.random().value).subscriptionInitialPosition(SubscriptionInitialPosition.EARLIEST).subscribe()
+        val consumer = client.newStreamConsumer(schema).topic(topic).subscriptionName(UUID.randomUUID().toString()).subscriptionInitialPosition(SubscriptionInitialPosition.EARLIEST).subscribe()
         return consumer.use { decode(it.receive(Duration.ofSeconds(30)) ?: error("No message arrived on $topic")) }
     }
 
-    private fun newScalableTopic(): String = "topic://public/default/${Name.random().value}".also { admin.scalableTopics().createScalableTopic(it, 1) }
+    private fun newScalableTopic(): String = "topic://public/default/${UUID.randomUUID().toString()}".also { admin.scalableTopics().createScalableTopic(it, 1) }
 
     private fun assertk.Assert<PulsarDecoding<*>>.isUndecodableAs(row: DecodeRow) = isInstanceOf<PulsarDecoding.Undecodable>().prop(PulsarDecoding.Undecodable::row).isEqualTo(row)
 
