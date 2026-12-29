@@ -7,6 +7,7 @@ readonly minimum_release_age_days=7
 adoptable_until_epoch_seconds=$(( $(date -u +%s) - minimum_release_age_days * 24 * 60 * 60 ))
 readonly tab=$'\t'
 readonly release_version_filter='^[0-9]+\.[0-9]+\.[0-9]+$'
+readonly digest_filter='^sha256:[0-9a-f]{64}$'
 
 echo "Checking for container image version updates..."
 
@@ -39,22 +40,24 @@ else
     utc_time() { date -u -r "$1" '+%Y-%m-%d %H:%M UTC'; }
 fi
 
+# Every line starts with "Holding back", which the workspace update collects into its summary.
 print_held_release() {
-    local key="$1" tag="$2" pushed_epoch_seconds="$3"
+    local release="$1" pushed_epoch_seconds="$2"
     if ! [[ "$pushed_epoch_seconds" =~ ^[0-9]+$ ]]; then
-        echo "  $key: holding back $tag (Docker Hub gives no push time, so its age is unknown)"
+        echo "Holding back container image $release (Docker Hub gives no push time, so its age is unknown)"
     else
-        echo "  $key: holding back $tag until $(utc_time $(( pushed_epoch_seconds + minimum_release_age_days * 24 * 60 * 60 ))) (pushed $(utc_time "$pushed_epoch_seconds"); minimum release age $minimum_release_age_days days)"
+        echo "Holding back container image $release until $(utc_time $(( pushed_epoch_seconds + minimum_release_age_days * 24 * 60 * 60 ))) (pushed $(utc_time "$pushed_epoch_seconds"); minimum release age $minimum_release_age_days days)"
     fi
 }
 
-# Sets release_tag and release_digest to the highest tag matching the filter that is either the current one or old enough,
-# and prints a line for each higher tag held back. The current tag always qualifies, so a tag adopted before the age rule
-# is never downgraded.
+# Sets release_tag, release_pushed and release_digest to the highest tag matching the filter that is either the current one
+# or old enough, and prints a line for each higher tag held back. The current tag always qualifies, so a tag adopted before
+# the age rule is never downgraded.
 resolve_release() {
     local key="$1" current="$2" repository="$3" filter="$4"
     local matching="" name pushed digest
     release_tag=""
+    release_pushed=""
     release_digest=""
 
     while IFS="$tab" read -r name pushed digest; do
@@ -71,6 +74,7 @@ resolve_release() {
         if [ "$name" = "$current" ] || is_old_enough "$pushed"; then
             if [ -z "$release_tag" ] || is_higher_version "$name" "$release_tag"; then
                 release_tag="$name"
+                release_pushed="$pushed"
                 release_digest="$digest"
             fi
         fi
@@ -78,7 +82,7 @@ resolve_release() {
 
     while IFS="$tab" read -r name pushed digest; do
         if is_higher_version "$name" "${release_tag:-$current}" && is_higher_version "$name" "$current" && ! is_old_enough "$pushed"; then
-            print_held_release "$key" "$name" "$pushed"
+            print_held_release "$key $name" "$pushed"
         fi
     done < <(printf '%s' "$matching" | sort -t "$tab" -k1,1Vr)
 }
@@ -88,60 +92,82 @@ append_workspace_event_if_configured() {
     bash "$workspace_root/scripts/append-workspace-event.sh" "$message"
 }
 
-update_version() {
-    local key="$1" current="$2" latest="$3"
-    if [ -z "$latest" ]; then
-        echo "  $key: $current (no matching tag is old enough)"
-    elif [ "$current" = "$latest" ]; then
-        echo "  $key: $current (up to date)"
-    elif [ "$(printf '%s\n%s\n' "$current" "$latest" | highest_version)" = "$current" ]; then
-        echo "  $key: kept $current (highest tag found was older: $latest)"
-    else
-        local message="$key: $current → $latest"
-        echo "  $message"
-        append_workspace_event_if_configured "$message"
-        sed -i '' "s/^$key=.*/$key=$latest/" "$props"
+# The value of the Kotlin string constant [name] in [file]; fails when the file declares none, so a renamed constant never
+# leaves an image unpinned without notice.
+kotlin_constant() {
+    local file="$1" name="$2" value
+    value=$(sed -nE "s/.*[^A-Za-z0-9_]$name = \"([^\"]*)\".*/\1/p" "$file")
+    if [ -z "$value" ]; then
+        echo "  $file declares no constant $name" >&2
+        exit 1
+    fi
+    printf '%s\n' "$value"
+}
+
+set_kotlin_constant() {
+    local file="$1" name="$2" value="$3"
+    sed -i.bak -E "s/([^A-Za-z0-9_]$name = \")[^\"]*\"/\1$value\"/" "$file" && rm "$file.bak"
+    if [ "$(kotlin_constant "$file" "$name")" != "$value" ]; then
+        echo "  $file: $name was not set to $value" >&2
+        exit 1
     fi
 }
 
-source "$props"
+set_property() {
+    local key="$1" value="$2"
+    sed -i.bak "s/^$key=.*/$key=$value/" "$props" && rm "$props.bak"
+}
 
-resolve_release "trivy" "$trivy" "aquasec/trivy" "$release_version_filter"
-latest_trivy="$release_tag"
-latest_trivy_digest="$release_digest"
-resolve_release "pulsar" "$pulsar" "apachepulsar/pulsar" "$release_version_filter"
-latest_pulsar="$release_tag"
-resolve_release "keycloak" "$keycloak" "keycloak/keycloak" "$release_version_filter"
-latest_keycloak="$release_tag"
-resolve_release "postgres" "$postgres" "library/postgres" '^[0-9]+$'
-latest_postgres="$release_tag"
-# A server version with its Alpine base, so a new NATS server arrives as a reviewed bump, never silently under a floating tag.
-resolve_release "nats" "$nats" "library/nats" '^[0-9]+\.[0-9]+\.[0-9]+-alpine[0-9.]+$'
-latest_nats="$release_tag"
+# Moves one image to the highest tag old enough to adopt, pinned by its digest. When the tag stays the same but Docker Hub
+# carries a new digest for it, the new digest is pinned once it is old enough; until then the current pin stays, so a tag
+# pushed again at least weekly keeps its old pin, which fails safe.
+update_image() {
+    local key="$1" repository="$2" filter="$3" file="$4" version_constant="$5" digest_constant="$6"
+    local current current_digest
 
-if [ -n "$latest_trivy" ] && [ "$latest_trivy" != "$trivy" ] && [ "$(printf '%s\n%s\n' "$trivy" "$latest_trivy" | highest_version)" = "$latest_trivy" ]; then
-    # The digest comes from the same Docker Hub record as the push time the age rule checked.
-    if [[ ! $latest_trivy_digest =~ ^sha256:[0-9a-f]{64}$ ]]; then
-        echo "  trivy: Docker Hub gave no valid digest for $latest_trivy" >&2
+    current=$(sed -n "s/^$key=//p" "$props")
+    current_digest=$(kotlin_constant "$file" "$digest_constant")
+    resolve_release "$key" "$current" "$repository" "$filter"
+
+    if [ -z "$release_tag" ]; then
+        echo "  $key: $current (no matching tag is old enough)"
+    elif [ "$release_tag" != "$current" ] && ! is_higher_version "$release_tag" "$current"; then
+        echo "  $key: kept $current (highest tag found was older: $release_tag)"
+    elif [ "$release_tag" != "$current" ] && ! [[ $release_digest =~ $digest_filter ]]; then
+        echo "  $key: Docker Hub gave no valid digest for $release_tag" >&2
         exit 1
+    elif [ "$release_tag" != "$current" ]; then
+        local message="$key: $current → $release_tag"
+        echo "  $message"
+        append_workspace_event_if_configured "$message"
+        set_property "$key" "$release_tag"
+        set_kotlin_constant "$file" "$version_constant" "$release_tag"
+        set_kotlin_constant "$file" "$digest_constant" "$release_digest"
+    elif ! [[ $release_digest =~ $digest_filter ]]; then
+        echo "  $key: kept the pin of $current (Docker Hub gave no valid digest for it)" >&2
+    elif [ "$release_digest" = "$current_digest" ]; then
+        echo "  $key: $current (up to date)"
+    elif is_old_enough "$release_pushed"; then
+        local message="Container image $key digest refreshed: $current"
+        echo "  $message"
+        append_workspace_event_if_configured "$message"
+        set_kotlin_constant "$file" "$digest_constant" "$release_digest"
+    else
+        print_held_release "$key $current@$release_digest" "$release_pushed"
     fi
-    scanner=modules/security/scan/src/main/kotlin/sollecitom/libs/swissknife/security/scan/TrivyImageScanner.kt
-    sed -i '' -e "s/DEFAULT_TRIVY_DIGEST = \"[^\"]*\"/DEFAULT_TRIVY_DIGEST = \"$latest_trivy_digest\"/" \
-        -e "s/DEFAULT_TRIVY_VERSION = \"[^\"]*\"/DEFAULT_TRIVY_VERSION = \"$latest_trivy\"/" "$scanner"
-fi
-update_version "trivy" "$trivy" "$latest_trivy"
-update_version "pulsar" "$pulsar" "$latest_pulsar"
-update_version "keycloak" "$keycloak" "$latest_keycloak"
-update_version "postgres" "$postgres" "$latest_postgres"
-update_version "nats" "$nats" "$latest_nats"
+}
 
-sed -i '' "s/DEFAULT_PULSAR_DOCKER_IMAGE_VERSION = \"[^\"]*\"/DEFAULT_PULSAR_DOCKER_IMAGE_VERSION = \"$(grep '^pulsar=' "$props" | cut -d= -f2)\"/" \
-    modules/pulsar/test/utils/src/main/kotlin/sollecitom/libs/swissknife/pulsar/test/utils/PulsarContainerExtensions.kt
-sed -i '' "s/defaultImageVersion = \"[0-9][0-9]*\.[0-9]*\.[0-9]*\"/defaultImageVersion = \"$(grep '^keycloak=' "$props" | cut -d= -f2)\"/" \
-    modules/keycloak/container/src/main/kotlin/sollecitom/libs/swissknife/keycloak/container/Keycloak.kt
-sed -i '' "s/const val defaultImageVersion = \"[0-9]*\"/const val defaultImageVersion = \"$(grep '^postgres=' "$props" | cut -d= -f2)\"/" \
-    modules/sql/postgres/container/src/main/kotlin/sollecitom/libs/swissknife/sql/postgres/container/PostgresContainer.kt
-sed -i '' "s/DEFAULT_IMAGE_VERSION = \"[^\"]*\"/DEFAULT_IMAGE_VERSION = \"$(grep '^nats=' "$props" | cut -d= -f2)\"/" \
-    modules/nats/test/utils/src/main/kotlin/sollecitom/libs/swissknife/nats/test/utils/NatsContainerAdapter.kt
+readonly main_sources=src/main/kotlin/sollecitom/libs/swissknife
+update_image trivy aquasec/trivy "$release_version_filter" \
+    "modules/security/scan/$main_sources/security/scan/TrivyImageScanner.kt" DEFAULT_TRIVY_VERSION DEFAULT_TRIVY_DIGEST
+update_image pulsar apachepulsar/pulsar "$release_version_filter" \
+    "modules/pulsar/test/utils/$main_sources/pulsar/test/utils/PulsarContainerExtensions.kt" DEFAULT_PULSAR_DOCKER_IMAGE_VERSION DEFAULT_PULSAR_DOCKER_IMAGE_DIGEST
+update_image keycloak keycloak/keycloak "$release_version_filter" \
+    "modules/keycloak/container/$main_sources/keycloak/container/Keycloak.kt" defaultImageVersion defaultImageDigest
+update_image postgres library/postgres '^[0-9]+$' \
+    "modules/sql/postgres/container/$main_sources/sql/postgres/container/PostgresContainer.kt" defaultImageVersion defaultImageDigest
+# A server version with its Alpine base, so a new NATS server arrives as a reviewed bump, never silently under a floating tag.
+update_image nats library/nats '^[0-9]+\.[0-9]+\.[0-9]+-alpine[0-9.]+$' \
+    "modules/nats/test/utils/$main_sources/nats/test/utils/NatsContainerAdapter.kt" DEFAULT_IMAGE_VERSION DEFAULT_IMAGE_DIGEST
 
 echo "Done."

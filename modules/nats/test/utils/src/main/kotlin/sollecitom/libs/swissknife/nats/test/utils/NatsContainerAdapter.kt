@@ -8,7 +8,7 @@ import java.net.URI
 
 class NatsContainer private constructor(imageName: DockerImageName) : GenericContainer<NatsContainer>(imageName) {
 
-    constructor(version: String = DEFAULT_IMAGE_VERSION) : this(DockerImageName.parse("$IMAGE_NAME:$version"))
+    constructor(version: String = DEFAULT_IMAGE_VERSION) : this(imageName(version))
 
     init {
         withExposedPorts(CLIENT_PORT, MANAGEMENT_PORT, ROUTING_PORT)
@@ -24,6 +24,8 @@ class NatsContainer private constructor(imageName: DockerImageName) : GenericCon
     companion object {
         private const val IMAGE_NAME = "nats"
         private const val DEFAULT_IMAGE_VERSION = "2.15.4-alpine3.25"
+        // The default version's image, so a tag pushed again can't change what tests run.
+        private const val DEFAULT_IMAGE_DIGEST = "sha256:fa092d225d8f01cf6a2e8dd0cb51f2dc9457a4cabc47996c18eb1c0bd79aa523"
 
         const val CLIENT_PORT = 4222
         const val MANAGEMENT_PORT = 8222
@@ -31,5 +33,10 @@ class NatsContainer private constructor(imageName: DockerImageName) : GenericCon
 
         private const val ENABLE_JET_STREAM_SERVER_ARG = "-js"
         private const val SERVER_READINESS_LOG_MESSAGE = ".*Server is ready.*"
+
+        private fun imageName(version: String) = when (version) {
+            DEFAULT_IMAGE_VERSION -> DockerImageName.parse("$IMAGE_NAME@$DEFAULT_IMAGE_DIGEST")
+            else -> DockerImageName.parse("$IMAGE_NAME:$version")
+        }
     }
 }

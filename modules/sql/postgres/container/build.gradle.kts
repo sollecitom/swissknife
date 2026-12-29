@@ -11,4 +11,6 @@ dependencies {
     api(libs.test.containers.postgres)
 
     runtimeOnly(libs.postgres)
+
+    testImplementation(projects.coreTestUtils)
 }
