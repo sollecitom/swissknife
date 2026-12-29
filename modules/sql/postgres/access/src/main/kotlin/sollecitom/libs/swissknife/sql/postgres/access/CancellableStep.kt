@@ -82,8 +82,8 @@ internal suspend fun <RESULT> CoroutineScope.cancellableStep(dispatcher: Corouti
 }
 
 /**
- * What a task's failure is to its caller: the failure itself, or, for a task cancelled though its caller wasn't, which happens only when the dispatcher refuses it and it never runs,
- * a failure saying so: a cancellation would be taken by the caller's own coroutine as its own, and swallowed.
+ * What a task's failure is to its caller: the failure itself, or, for a task cancelled though its caller wasn't, a failure, since a cancellation would be taken by the caller's own coroutine as its own, and swallowed.
+ * A refused dispatch is how that happens: the task never runs. A task whose caller already left also ends cancelled, but nobody reads its outcome.
  */
 internal fun Throwable.asCallerFailure(): Throwable = if (this is CancellationException) IllegalStateException("the client's dispatcher didn't run the call", this) else this
 

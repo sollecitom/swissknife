@@ -220,7 +220,7 @@ internal class PooledSqlClient private constructor(private val pool: HikariDataS
      * Today's warm-up rule: when an acquisition finds no idle connection, and the one it opens leaves fewer than max(minimum idle, initial size) open, the pool opens the missing ones.
      * The warm-up holds no connection. It raises the pool's minimum idle to that target and queues one HikariCP connection opener per missing connection, before the acquisition's own wait:
      * HikariCP opens them one at a time, each only while fewer than the minimum are idle, lending each new or returned connection to whoever waits first, so the acquisition takes the first.
-     * HikariCP queues openers itself only for waiting callers and on its housekeeping pass, every 30s, so the warm-up queues them; its pool class is pinned by the catalog, and the warm-up tests show an upgrade that changes it.
+     * HikariCP queues openers itself only for waiting callers and on its housekeeping pass, every 30s, so the warm-up queues them; only the warm-up tests guard that hook, and the update flow moves HikariCP's version on its own.
      * The warm-up puts the configured minimum idle back once the pool holds the target, or after the login timeout, so a pool that can't grow (a connection limit, failing logins) stops trying while callers share what it has.
      */
     private fun startWarmUpIfNeeded() {
@@ -229,7 +229,7 @@ internal class PooledSqlClient private constructor(private val pool: HikariDataS
         val state = pool.hikariPoolMXBean as? HikariPool ?: return
         if (state.idleConnections > 0 || state.totalConnections + 1 >= target || !warmingUp.compareAndSet(false, true)) return
         pool.hikariConfigMXBean.minimumIdle = target
-        // addBagItem is HikariCP's own hook for queueing an opener, public on its pool class; the warm-up tests fail if an upgrade changes what it does.
+        // addBagItem is HikariCP's own hook for queueing an opener, public on its pool class but undocumented; only the warm-up tests catch an upgrade that changes what it does.
         repeat(target - state.totalConnections) { state.addBagItem(Int.MAX_VALUE) }
         tasks.launch {
             try {

@@ -305,10 +305,15 @@ class SqlCancellationTests {
     fun `calling through a dispatcher that refuses the call's task`(refused: RefusedTask) = test(timeout = 30.seconds) {
 
         val tasks = RefusableExecutor()
-        SqlClient.of(postgres.connectionOptions(), SqlClientSettings(poolInitialSize = PoolInitialSize.Configured(1)), clientName(), tasks.asCoroutineDispatcher()).use { client ->
+        // A pool of one, so holding one connection afterwards shows the refused call kept none.
+        SqlClient.of(postgres.connectionOptions(), SqlClientSettings(poolMaximumSize = PoolMaximumSize.Configured(1), poolInitialSize = PoolInitialSize.Configured(1)), clientName(), tasks.asCoroutineDispatcher()).use { client ->
             val call = supervisorScope { async { refused.call(client, tasks) }.also { withTimeout(5.seconds) { it.join() } } }
+            tasks.refusing = false
 
-            assertThat(call.getCompletionExceptionOrNull()).isNotNull().isInstanceOf<IllegalStateException>()
+            val failure = assertThat(call.getCompletionExceptionOrNull()).isNotNull()
+            failure.isInstanceOf<IllegalStateException>()
+            failure.transform { generateSequence(it, Throwable::cause).any { cause -> cause is RejectedExecutionException } }.isEqualTo(true)
+            client.holdEveryConnection(1)
         }
     }
 
