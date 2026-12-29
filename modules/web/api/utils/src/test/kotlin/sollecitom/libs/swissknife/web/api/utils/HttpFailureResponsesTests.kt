@@ -27,7 +27,7 @@ class HttpFailureResponsesTests {
 
         assertThat(response.status).isEqualTo(Status.REQUEST_ENTITY_TOO_LARGE)
         assertThat(response.header("Content-Type")).isEqualTo("application/problem+json")
-        assertThat(JSONObject(response.bodyString()).toMap()).isEqualTo(HttpFailure.jsonSerde.serialize(failure).toMap())
+        assertThat(JSONObject(response.bodyString()).toMap()).isEqualTo(JSONObject(HttpFailure.jsonSerde.serialize(failure).toString()).toMap())
     }
 
     @Test

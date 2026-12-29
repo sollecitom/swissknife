@@ -44,9 +44,9 @@ class HttpFailureJsonSerdeTests {
 
         val (reason, wireForm) = case.value
 
-        val json = serde.serialize(reason)
+        val wire = serde.serialize(reason).toString()
 
-        assertThat(json.toMap()).isEqualTo(JSONObject(wireForm).toMap())
+        assertThat(JSONObject(wire).toMap()).isEqualTo(JSONObject(wireForm).toMap())
     }
 
     @Test
