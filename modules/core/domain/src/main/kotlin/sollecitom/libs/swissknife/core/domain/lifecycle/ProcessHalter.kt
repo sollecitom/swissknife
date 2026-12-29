@@ -1,6 +1,7 @@
 package sollecitom.libs.swissknife.core.domain.lifecycle
 
 import sollecitom.libs.swissknife.kotlin.failure.policy.description
+import sollecitom.libs.swissknife.kotlin.failure.policy.rethrowingAfter
 import sollecitom.libs.swissknife.logger.core.loggable.Loggable
 import kotlin.concurrent.thread
 import kotlin.system.exitProcess
@@ -22,12 +23,20 @@ class ProcessHalter(
     // The deadline starts before anything else, so the forced stop comes even if logging the reason fails.
     fun halt(reason: Throwable) {
 
-        thread(name = "process-halter-deadline", isDaemon = true) {
-            Thread.sleep(shutdownGracePeriod.inWholeMilliseconds)
-            forceHalt(HALTED_STATUS)
-        }
+        startDeadline()
         logger.error(error = reason) { "Halting the process: ${reason.description()}" }
         thread(name = "process-halter") { exit(HALTED_STATUS) }
+    }
+
+    // A deadline that can't even start, as when the process is out of memory for a new thread, leaves no orderly exit to wait for: the process stops at once.
+    private fun startDeadline() {
+
+        rethrowingAfter(cleanUp = { forceHalt(HALTED_STATUS) }) {
+            thread(name = "process-halter-deadline", isDaemon = true) {
+                Thread.sleep(shutdownGracePeriod.inWholeMilliseconds)
+                forceHalt(HALTED_STATUS)
+            }
+        }
     }
 
     companion object : Loggable() {
