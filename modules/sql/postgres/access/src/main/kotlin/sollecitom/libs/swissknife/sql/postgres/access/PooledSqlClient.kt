@@ -10,8 +10,8 @@ import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
-import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flow
@@ -23,6 +23,8 @@ import sollecitom.libs.swissknife.sql.postgres.access.SqlAccessFailure.Connectio
 import sollecitom.libs.swissknife.sql.postgres.access.SqlAccessFailure.ConnectionNotAcquired
 import sollecitom.libs.swissknife.sql.postgres.access.SqlAccessFailure.ConnectionScopeEnded
 import sollecitom.libs.swissknife.sql.postgres.access.SqlAccessFailure.SqlClientClosed
+import sollecitom.libs.swissknife.sql.postgres.access.SqlClientSettings.PoolMaximumLifetime
+import sollecitom.libs.swissknife.sql.postgres.access.SqlClientSettings.TransactionIdleTimeout
 import sollecitom.libs.swissknife.sql.postgres.connection.ResolvedPostgresConnection
 import sollecitom.libs.swissknife.sql.postgres.connection.ResolvedPostgresConnection.NetworkTimeoutOnceOpen
 import java.sql.Connection
@@ -32,6 +34,7 @@ import java.util.concurrent.atomic.AtomicReference
 import kotlin.coroutines.AbstractCoroutineContextElement
 import kotlin.coroutines.CoroutineContext
 import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.TimeSource
 
 /*
  * The client: a HikariCP pool, its blocking calls run as tasks on the client's dispatcher, so a cancelled caller can reach them, and pool acquisition is never interrupted.
@@ -120,7 +123,12 @@ internal class PooledSqlClient private constructor(private val pool: HikariDataS
             transaction.begin()
             withContext(Scopes(scopeKey, held, transaction)) { transaction.action() }
         } catch (failure: Throwable) {
-            transaction.rollback()
+            // A failing rollback never replaces what ended the action, the caller's exception or its cancellation.
+            try {
+                transaction.rollback()
+            } catch (rollbackFailure: Throwable) {
+                failure.addSuppressed(rollbackFailure)
+            }
             throw failure
         }
         transaction.commit()
@@ -164,12 +172,15 @@ internal class PooledSqlClient private constructor(private val pool: HikariDataS
             acquired.complete(Unit)
             connection.use { work(it, statements) }
         }
+        // A task that ends before acquiring, even one the dispatcher refused and never ran, fails the wait for its connection, so the caller never waits for ever.
+        // A task cancelled that way fails the caller as a failure, not a cancellation, which the caller's own coroutine would take as its own and swallow.
+        running.invokeOnCompletion { cause -> if (cause != null) acquired.completeExceptionally(if (cause is CancellationException) IllegalStateException("the client's dispatcher didn't run the call", cause) else cause) }
         try {
             if (!acquiredInTime(acquired) && state.compareAndSet(OneHop.Acquiring, OneHop.Abandoned)) throw ConnectionNotAcquired(poolState())
             return running.await()
         } catch (cancellation: CancellationException) {
             if (state.compareAndSet(OneHop.Acquiring, OneHop.Abandoned)) throw cancellation
-            withContext(NonCancellable) { running.cancellingUntilDone(statements) }
+            withContext(NonCancellable + dispatcher) { running.cancellingUntilDone(statements) }
             throw cancellation
         }
     }
@@ -187,7 +198,7 @@ internal class PooledSqlClient private constructor(private val pool: HikariDataS
             val connection = if (acquiredInTime(acquiring)) slot.take() else slot.abandon() ?: throw ConnectionNotAcquired(poolState())
             return HeldConnection(connection, tasks, dispatcher)
         } catch (cancellation: CancellationException) {
-            withContext(NonCancellable) { slot.abandon()?.close() }
+            withContext(NonCancellable + dispatcher) { slot.abandon()?.close() }
             throw cancellation
         }
     }
@@ -202,32 +213,25 @@ internal class PooledSqlClient private constructor(private val pool: HikariDataS
     private fun poolState(): String = pool.hikariPoolMXBean.let { "request timed out after ${settings.poolAcquireTimeout} (total=${it.totalConnections}, active=${it.activeConnections}, idle=${it.idleConnections}, waiting=${it.threadsAwaitingConnection})" }
 
     /*
-     * Today's warm-up rule: when an acquisition finds no idle connection, and the one it opens leaves fewer than max(minimum idle, initial size) open, one background warm-up opens the missing ones.
-     * It borrows one connection at a time, keeping each, until the pool holds that many, a borrow fails, or it has borrowed the pool's maximum; then it returns them all.
-     * Keeping them is what makes the pool open new ones: the pool lends an idle connection before opening one, so a connection returned at once would only be lent again.
-     * A caller arriving meanwhile gets a new connection while the pool is below its maximum, or waits for the warm-up to finish, about one login per missing connection.
+     * Today's warm-up rule: when an acquisition finds no idle connection, and the one it opens leaves fewer than max(minimum idle, initial size) open, the pool opens the missing ones.
+     * The warm-up holds no connection: it raises the pool's minimum idle to that target, so HikariCP, opening the acquisition's connection, goes on opening connections, one at a time, while fewer are idle,
+     * lending each new or returned one to whoever waits first. It puts the configured minimum idle back once the pool holds the target, or after the login timeout, so a pool that can't grow stops trying.
      */
     private fun startWarmUpIfNeeded() {
 
-        val target = maxOf(settings.poolMinimumIdle, settings.poolInitialSize)
+        val target = maxOf(settings.poolMinimumIdle, settings.effectivePoolInitialSize)
         val state = pool.hikariPoolMXBean ?: return
         if (state.idleConnections > 0 || state.totalConnections + 1 >= target || !warmingUp.compareAndSet(false, true)) return
+        pool.hikariConfigMXBean.minimumIdle = target
         tasks.launch {
-            val borrowed = mutableListOf<Connection>()
             try {
-                while (!closed && state.totalConnections < target && borrowed.size < settings.effectivePoolMaximumSize) borrowed += borrow() ?: break
+                val deadline = TimeSource.Monotonic.markNow() + settings.connection.loginTimeout
+                while (!closed && state.totalConnections < target && deadline.hasNotPassedNow()) delay(WARM_UP_CHECK_INTERVAL)
             } finally {
-                borrowed.forEach(Connection::close)
+                pool.hikariConfigMXBean.minimumIdle = settings.poolMinimumIdle
                 warmingUp.set(false)
             }
         }
-    }
-
-    // A warm-up borrower that can't get a connection within the pool's timeout gives up, leaving the next caller to try again.
-    private fun borrow(): Connection? = try {
-        pool.connection
-    } catch (_: java.sql.SQLException) {
-        null
     }
 
     private fun ensureOpen() {
@@ -253,6 +257,9 @@ internal class PooledSqlClient private constructor(private val pool: HikariDataS
         // HikariCP waits at least this long for a connection, whatever its timeout says.
         private val POOL_MINIMUM_CONNECTION_TIMEOUT = 250.milliseconds
 
+        // How often the warm-up checks whether the pool holds its target yet.
+        private val WARM_UP_CHECK_INTERVAL = 10.milliseconds
+
         /** A client of [connection], within [settings], named [applicationName], running its blocking calls on [dispatcher]. The pool opens nothing until first used. */
         fun of(connection: ResolvedPostgresConnection, settings: SqlClientSettings, applicationName: Name, dispatcher: CoroutineDispatcher): PooledSqlClient {
 
@@ -263,12 +270,25 @@ internal class PooledSqlClient private constructor(private val pool: HikariDataS
                 minimumIdle = settings.poolMinimumIdle
                 connectionTimeout = maxOf(settings.poolAcquireTimeout, POOL_MINIMUM_CONNECTION_TIMEOUT).inWholeMilliseconds
                 idleTimeout = settings.poolIdleTimeout.inWholeMilliseconds
-                maxLifetime = if (settings.poolMaximumLifetime.isInfinite()) 0 else settings.poolMaximumLifetime.inWholeMilliseconds
+                maxLifetime = when (val lifetime = settings.poolMaximumLifetime) {
+                    PoolMaximumLifetime.Unlimited -> 0
+                    is PoolMaximumLifetime.Limited -> lifetime.duration.inWholeMilliseconds
+                }
                 keepaliveTime = 0
                 initializationFailTimeout = -1
-                connectionInitSql = "SET statement_timeout = ${settings.statementTimeout.inWholeMilliseconds}; SET idle_in_transaction_session_timeout = ${if (settings.transactionIdleTimeout.isInfinite()) 0 else settings.transactionIdleTimeout.inWholeMilliseconds}"
+                connectionInitSql = sessionSettings(settings).joinToString(separator = "; ")
             }
             return PooledSqlClient(HikariDataSource(config), settings, dispatcher, description = "SQL client of ${connection.location}, $settings")
         }
+
+        // What the client sets on each new connection: the statement timeout, and the transaction idle timeout unless the server's own is wanted.
+        private fun sessionSettings(settings: SqlClientSettings): List<String> = listOfNotNull(
+            "SET statement_timeout = ${settings.statementTimeout.inWholeMilliseconds}",
+            when (val idle = settings.transactionIdleTimeout) {
+                TransactionIdleTimeout.ServerDefault -> null
+                TransactionIdleTimeout.Off -> "SET idle_in_transaction_session_timeout = 0"
+                is TransactionIdleTimeout.Limited -> "SET idle_in_transaction_session_timeout = ${idle.duration.inWholeMilliseconds}"
+            },
+        )
     }
 }

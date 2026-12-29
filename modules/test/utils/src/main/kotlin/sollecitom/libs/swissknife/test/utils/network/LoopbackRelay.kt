@@ -59,7 +59,9 @@ class LoopbackRelay(private val target: InetSocketAddress) : AutoCloseable {
     private fun relay(client: Socket) {
 
         // A target that refuses the connection closes the client's at once, as a refused connection looks to it.
-        val upstream = runCatching { Socket(target.address, target.port) }.getOrElse {
+        val upstream = try {
+            Socket(target.address, target.port)
+        } catch (_: IOException) {
             client.close()
             return
         }

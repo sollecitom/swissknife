@@ -1,5 +1,6 @@
 package sollecitom.libs.swissknife.sql.postgres.access
 
+import sollecitom.libs.swissknife.kotlin.extensions.throwables.catchingFailures
 import assertk.assertThat
 import assertk.assertions.containsExactly
 import assertk.assertions.isEqualTo
@@ -28,7 +29,7 @@ class JdbcStatementTests {
     @Test
     fun `attempting to parse a statement mixing named and positional parameters`() {
 
-        val attempt = runCatching { JdbcStatement.of("SELECT :a, \$1") }
+        val attempt = catchingFailures { JdbcStatement.of("SELECT :a, \$1") }
 
         assertThat(attempt).isFailure().isInstanceOf<IllegalArgumentException>()
     }
@@ -36,7 +37,7 @@ class JdbcStatementTests {
     @Test
     fun `attempting to bind a name twice`() {
 
-        val attempt = runCatching { JdbcStatement.of("SELECT :a").valuesOf(listOf("a" to 1, "a" to 2)) }
+        val attempt = catchingFailures { JdbcStatement.of("SELECT :a").valuesOf(listOf("a" to 1, "a" to 2)) }
 
         assertThat(attempt).isFailure().isInstanceOf<IllegalArgumentException>()
     }
@@ -44,8 +45,8 @@ class JdbcStatementTests {
     @Test
     fun `attempting to leave a parameter unbound, or bind one the statement doesn't name`() {
 
-        val unbound = runCatching { JdbcStatement.of("SELECT :a, :b").valuesOf(listOf("a" to 1)) }
-        val unnamed = runCatching { JdbcStatement.of("SELECT :a").valuesOf(listOf("a" to 1, "b" to 2)) }
+        val unbound = catchingFailures { JdbcStatement.of("SELECT :a, :b").valuesOf(listOf("a" to 1)) }
+        val unnamed = catchingFailures { JdbcStatement.of("SELECT :a").valuesOf(listOf("a" to 1, "b" to 2)) }
 
         assertThat(unbound).isFailure().isInstanceOf<IllegalArgumentException>()
         assertThat(unnamed).isFailure().isInstanceOf<IllegalArgumentException>()

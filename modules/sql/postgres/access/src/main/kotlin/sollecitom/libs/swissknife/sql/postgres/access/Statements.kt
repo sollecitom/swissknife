@@ -3,9 +3,10 @@ package sollecitom.libs.swissknife.sql.postgres.access
 import java.sql.Connection
 import java.sql.PreparedStatement
 import java.sql.ResultSet
+import java.sql.Statement
 
 /** A statement in JDBC's form with each set of its values in parameter order, checked before anything is sent. */
-internal class SqlCall private constructor(val sql: String, val valueSets: List<List<Pair<String, Any?>>>) {
+internal class SqlCall private constructor(val sql: String, val valueSets: List<List<Pair<String, Any?>>>, val returnsChangedRows: () -> Boolean) {
 
     fun bindTo(statement: PreparedStatement, values: List<Pair<String, Any?>>) = values.forEachIndexed { index, (name, value) -> statement.bind(index + 1, name, value) }
 
@@ -17,7 +18,7 @@ internal class SqlCall private constructor(val sql: String, val valueSets: List<
             val statement = JdbcStatement.of(sql)
             val valueSets = bindingSets.map(statement::valuesOf)
             valueSets.flatten().firstOrNull { (_, value) -> value == null }?.let { (name, _) -> throw IllegalArgumentException("Parameter '$name' is a bare null: bind nullOf<ColumnType>() instead, so the null carries the column type") }
-            return SqlCall(statement.sql, valueSets)
+            return SqlCall(statement.sql, valueSets, returnsChangedRows = { statement.returnsChangedRows })
         }
 
         fun of(sql: String, bindings: List<Pair<String, Any?>>): SqlCall = ofEach(sql, listOf(bindings))
@@ -33,18 +34,30 @@ internal fun <ROW> Connection.boundedRead(statements: StatementRegistry, call: S
     }
 }
 
-/** Runs [call] once, returning how many rows it changed: any statement, as the R2DBC client ran, reporting 0 for one that returns rows. */
+/** Runs [call] once, returning the server's row count summed across its statements, as R2DBC did: the rows a statement returned, or else the rows it changed. */
 internal fun Connection.update(statements: StatementRegistry, call: SqlCall): Long = statements.register(prepareStatement(call.sql)).use { statement ->
     call.bindTo(statement, call.valueSets.single())
-    statement.execute()
-    statement.largeUpdateCount.coerceAtLeast(0)
+    var returnedRows = statement.execute()
+    var count = 0L
+    while (true) {
+        if (returnedRows) {
+            statement.resultSet.use { results -> while (results.next()) count++ }
+        } else {
+            val changed = statement.largeUpdateCount
+            if (changed < 0) break
+            count += changed
+        }
+        returnedRows = statement.moreResults
+    }
+    count
 }
 
-/** Runs [call] once for each of its value sets, in one batch, returning how many rows each run changed. */
+/** Runs [call] once for each of its value sets, in one batch, returning how many rows each run changed; a statement returning the rows it changes hands them to the driver's generated keys, which the batch drops. */
 internal fun Connection.updateEach(statements: StatementRegistry, call: SqlCall): List<Long> {
 
     if (call.valueSets.isEmpty()) return emptyList()
-    return statements.register(prepareStatement(call.sql)).use { statement ->
+    val prepared = if (call.returnsChangedRows()) prepareStatement(call.sql, Statement.RETURN_GENERATED_KEYS) else prepareStatement(call.sql)
+    return statements.register(prepared).use { statement ->
         call.valueSets.forEach { values ->
             call.bindTo(statement, values)
             statement.addBatch()
@@ -56,8 +69,8 @@ internal fun Connection.updateEach(statements: StatementRegistry, call: SqlCall)
 /** A server-side cursor over [call]'s rows, read [fetchSize] rows a fetch; it needs a connection inside a transaction. */
 internal class Cursor private constructor(val statement: PreparedStatement, private val results: ResultSet, private val fetchSize: Int) : AutoCloseable {
 
-    /** The rows of the next fetch, each parsed while it's readable; fewer than a fetch's worth means there are no more. */
-    fun <ROW> nextFetch(parse: RowParser<ROW>): List<ROW> = results.parsedRows(parse, maximum = fetchSize)
+    /** The rows of the next fetch, each parsed while it's readable; fewer than a fetch's worth means there are no more. Each move to a row is cancellable through [connection]'s session, since it may fetch. */
+    fun <ROW> nextFetch(connection: Connection, statements: StatementRegistry, parse: RowParser<ROW>): List<ROW> = results.parsedRows(parse, maximum = fetchSize) { statements.fetching(connection) { results.next() } }
 
     override fun close() = statement.close()
 

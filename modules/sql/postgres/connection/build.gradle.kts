@@ -11,5 +11,6 @@ dependencies {
     implementation(libs.postgres)
 
     testImplementation(projects.testUtils)
+    testImplementation(projects.kotlinExtensions)
     testImplementation(projects.sqlPostgresContainer)
 }

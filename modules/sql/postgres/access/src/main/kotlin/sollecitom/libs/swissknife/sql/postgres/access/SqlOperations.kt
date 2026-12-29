@@ -21,10 +21,13 @@ interface SqlOperations {
      */
     fun <ROW> query(sql: String, bindings: List<Pair<String, Any?>>, limit: RowLimit, parse: RowParser<ROW>): Flow<ROW>
 
-    /** Runs [sql], any statement, and returns how many rows it changed, 0 for a statement that returns rows. */
+    /**
+     * Runs [sql], any statement, and returns the server's row count, as the R2DBC client did: rows changed, rows returned for a statement that returns rows (`SELECT`, `… RETURNING`), summed across the statements in [sql].
+     * Rows returned are read through and dropped, but the driver reads them all into memory first.
+     */
     suspend fun update(sql: String, bindings: List<Pair<String, Any?>> = emptyList()): Long
 
-    /** Runs [sql], a statement returning no rows, once for each set of [bindings], in one batch, and returns how many rows each run changed. */
+    /** Runs [sql] once for each set of [bindings], in one batch, and returns how many rows each run changed; a statement `… RETURNING` rows counts the rows it changed. */
     suspend fun updateEach(sql: String, bindings: List<List<Pair<String, Any?>>>): List<Long>
 }
 
@@ -33,10 +36,10 @@ interface SqlOperations {
 interface SqlClient : SqlOperations, AutoCloseable {
 
     /**
-     * Runs [action] in one transaction: committed when it returns; rolled back when it throws or is cancelled.
+     * Runs [action] in one transaction, by default read-write at the server's isolation level, as the R2DBC client's `BEGIN READ WRITE` was: committed when it returns; rolled back when it throws or is cancelled.
      * A call inside another transaction of this client joins it, unless it asks for a higher isolation level, or a write inside a read-only transaction, which fails with [SqlAccessFailure.TransactionDefinitionConflict].
      */
-    suspend fun <RESULT> inTransaction(definition: TransactionDefinition = TransactionDefinition.serverDefault, action: suspend SqlTransaction.() -> RESULT): RESULT
+    suspend fun <RESULT> inTransaction(definition: TransactionDefinition = TransactionDefinition.readWrite, action: suspend SqlTransaction.() -> RESULT): RESULT
 
     /**
      * Runs [action] with one connection, in autocommit, for this client's calls inside it. Inside a transaction it joins it.

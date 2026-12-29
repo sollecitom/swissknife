@@ -1,5 +1,7 @@
 package sollecitom.libs.swissknife.sql.postgres.connection
 
+import kotlinx.coroutines.runBlocking
+import sollecitom.libs.swissknife.kotlin.extensions.throwables.catchingFailures
 import assertk.assertThat
 import assertk.assertions.contains
 import assertk.assertions.doesNotContain
@@ -81,7 +83,7 @@ class ResolvedPostgresConnectionTests {
         @Test
         fun `connecting with an ssl the driver can't read, preferring TLS by default`() {
 
-            val attempt = runCatching { connect(query = "ssl=yes", defaultSslMode = PostgresSslMode.Prefer).close() }
+            val attempt = catchingFailures { connect(query = "ssl=yes", defaultSslMode = PostgresSslMode.Prefer).close() }
 
             assertThat(attempt).failedThrowing<PSQLException>().messageContains("ssl")
         }
@@ -149,7 +151,7 @@ class ResolvedPostgresConnectionTests {
         val attempt = connect().use { connection ->
             connection.execute("CREATE TEMPORARY TABLE accounts (holder TEXT PRIMARY KEY)")
             connection.execute("INSERT INTO accounts VALUES ('$ROW_VALUE')")
-            runCatching { connection.execute("INSERT INTO accounts VALUES ('$ROW_VALUE')") }
+            catchingFailures { connection.execute("INSERT INTO accounts VALUES ('$ROW_VALUE')") }
         }
 
         val failure = assertThat(attempt).failedThrowing<PSQLException>()
@@ -164,7 +166,7 @@ class ResolvedPostgresConnectionTests {
         @Test
         fun `running a statement that outlasts the response timeout, with no network timeout once open`() {
 
-            val attempt = runCatching { connect(networkTimeoutOnceOpen = NetworkTimeoutOnceOpen.None).use { it.execute("SELECT pg_sleep(${PostgresConnectionConfiguration.defaultResponseTimeout.inWholeSeconds + 2})") } }
+            val attempt = catchingFailures { connect(networkTimeoutOnceOpen = NetworkTimeoutOnceOpen.None).use { it.execute("SELECT pg_sleep(${PostgresConnectionConfiguration.defaultResponseTimeout.inWholeSeconds + 2})") } }
 
             assertThat(attempt).isSuccess()
         }
@@ -175,8 +177,8 @@ class ResolvedPostgresConnectionTests {
 
             val timeout = 4.seconds
 
-            val within = runCatching { connect(networkTimeoutOnceOpen = NetworkTimeoutOnceOpen.Bounded.of(timeout)).use { it.execute("SELECT pg_sleep(3)") } }
-            val beyond = runCatching { connect(networkTimeoutOnceOpen = NetworkTimeoutOnceOpen.Bounded.of(timeout)).use { it.execute("SELECT pg_sleep(6)") } }
+            val within = catchingFailures { connect(networkTimeoutOnceOpen = NetworkTimeoutOnceOpen.Bounded.of(timeout)).use { it.execute("SELECT pg_sleep(3)") } }
+            val beyond = catchingFailures { connect(networkTimeoutOnceOpen = NetworkTimeoutOnceOpen.Bounded.of(timeout)).use { it.execute("SELECT pg_sleep(6)") } }
 
             assertThat(within).isSuccess()
             assertThat(beyond).failedThrowing<PSQLException>()
@@ -193,7 +195,7 @@ class ResolvedPostgresConnectionTests {
             SilentServer().use { silent ->
                 val dataSource = postgres.resolvedConnection(APPLICATION_NAME, defaultSslMode = ONE_TRY_PER_HOST, options = optionsWithHosts(silent.address, postgres.address)).dataSource(NetworkTimeoutOnceOpen.None)
 
-                val (attempt, took) = measureTimedValue { runCatching { dataSource.connection.use { } } }
+                val (attempt, took) = measureTimedValue { catchingFailures { dataSource.connection.use { } } }
 
                 assertThat(attempt).isSuccess()
                 assertThat(took).isBetween(PostgresConnectionConfiguration.defaultResponseTimeout, PostgresConnectionConfiguration.defaultResponseTimeout * 2)
@@ -206,7 +208,7 @@ class ResolvedPostgresConnectionTests {
             SilentServer().use { silent ->
                 val dataSource = postgres.resolvedConnection(APPLICATION_NAME, defaultSslMode = ONE_TRY_PER_HOST, options = optionsWithHosts(silent.address, postgres.address, query = "sslmode=prefer")).dataSource(NetworkTimeoutOnceOpen.None)
 
-                val (attempt, took) = measureTimedValue { runCatching { dataSource.connection.use { } } }
+                val (attempt, took) = measureTimedValue { catchingFailures { dataSource.connection.use { } } }
 
                 assertThat(attempt).isSuccess()
                 assertThat(took).isBetween(PostgresConnectionConfiguration.defaultResponseTimeout * 2, PostgresConnectionConfiguration.defaultResponseTimeout * 3)
@@ -224,7 +226,7 @@ class ResolvedPostgresConnectionTests {
                 val dataSource = postgres.resolvedConnection(APPLICATION_NAME, defaultSslMode = ONE_TRY_PER_HOST, options = optionsWithHosts(relay.address), settings = settings).dataSource(NetworkTimeoutOnceOpen.None)
                 dataSource.loginTimeout = 1
 
-                val attempt = runCatching { dataSource.connection.use { } }
+                val attempt = catchingFailures { dataSource.connection.use { } }
 
                 assertThat(attempt).isSuccess()
             }
@@ -241,7 +243,7 @@ class ResolvedPostgresConnectionTests {
                     val address = "${server.inetAddress.hostAddress}:${server.localPort}"
                     val dataSource = postgres.resolvedConnection(APPLICATION_NAME, defaultSslMode = ONE_TRY_PER_HOST, options = optionsWithHosts(address), settings = settings).dataSource(NetworkTimeoutOnceOpen.None)
 
-                    val (attempt, took) = measureTimedValue { runCatching { dataSource.connection.use { } } }
+                    val (attempt, took) = measureTimedValue { catchingFailures { dataSource.connection.use { } } }
 
                     assertThat(attempt).failedThrowing<PSQLException>()
                     assertThat(took).isBetween(settings.connectionTimeout, settings.connectionTimeout + 2.seconds)
@@ -259,10 +261,10 @@ class ResolvedPostgresConnectionTests {
                 val settings = PostgresConnectionSettings(connectionTimeout = 1.seconds, responseTimeout = 2.seconds, loginTimeout = 4.seconds)
                 val dataSource = postgres.resolvedConnection(APPLICATION_NAME, defaultSslMode = ONE_TRY_PER_HOST, options = optionsWithHosts(relay.address), settings = settings).dataSource(NetworkTimeoutOnceOpen.None)
 
-                val (attempt, took) = measureTimedValue { runCatching { dataSource.connection.use { } } }
-                val attemptClosedItsConnection = runCatching { awaitUntil(within = 2.seconds) { relay.openConnections == 0 } }
+                val (attempt, took) = measureTimedValue { catchingFailures { dataSource.connection.use { } } }
+                val attemptClosedItsConnection = catchingFailures { runBlocking { awaitUntil(within = 2.seconds) { relay.openConnections == 0 } } }
                 relay.answering = LoopbackRelay.Pace.AtOnce
-                val afterwards = runCatching { dataSource.connection.use { } }
+                val afterwards = catchingFailures { dataSource.connection.use { } }
 
                 assertThat(attempt).failedThrowing<PSQLException>()
                 assertThat(took).isBetween(settings.loginTimeout, settings.loginTimeout + 2.seconds)
@@ -283,7 +285,7 @@ class ResolvedPostgresConnectionTests {
         val queued = mutableListOf<Socket>()
         repeat(MAX_QUEUED_CONNECTIONS) {
             val socket = Socket()
-            val failure = runCatching { socket.connect(InetSocketAddress(server.inetAddress, server.localPort), 200) }.exceptionOrNull()
+            val failure = catchingFailures { socket.connect(InetSocketAddress(server.inetAddress, server.localPort), 200) }.exceptionOrNull()
             if (failure == null) {
                 queued += socket
                 return@repeat

@@ -1,5 +1,6 @@
 package sollecitom.libs.swissknife.sql.domain
 
+import sollecitom.libs.swissknife.kotlin.extensions.throwables.catchingFailures
 import assertk.assertThat
 import assertk.assertions.containsExactly
 import assertk.assertions.containsExactlyInAnyOrder
@@ -38,7 +39,7 @@ class SqlConnectionConfigurationTests {
 
         val environment = Environment.from(configuration.url.environmentName to "not a URI")
 
-        val attempt = runCatching { configuration.options(environment) }
+        val attempt = catchingFailures { configuration.options(environment) }
 
         assertThat(attempt).failedThrowing<ConfigurationRefused>().prop(ConfigurationRefused::problems).containsExactlyInAnyOrder(
             InvalidValue(setting = "postgres.connection.url"),
@@ -52,7 +53,7 @@ class SqlConnectionConfigurationTests {
 
         val environment = environment("POSTGRES_PORT" to "tcp://10.0.0.1:5432", "POSTGRES_SERVICE_HOST" to "10.0.0.1")
 
-        val attempt = runCatching { configuration.options(environment) }
+        val attempt = catchingFailures { configuration.options(environment) }
 
         assertThat(attempt).isSuccess()
     }
@@ -63,7 +64,7 @@ class SqlConnectionConfigurationTests {
         val strict = SqlConnectionConfiguration(root = "postgres", unknownKeys = UnknownKeys.Refuse)
         val environment = environment("POSTGRES_USER" to "inherited")
 
-        val attempt = runCatching { strict.options(environment) }
+        val attempt = catchingFailures { strict.options(environment) }
 
         assertThat(attempt).failedThrowing<ConfigurationRefused>().prop(ConfigurationRefused::problems).containsExactly(UnknownSetting(key = "postgres-user", root = "postgres"))
     }

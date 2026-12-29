@@ -1,5 +1,7 @@
 package sollecitom.libs.swissknife.sql.postgres.pagination.utils
 
+import kotlinx.coroutines.runBlocking
+import sollecitom.libs.swissknife.kotlin.extensions.throwables.catchingFailures
 import assertk.assertThat
 import assertk.assertions.containsExactly
 import assertk.assertions.isEqualTo
@@ -56,7 +58,7 @@ class SelectPageTests {
     @Test
     fun `a bare null is rejected`() = test {
 
-        val result = runCatching { client.query("SELECT 1 FROM items WHERE rating = :rating", listOf("rating" to null), RowLimit.of(1)) { }.single() }
+        val result = catchingFailures { runBlocking { client.query("SELECT 1 FROM items WHERE rating = :rating", listOf("rating" to null), RowLimit.of(1)) { }.single() } }
 
         assertThat(result).failedThrowing<IllegalArgumentException>()
     }

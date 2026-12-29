@@ -11,6 +11,7 @@ import assertk.assertions.prop
 import kotlinx.coroutines.flow.single
 import kotlinx.coroutines.flow.toList
 import org.junit.jupiter.api.AfterAll
+import sollecitom.libs.swissknife.kotlin.extensions.throwables.catchingFailures
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.TestInstance
 import org.junit.jupiter.api.TestInstance.Lifecycle.PER_CLASS
@@ -63,7 +64,7 @@ class SqlClientTests {
         client.update("CREATE TABLE $table (holder TEXT PRIMARY KEY)")
         client.update("INSERT INTO $table VALUES (:holder)", listOf("holder" to ROW_VALUE))
 
-        val attempt = runCatching { client.update("INSERT INTO $table VALUES (:holder)", listOf("holder" to ROW_VALUE)) }
+        val attempt = suspendCatchingFailures { client.update("INSERT INTO $table VALUES (:holder)", listOf("holder" to ROW_VALUE)) }
 
         val failure = assertThat(attempt).failedThrowing<PSQLException>()
         failure.messageContains("duplicate key")
@@ -94,7 +95,7 @@ class SqlClientTests {
     @Test
     fun `attempting to read a whole number at a width it doesn't fit`() = test {
 
-        val attempt = runCatching { client.query("SELECT 3000000000::int8 AS big", emptyList(), RowLimit.of(1)) { it.getValue<Int>("big") }.single() }
+        val attempt = suspendCatchingFailures { client.query("SELECT 3000000000::int8 AS big", emptyList(), RowLimit.of(1)) { it.getValue<Int>("big") }.single() }
 
         assertThat(attempt).failedThrowing<IllegalStateException>()
     }
@@ -104,7 +105,7 @@ class SqlClientTests {
 
         val row = client.query("SELECT 1 AS one", emptyList(), RowLimit.of(1)) { it }.single()
 
-        val attempt = runCatching { row.getValue<Int>("one") }
+        val attempt = catchingFailures { row.getValue<Int>("one") }
 
         assertThat(attempt).failedThrowing<SqlAccessFailure.RowNoLongerReadable>()
     }
@@ -116,7 +117,7 @@ class SqlClientTests {
         val sequence = name("rows_read")
         client.update("CREATE SEQUENCE $sequence")
 
-        val attempt = runCatching { client.query("SELECT nextval('$sequence') FROM generate_series(1, 1000000)", emptyList(), RowLimit.of(10)) { }.toList() }
+        val attempt = suspendCatchingFailures { client.query("SELECT nextval('$sequence') FROM generate_series(1, 1000000)", emptyList(), RowLimit.of(10)) { }.toList() }
         val produced = client.query("SELECT last_value FROM $sequence", emptyList(), RowLimit.of(1)) { it.getValue<Long>("last_value") }.single()
 
         assertThat(attempt).failedThrowing<SqlAccessFailure.RowLimitExceeded>()
@@ -129,7 +130,7 @@ class SqlClientTests {
         val table = name("capped")
         client.update("CREATE TABLE $table (n INT)")
 
-        val attempt = runCatching { client.query("WITH written AS (INSERT INTO $table SELECT generate_series(1, 11) RETURNING n) SELECT n FROM written", emptyList(), RowLimit.of(10)) { }.toList() }
+        val attempt = suspendCatchingFailures { client.query("WITH written AS (INSERT INTO $table SELECT generate_series(1, 11) RETURNING n) SELECT n FROM written", emptyList(), RowLimit.of(10)) { }.toList() }
         val rows = client.query("SELECT count(*) AS n FROM $table", emptyList(), RowLimit.of(1)) { it.getValue<Long>("n") }.single()
 
         assertThat(attempt).failedThrowing<SqlAccessFailure.RowLimitExceeded>().prop(Throwable::message).isEqualTo("the query returned more than 10 rows; the statement may have changed data, and any change is committed")
@@ -141,12 +142,30 @@ class SqlClientTests {
 
         val closed = postgres.newSqlClient(Name("closed-client")).apply { close() }
 
-        val read = runCatching { closed.query("SELECT 1", emptyList(), RowLimit.of(1)) { }.single() }
-        val written = runCatching { closed.update("SELECT 1") }
-        val transaction = runCatching { closed.inTransaction { } }
-        val held = runCatching { closed.withConnection { } }
+        val read = suspendCatchingFailures { closed.query("SELECT 1", emptyList(), RowLimit.of(1)) { }.single() }
+        val written = suspendCatchingFailures { closed.update("SELECT 1") }
+        val transaction = suspendCatchingFailures { closed.inTransaction { } }
+        val held = suspendCatchingFailures { closed.withConnection { } }
 
         listOf(read, written, transaction, held).forEach { assertThat(it).failedThrowing<SqlAccessFailure.SqlClientClosed>() }
+    }
+
+    // As the R2DBC client did: the server's row count, the rows a statement returned, or else the rows it changed, summed across statements.
+    @Test
+    fun `counting what statements returned or changed`() = test {
+
+        val table = name("counted")
+        client.update("CREATE TABLE $table (n INT)")
+
+        val selected = client.update("SELECT n FROM generate_series(1, 3) AS n")
+        val returned = client.update("INSERT INTO $table VALUES (1), (2) RETURNING n")
+        val summed = client.update("INSERT INTO $table VALUES (3); UPDATE $table SET n = n + 10")
+        val eachReturned = client.updateEach("UPDATE $table SET n = n + 1 WHERE n > :floor RETURNING n", listOf(listOf("floor" to 12), listOf("floor" to 100)))
+
+        assertThat(selected).isEqualTo(3L)
+        assertThat(returned).isEqualTo(2L)
+        assertThat(summed).isEqualTo(4L)
+        assertThat(eachReturned).containsExactly(1L, 0L)
     }
 
     @Test

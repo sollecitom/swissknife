@@ -41,10 +41,10 @@ class SqlTransactionTests {
         val table = table()
         client.update("INSERT INTO $table VALUES (1)")
 
-        val attempt = runCatching {
+        val attempt = suspendCatchingFailures {
             client.inTransaction {
                 update("INSERT INTO $table VALUES (2)")
-                runCatching { update("INSERT INTO $table VALUES (1)") }
+                suspendCatchingFailures { update("INSERT INTO $table VALUES (1)") }
             }
         }
 
@@ -57,7 +57,7 @@ class SqlTransactionTests {
 
         val table = table()
 
-        runCatching {
+        suspendCatchingFailures {
             client.inTransaction {
                 other.update("INSERT INTO $table VALUES (1)")
                 update("INSERT INTO $table VALUES (2)")
@@ -73,7 +73,7 @@ class SqlTransactionTests {
 
         val table = table()
 
-        runCatching {
+        suspendCatchingFailures {
             client.inTransaction {
                 val transaction = this
                 CoroutineScope(Dispatchers.Default).async { transaction.update("INSERT INTO $table VALUES (1)") }.await()
@@ -105,7 +105,7 @@ class SqlTransactionTests {
             update("INSERT INTO $table VALUES (1)")
             client.inTransaction(TransactionDefinition(Isolation.ReadCommitted, Access.ReadOnly)) { query("SELECT n FROM $table", emptyList(), RowLimit.of(10)) { it.getValue<Int>("n") }.toList() }
         }
-        val serializableInServerDefault = runCatching { serializableByDefault.inTransaction { serializableByDefault.inTransaction(TransactionDefinition(Isolation.Serializable, Access.ServerDefault)) { } } }
+        val serializableInServerDefault = suspendCatchingFailures { serializableByDefault.inTransaction { serializableByDefault.inTransaction(TransactionDefinition(Isolation.Serializable, Access.ServerDefault)) { } } }
 
         assertThat(read).containsExactly(1)
         assertThat(serializableInServerDefault).isSuccess()
@@ -114,9 +114,9 @@ class SqlTransactionTests {
     @Test
     fun `attempting to join transactions with definitions that ask for more than they're given`() = test {
 
-        val higherIsolation = runCatching { client.inTransaction(TransactionDefinition(Isolation.ReadCommitted, Access.ServerDefault)) { client.inTransaction(TransactionDefinition(Isolation.Serializable, Access.ServerDefault)) { } } }
-        val writeInReadOnly = runCatching { client.inTransaction(TransactionDefinition(Isolation.ServerDefault, Access.ReadOnly)) { client.inTransaction(TransactionDefinition.readWrite) { } } }
-        val serializableInReadCommittedDefault = runCatching { client.inTransaction { client.inTransaction(TransactionDefinition(Isolation.Serializable, Access.ServerDefault)) { } } }
+        val higherIsolation = suspendCatchingFailures { client.inTransaction(TransactionDefinition(Isolation.ReadCommitted, Access.ServerDefault)) { client.inTransaction(TransactionDefinition(Isolation.Serializable, Access.ServerDefault)) { } } }
+        val writeInReadOnly = suspendCatchingFailures { client.inTransaction(TransactionDefinition(Isolation.ServerDefault, Access.ReadOnly)) { client.inTransaction(TransactionDefinition.readWrite) { } } }
+        val serializableInReadCommittedDefault = suspendCatchingFailures { client.inTransaction { client.inTransaction(TransactionDefinition(Isolation.Serializable, Access.ServerDefault)) { } } }
 
         listOf(higherIsolation, writeInReadOnly, serializableInReadCommittedDefault).forEach { assertThat(it).failedThrowing<SqlAccessFailure.TransactionDefinitionConflict>() }
     }
@@ -127,7 +127,7 @@ class SqlTransactionTests {
         val table = table()
 
         client.inTransaction {
-            runCatching { client.inTransaction { update("INSERT INTO $table VALUES (1)"); error("the inner call fails") } }
+            suspendCatchingFailures { client.inTransaction { update("INSERT INTO $table VALUES (1)"); error("the inner call fails") } }
             update("INSERT INTO $table VALUES (2)")
         }
 
@@ -139,7 +139,7 @@ class SqlTransactionTests {
 
         val table = table()
 
-        val attempt = runCatching {
+        val attempt = suspendCatchingFailures {
             client.inTransaction {
                 client.inTransaction { update("INSERT INTO $table VALUES (1)"); setRollbackOnly() }
                 update("INSERT INTO $table VALUES (2)")
@@ -163,7 +163,7 @@ class SqlTransactionTests {
             coroutineScope {
                 launch {
                     transactionStarted.await()
-                    sibling = runCatching { client.update("INSERT INTO $table VALUES (1)") }
+                    sibling = suspendCatchingFailures { client.update("INSERT INTO $table VALUES (1)") }
                     siblingTried.complete(Unit)
                 }
                 client.inTransaction {
@@ -190,7 +190,7 @@ class SqlTransactionTests {
             leaked.complete { kotlinx.coroutines.withContext(scope.minusKey(kotlinx.coroutines.Job)) { client.update("SELECT 1") } }
         }
 
-        val attempt = runCatching { leaked.await().invoke() }
+        val attempt = suspendCatchingFailures { leaked.await().invoke() }
 
         assertThat(attempt).failedThrowing<SqlAccessFailure.ConnectionScopeEnded>()
     }
@@ -228,7 +228,7 @@ class SqlTransactionTests {
 
         val stream = client.inTransaction { stream("SELECT 1 AS one", emptyList()) { it.getValue<Int>("one") } }
 
-        val attempt = runCatching { stream.toList() }
+        val attempt = suspendCatchingFailures { stream.toList() }
 
         assertThat(attempt).failedThrowing<SqlAccessFailure.ConnectionScopeEnded>()
     }

@@ -1,5 +1,6 @@
 package sollecitom.libs.swissknife.sql.postgres.access
 
+import sollecitom.libs.swissknife.kotlin.extensions.throwables.catchingFailures
 import org.postgresql.util.PGobject
 import java.math.BigDecimal
 import java.math.BigInteger
@@ -42,8 +43,8 @@ internal class ResultRow(private val results: ResultSet, override val columnName
         is Long -> value
         is Int -> value.toLong()
         is Short -> value.toLong()
-        is BigDecimal -> runCatching { value.longValueExact() }.getOrElse { throw IllegalStateException("the column '$columnName' holds a value that isn't a whole number in a Long", it) }
-        is BigInteger -> runCatching { value.longValueExact() }.getOrElse { throw IllegalStateException("the column '$columnName' holds a value beyond a Long", it) }
+        is BigDecimal -> catchingFailures { value.longValueExact() }.getOrElse { throw IllegalStateException("the column '$columnName' holds a value that isn't a whole number in a Long", it) }
+        is BigInteger -> catchingFailures { value.longValueExact() }.getOrElse { throw IllegalStateException("the column '$columnName' holds a value beyond a Long", it) }
         else -> error("the column '$columnName' holds a ${value::class.simpleName}, not a whole number")
     }
 
@@ -62,12 +63,12 @@ internal class ResultRow(private val results: ResultSet, override val columnName
     }
 }
 
-/** Every row of [results] left, each parsed by [parse] while it's readable, up to [maximum] rows, or every row if there's no maximum. */
-internal fun <ROW> ResultSet.parsedRows(parse: RowParser<ROW>, maximum: Int = Int.MAX_VALUE): List<ROW> {
+/** Every row of [results] left, each parsed by [parse] while it's readable, up to [maximum] rows, or every row if there's no maximum; [advance] moves to the next row. */
+internal fun <ROW> ResultSet.parsedRows(parse: RowParser<ROW>, maximum: Int = Int.MAX_VALUE, advance: () -> Boolean = ::next): List<ROW> {
 
     val columnNames = ResultRow.columnNamesOf(this)
     val rows = mutableListOf<ROW>()
-    while (rows.size < maximum && next()) {
+    while (rows.size < maximum && advance()) {
         val row = ResultRow(this, columnNames)
         try {
             rows += parse.parse(row)

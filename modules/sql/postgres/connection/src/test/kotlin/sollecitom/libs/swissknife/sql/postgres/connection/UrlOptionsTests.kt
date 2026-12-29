@@ -1,5 +1,6 @@
 package sollecitom.libs.swissknife.sql.postgres.connection
 
+import sollecitom.libs.swissknife.kotlin.extensions.throwables.catchingFailures
 import assertk.Assert
 import assertk.assertThat
 import assertk.assertions.contains
@@ -35,7 +36,7 @@ class UrlOptionsTests {
 
         val names = refused.refusedNames + listOf("host", "Port", "DBNAME")
 
-        val unrefused = names.filterNot { name -> runCatching { resolve(query = "$name=x") }.isRefusing(option = name) }
+        val unrefused = names.filterNot { name -> catchingFailures { resolve(query = "$name=x") }.isRefusing(option = name) }
 
         assertThat(unrefused).isEmpty()
     }
@@ -43,7 +44,7 @@ class UrlOptionsTests {
     @Test
     fun `attempting to connect with the URL form of a timeout`() {
 
-        val attempt = runCatching { resolve(query = "connectTimeout=PT5S") }
+        val attempt = catchingFailures { resolve(query = "connectTimeout=PT5S") }
 
         assertThat(attempt).refusedOnly(option = "connectTimeout").prop(NotAccepted::reason).contains("<root>.connection.timeout")
     }
@@ -79,7 +80,7 @@ class UrlOptionsTests {
             "frobnicate=true",
         ).joinToString(separator = "&")
 
-        val attempt = runCatching { resolve(query) }
+        val attempt = catchingFailures { resolve(query) }
 
         assertThat(attempt).isSuccess()
     }
@@ -89,7 +90,7 @@ class UrlOptionsTests {
     @ValueSource(strings = ["$URL_WITHOUT_QUERY?ApplicationName=x#&host=elsewhere", "$URL_WITHOUT_QUERY#?host=elsewhere"])
     fun `attempting to connect with a refused option after a '#'`(url: String) {
 
-        val attempt = runCatching { ResolvedPostgresConnection.of(options(url = url), applicationName = APPLICATION_NAME, defaultSslMode = DEFAULT_SSL_MODE) }
+        val attempt = catchingFailures { ResolvedPostgresConnection.of(options(url = url), applicationName = APPLICATION_NAME, defaultSslMode = DEFAULT_SSL_MODE) }
 
         assertThat(attempt).refusedOnly(option = "host")
     }
@@ -97,8 +98,8 @@ class UrlOptionsTests {
     @Test
     fun `resolving a URL with libpq's other scheme, and attempting one with a scheme Postgres doesn't read`() {
 
-        val postgres = runCatching { ResolvedPostgresConnection.of(options(url = "postgres://localhost:5432/database"), applicationName = APPLICATION_NAME, defaultSslMode = DEFAULT_SSL_MODE) }
-        val other = runCatching { ResolvedPostgresConnection.of(options(url = "mysql://localhost:5432/database"), applicationName = APPLICATION_NAME, defaultSslMode = DEFAULT_SSL_MODE) }
+        val postgres = catchingFailures { ResolvedPostgresConnection.of(options(url = "postgres://localhost:5432/database"), applicationName = APPLICATION_NAME, defaultSslMode = DEFAULT_SSL_MODE) }
+        val other = catchingFailures { ResolvedPostgresConnection.of(options(url = "mysql://localhost:5432/database"), applicationName = APPLICATION_NAME, defaultSslMode = DEFAULT_SSL_MODE) }
 
         assertThat(postgres).isSuccess()
         assertThat(other).failedThrowing<ConfigurationRefused>().prop(ConfigurationRefused::problems).single().isInstanceOf<NotAccepted>().prop(NotAccepted::reason).contains("postgresql://")
@@ -107,7 +108,7 @@ class UrlOptionsTests {
     @Test
     fun `attempting to connect with credentials in the URL's user information`() {
 
-        val attempt = runCatching { ResolvedPostgresConnection.of(options(url = "postgresql://user:$URL_PASSWORD@localhost:5432/database"), applicationName = APPLICATION_NAME, defaultSslMode = DEFAULT_SSL_MODE) }
+        val attempt = catchingFailures { ResolvedPostgresConnection.of(options(url = "postgresql://user:$URL_PASSWORD@localhost:5432/database"), applicationName = APPLICATION_NAME, defaultSslMode = DEFAULT_SSL_MODE) }
 
         val refusal = assertThat(attempt).failedThrowing<ConfigurationRefused>().prop(ConfigurationRefused::problems).single().isInstanceOf<NotAccepted>()
         refusal.prop(NotAccepted::setting).isEqualTo("<root>.connection.url")

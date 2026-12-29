@@ -100,7 +100,7 @@ class PostgresDockerContainer(imageName: DockerImageName = DockerImageName.parse
      * A new client of the database at [options], this container's own by default, named [applicationName] in the server's sessions, within [settings]; its owner closes it, one per test class.
      * By default its pool warms one connection at first use, not a service's ten, since a test's client often runs a few statements.
      */
-    fun newSqlClient(applicationName: Name, options: SqlConnectionOptions = connectionOptions(), settings: SqlClientSettings = SqlClientSettings(poolInitialSize = 1)): SqlClient = SqlClient.of(options, settings, applicationName)
+    fun newSqlClient(applicationName: Name, options: SqlConnectionOptions = connectionOptions(), settings: SqlClientSettings = SqlClientSettings(poolInitialSize = SqlClientSettings.PoolInitialSize.Configured(1))): SqlClient = SqlClient.of(options, settings, applicationName)
 
     // The image's server with Testcontainers' own setting, which skips flushing to disk, then [settings].
     private fun serverCommand(settings: List<Pair<String, String>>) = listOf("postgres", "-c", "fsync=off") + settings.flatMap { (name, value) -> listOf("-c", "$name=$value") }

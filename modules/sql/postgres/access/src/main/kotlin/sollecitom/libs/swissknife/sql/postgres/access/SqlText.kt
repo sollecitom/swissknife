@@ -8,6 +8,9 @@ import org.postgresql.core.Parser
  */
 internal class JdbcStatement(val sql: String, val parameters: List<String>) {
 
+    /** Whether a statement in [sql] returns the rows it changes (`… RETURNING`), as the driver's own parser reads it. */
+    val returnsChangedRows: Boolean by lazy { Parser.parseJdbcSql(sql, true, true, true, false, false).any { it.command?.isReturningKeywordPresent == true } }
+
     /** The values of [bindings] in the order of [parameters], refusing a binding given twice, one missing, and one the statement doesn't name. */
     fun valuesOf(bindings: List<Pair<String, Any?>>): List<Pair<String, Any?>> {
 

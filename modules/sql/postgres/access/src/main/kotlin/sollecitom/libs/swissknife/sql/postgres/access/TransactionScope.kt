@@ -74,7 +74,7 @@ internal class TransactionScope(private val held: HeldConnection, private val de
         try {
             var rowsInFetch = Int.MAX_VALUE
             while (rowsInFetch >= fetchSize) {
-                val rows = held.step(usable, transaction = this@TransactionScope) { _, statements -> statements.register(cursor.statement).let { cursor.nextFetch(parse) } }
+                val rows = held.step(usable, transaction = this@TransactionScope) { connection, statements -> cursor.nextFetch(connection, statements, parse) }
                 rowsInFetch = rows.size
                 rows.forEach { emit(it) }
             }

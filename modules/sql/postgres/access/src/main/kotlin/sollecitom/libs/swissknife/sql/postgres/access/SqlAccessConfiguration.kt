@@ -13,6 +13,11 @@ import sollecitom.libs.swissknife.kotlin.extensions.concurrency.VirtualThreads
 import sollecitom.libs.swissknife.sql.postgres.connection.PostgresConnectionConfiguration
 import sollecitom.libs.swissknife.sql.postgres.connection.PostgresSslMode
 import sollecitom.libs.swissknife.sql.postgres.connection.ResolvedPostgresConnection
+import sollecitom.libs.swissknife.sql.postgres.access.SqlClientSettings.PoolInitialSize
+import sollecitom.libs.swissknife.sql.postgres.access.SqlClientSettings.PoolMaximumLifetime
+import sollecitom.libs.swissknife.sql.postgres.access.SqlClientSettings.PoolMaximumSize
+import sollecitom.libs.swissknife.sql.postgres.access.SqlClientSettings.SocketTimeout
+import sollecitom.libs.swissknife.sql.postgres.access.SqlClientSettings.TransactionIdleTimeout
 import kotlin.time.Duration
 
 /**
@@ -27,14 +32,15 @@ class SqlAccessConfiguration(val root: String, private val unknownKeys: UnknownK
     /** The most connections the pool holds; unset, it's derived: 10, or [poolInitialSize] if larger. */
     val poolMaximumSize = EnvironmentKey.int().optional("$root.pool.maximum.size")
     val poolAcquireTimeout = EnvironmentKey.duration().defaulted("$root.pool.acquire.timeout", defaults.poolAcquireTimeout)
-    val poolInitialSize = EnvironmentKey.int().defaulted("$root.pool.initial.size", defaults.poolInitialSize)
+    /** How many connections the pool opens at first use; unset, it's derived: 10, or [poolMaximumSize] if smaller. */
+    val poolInitialSize = EnvironmentKey.int().optional("$root.pool.initial.size")
     val poolMinimumIdle = EnvironmentKey.int().defaulted("$root.pool.minimum.idle", defaults.poolMinimumIdle)
     val poolIdleTimeout = EnvironmentKey.duration().defaulted("$root.pool.idle.timeout", defaults.poolIdleTimeout)
     /** A duration of at least 30s, or `unlimited`, the default. */
-    val poolMaximumLifetime = durationOr(UNLIMITED).defaulted("$root.pool.maximum.lifetime", defaults.poolMaximumLifetime)
+    val poolMaximumLifetime = KeyType<PoolMaximumLifetime> { text -> if (text == UNLIMITED) PoolMaximumLifetime.Unlimited else PoolMaximumLifetime.Limited(Duration.parse(text)) }.defaulted("$root.pool.maximum.lifetime", defaults.poolMaximumLifetime)
     val statementTimeout = EnvironmentKey.duration().defaulted("$root.statement.timeout", defaults.statementTimeout)
-    /** A duration, or `off`, the default. */
-    val transactionIdleTimeout = durationOr(OFF).defaulted("$root.transaction.idle.timeout", defaults.transactionIdleTimeout)
+    /** A duration, or `off`; unset, the client leaves the server's own setting alone. */
+    val transactionIdleTimeout = KeyType<TransactionIdleTimeout> { text -> if (text == OFF) TransactionIdleTimeout.Off else TransactionIdleTimeout.Limited(Duration.parse(text)) }.defaulted("$root.transaction.idle.timeout", defaults.transactionIdleTimeout)
     /** A duration above [statementTimeout]; unset, it's derived: [statementTimeout] plus 10s. */
     val socketTimeout = EnvironmentKey.duration().optional("$root.socket.timeout")
     val fetchSize = EnvironmentKey.int().defaulted("$root.fetch.size", defaults.fetchSize)
@@ -64,17 +70,15 @@ class SqlAccessConfiguration(val root: String, private val unknownKeys: UnknownK
         val resolved = connection.resolve(environment, applicationName, defaultSslMode = PostgresSslMode.Disable, problems = problems, userRefusals = ClientUrlOptionRefusals(settingNames))
         val settings = problems.checkedClientSettings(
             connection = resolved?.settings,
-            poolMaximumSize = problems.collecting { poolMaximumSize(environment) },
-            poolMaximumSizeGiven = poolMaximumSize.isSetIn(environment),
-            poolInitialSize = problems.collecting { poolInitialSize(environment) },
+            poolMaximumSize = if (poolMaximumSize.isSetIn(environment)) problems.collecting { poolMaximumSize(environment) }?.let(PoolMaximumSize::Configured) else PoolMaximumSize.Derived,
+            poolInitialSize = if (poolInitialSize.isSetIn(environment)) problems.collecting { poolInitialSize(environment) }?.let(PoolInitialSize::Configured) else PoolInitialSize.Derived,
             poolMinimumIdle = problems.collecting { poolMinimumIdle(environment) },
             poolAcquireTimeout = problems.collecting { poolAcquireTimeout(environment) },
             poolIdleTimeout = problems.collecting { poolIdleTimeout(environment) },
             poolMaximumLifetime = problems.collecting { poolMaximumLifetime(environment) },
             statementTimeout = problems.collecting { statementTimeout(environment) },
             transactionIdleTimeout = problems.collecting { transactionIdleTimeout(environment) },
-            socketTimeout = problems.collecting { socketTimeout(environment) },
-            socketTimeoutGiven = socketTimeout.isSetIn(environment),
+            socketTimeout = if (socketTimeout.isSetIn(environment)) problems.collecting { socketTimeout(environment) }?.let(SocketTimeout::Configured) else SocketTimeout.Derived,
             fetchSize = problems.collecting { fetchSize(environment) },
             names = settingNames,
         )
@@ -88,8 +92,6 @@ class SqlAccessConfiguration(val root: String, private val unknownKeys: UnknownK
         const val OFF = "off"
         // The name a connection resolved only to read the client's settings carries; it never connects.
         const val SETTINGS_ONLY = "sql-client-settings"
-
-        fun durationOr(word: String) = KeyType { text -> if (text == word) Duration.INFINITE else Duration.parse(text) }
     }
 }
 

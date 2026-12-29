@@ -33,8 +33,8 @@ suspend fun <T : Any> SqlClient.selectPage(source: String, pagination: Paginatio
     inTransaction(TransactionDefinition.snapshotRead) {
         val count = query("SELECT COUNT(*) AS n_records FROM $source", bindings.toList(), RowLimit.of(1)) { row -> row.getValue<Long>("n_records") }.single()
         val sql = "SELECT $fields FROM $source ${pagination.continuationToken.whereClause(sortOrder)} ORDER BY ${sortOrder.orderByClause()}"
-        // One row past the page shows whether another page follows.
-        val entities = query("$sql LIMIT ${pagination.limit.toLong() + 1}", bindings.toList() + pagination.continuationToken.whereQueryBindings(), RowLimit.of(pagination.limit + 1), parse).toList()
+        // One row past the page shows whether another page follows; the SQL limit bounds the read, so a page of Int.MAX_VALUE rows doesn't overflow a row cap.
+        val entities = stream("$sql LIMIT ${pagination.limit.toLong() + 1}", bindings.toList() + pagination.continuationToken.whereQueryBindings(), parse).toList()
         val page = entities.take(pagination.limit)
         val continuationToken = if (entities.size > pagination.limit) page.continuationToken(count, pagination) else null
         Page(items = page.map { it.value }, information = Pagination.Information(count, continuationToken))

@@ -9,4 +9,5 @@ dependencies {
 
     testImplementation(projects.sqlPostgresContainer)
     testImplementation(projects.testUtils)
+    testImplementation(projects.kotlinExtensions)
 }

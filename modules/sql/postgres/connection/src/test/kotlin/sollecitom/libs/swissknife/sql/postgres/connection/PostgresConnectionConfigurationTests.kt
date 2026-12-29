@@ -1,5 +1,6 @@
 package sollecitom.libs.swissknife.sql.postgres.connection
 
+import sollecitom.libs.swissknife.kotlin.extensions.throwables.catchingFailures
 import assertk.assertThat
 import assertk.assertions.contains
 import assertk.assertions.containsExactly
@@ -58,7 +59,7 @@ class PostgresConnectionConfigurationTests {
 
         val environment = environment(configuration.connectionTimeout.environmentName to "1500ms", configuration.responseTimeout.environmentName to "0s", configuration.loginTimeout.environmentName to "1500us")
 
-        val attempt = runCatching { configuration.resolve(environment, APPLICATION_NAME, DEFAULT_SSL_MODE) }
+        val attempt = catchingFailures { configuration.resolve(environment, APPLICATION_NAME, DEFAULT_SSL_MODE) }
 
         assertThat(attempt).failedThrowing<ConfigurationRefused>().prop(ConfigurationRefused::problems).containsExactlyInAnyOrder(
             OutOfRange(setting = "postgres.connection.timeout", value = "1.5s", accepts = WHOLE_SECONDS),
@@ -76,7 +77,7 @@ class PostgresConnectionConfigurationTests {
 
             val environment = environment(configuration.responseTimeout.environmentName to "3s", connectionUrl = "postgresql://one:5432,two:5432,three:5432/database")
 
-            val attempt = runCatching { configuration.resolve(environment, APPLICATION_NAME, DEFAULT_SSL_MODE) }
+            val attempt = catchingFailures { configuration.resolve(environment, APPLICATION_NAME, DEFAULT_SSL_MODE) }
 
             val refusal = assertThat(attempt).failedThrowing<ConfigurationRefused>().prop(ConfigurationRefused::problems).single().isInstanceOf<OutOfRange>()
             refusal.prop(OutOfRange::setting).isEqualTo("postgres.connection.timeout")
@@ -89,7 +90,7 @@ class PostgresConnectionConfigurationTests {
 
             val environment = environment(configuration.responseTimeout.environmentName to "3s", configuration.loginTimeout.environmentName to "30s", connectionUrl = "postgresql://one:5432,two:5432/database?sslmode=prefer")
 
-            val attempt = runCatching { configuration.resolve(environment, APPLICATION_NAME, DEFAULT_SSL_MODE) }
+            val attempt = catchingFailures { configuration.resolve(environment, APPLICATION_NAME, DEFAULT_SSL_MODE) }
 
             val refusal = assertThat(attempt).failedThrowing<ConfigurationRefused>().prop(ConfigurationRefused::problems).single().isInstanceOf<OutOfRange>()
             refusal.prop(OutOfRange::setting).isEqualTo("postgres.connection.timeout")
@@ -101,7 +102,7 @@ class PostgresConnectionConfigurationTests {
 
             val environment = environment(configuration.responseTimeout.environmentName to "3s", configuration.loginTimeout.environmentName to "30s", connectionUrl = "postgresql://one:5432,two:5432/database")
 
-            val attempt = runCatching { configuration.resolve(environment, APPLICATION_NAME, defaultSslMode = PostgresSslMode.Prefer) }
+            val attempt = catchingFailures { configuration.resolve(environment, APPLICATION_NAME, defaultSslMode = PostgresSslMode.Prefer) }
 
             val refusal = assertThat(attempt).failedThrowing<ConfigurationRefused>().prop(ConfigurationRefused::problems).single().isInstanceOf<OutOfRange>()
             refusal.prop(OutOfRange::setting).isEqualTo("postgres.connection.timeout")
@@ -113,7 +114,7 @@ class PostgresConnectionConfigurationTests {
 
             val environment = environment(configuration.responseTimeout.environmentName to "3s", connectionUrl = "postgresql://one:5432,two:5432/database?sslmode=require")
 
-            val attempt = runCatching { configuration.resolve(environment, APPLICATION_NAME, DEFAULT_SSL_MODE) }
+            val attempt = catchingFailures { configuration.resolve(environment, APPLICATION_NAME, DEFAULT_SSL_MODE) }
 
             assertThat(attempt).isSuccess()
         }
@@ -123,7 +124,7 @@ class PostgresConnectionConfigurationTests {
 
             val environment = environment(configuration.loginTimeout.environmentName to "7s")
 
-            val attempt = runCatching { configuration.resolve(environment, APPLICATION_NAME, DEFAULT_SSL_MODE) }
+            val attempt = catchingFailures { configuration.resolve(environment, APPLICATION_NAME, DEFAULT_SSL_MODE) }
 
             val refusal = assertThat(attempt).failedThrowing<ConfigurationRefused>().prop(ConfigurationRefused::problems).single().isInstanceOf<OutOfRange>()
             refusal.prop(OutOfRange::setting).isEqualTo("postgres.connection.login.timeout")
@@ -135,7 +136,7 @@ class PostgresConnectionConfigurationTests {
 
             val environment = environment(configuration.loginTimeout.environmentName to "7001ms")
 
-            val attempt = runCatching { configuration.resolve(environment, APPLICATION_NAME, DEFAULT_SSL_MODE) }
+            val attempt = catchingFailures { configuration.resolve(environment, APPLICATION_NAME, DEFAULT_SSL_MODE) }
 
             assertThat(attempt).isSuccess()
         }
@@ -152,7 +153,7 @@ class PostgresConnectionConfigurationTests {
 
             val environment = environment(strict.connectionTimeout.environmentName to "5s", strict.responseTimeout.environmentName to "2s", strict.loginTimeout.environmentName to "15s", "POSTGRES_CONNECTION_TIMOUT" to "5s")
 
-            val attempt = runCatching { strict.resolve(environment, APPLICATION_NAME, DEFAULT_SSL_MODE) }
+            val attempt = catchingFailures { strict.resolve(environment, APPLICATION_NAME, DEFAULT_SSL_MODE) }
 
             assertThat(attempt).failedThrowing<ConfigurationRefused>().prop(ConfigurationRefused::problems).containsExactly(UnknownSetting(key = "postgres-connection-timout", root = "postgres"))
         }
@@ -164,7 +165,7 @@ class PostgresConnectionConfigurationTests {
             val environment = environment("POSTGRES_POOL_INITIAL_SIZE" to "4")
 
             val connection = strict.resolve(environment, APPLICATION_NAME, DEFAULT_SSL_MODE, problems)
-            val outcome = runCatching { problems.reportAndRefuseIfAny() }
+            val outcome = catchingFailures { problems.reportAndRefuseIfAny() }
 
             assertThat(connection).isNotNull()
             assertThat(outcome).isSuccess()

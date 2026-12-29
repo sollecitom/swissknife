@@ -34,7 +34,7 @@ internal class HeldConnection(val connection: Connection, private val tasks: Cor
     suspend fun <RESULT> step(check: () -> Unit, transaction: TransactionScope? = null, abandoned: (RESULT) -> Unit = {}, work: (Connection, StatementRegistry) -> RESULT): RESULT = mutex.withLock {
         check()
         try {
-            tasks.cancellableStep(abandoned) { statements -> work(connection, statements) }
+            tasks.cancellableStep(dispatcher, abandoned) { statements -> work(connection, statements) }
         } catch (cancellation: CancellationException) {
             if (transaction != null && transactionState() == TransactionState.FAILED) transaction.doom()
             throw cancellation
