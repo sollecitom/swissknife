@@ -11,9 +11,7 @@ fun Throwable.addSuppressedFailureOf(step: () -> Unit) {
     try {
         step()
     } catch (failure: Throwable) {
-        if (failure is InterruptedException) {
-            Thread.currentThread().interrupt()
-        }
+        failure.keepInterruption()
         if (failure !== this) {
             addSuppressed(failure)
         }

@@ -1,20 +1,29 @@
 package sollecitom.libs.swissknife.kotlin.failure.policy
 
 import assertk.assertThat
+import assertk.assertions.isEqualTo
+import assertk.assertions.isFalse
 import assertk.assertions.isNotNull
 import assertk.assertions.isNull
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withContext
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.TestInstance
 import org.junit.jupiter.api.TestInstance.Lifecycle.PER_CLASS
 import sollecitom.libs.swissknife.test.utils.assertions.failedThrowing
 import java.io.IOException
+import java.util.concurrent.Executors
 import kotlin.coroutines.cancellation.CancellationException
+import kotlin.time.Duration.Companion.milliseconds
 
 @TestInstance(PER_CLASS)
 class SuspendCatchingEverythingTests {
@@ -64,6 +73,27 @@ class SuspendCatchingEverythingTests {
 
         assertThat(outcome).failedThrowing<CancellationException>()
     }
+
+    @Test
+    fun `an interruption inside the block`() {
+
+        var outcome: Result<Nothing>? = null
+        val dispatcher = Executors.newSingleThreadExecutor().asCoroutineDispatcher()
+
+        val answer = dispatcher.use {
+            runBlocking {
+                outcome = suspendCatchingEverything { interruptedOn(dispatcher) }
+                delay(10.milliseconds)
+                "done"
+            }
+        }
+
+        assertThat(answer).isEqualTo("done")
+        assertThat(outcome).isNotNull().failedThrowing<InterruptedException>()
+        assertThat(Thread.interrupted()).isFalse()
+    }
+
+    private suspend fun interruptedOn(dispatcher: CoroutineDispatcher): Nothing = withContext(dispatcher) { throw InterruptedException("interrupted") }
 
     private suspend fun failingWhenCancelled(): Nothing = try {
         awaitCancellation()

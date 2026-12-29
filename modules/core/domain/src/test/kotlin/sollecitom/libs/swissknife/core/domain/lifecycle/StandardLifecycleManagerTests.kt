@@ -21,6 +21,7 @@ import kotlinx.coroutines.withTimeout
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.TestInstance
 import org.junit.jupiter.api.TestInstance.Lifecycle.PER_CLASS
+import sollecitom.libs.swissknife.kotlin.failure.policy.suspendCatchingFailures
 import sollecitom.libs.swissknife.logger.test.utils.hasMessagesContaining
 import sollecitom.libs.swissknife.logger.test.utils.withCapturedLogs
 import sollecitom.libs.swissknife.test.utils.assertions.failedThrowing
@@ -54,7 +55,7 @@ class StandardLifecycleManagerTests : LifecycleManager by LifecycleManager.stand
         val unfinished = UnfinishedComponent()
         val later = StoppingComponent()
 
-        val attempt = runCatching {
+        val attempt = suspendCatchingFailures {
             stopAll {
                 unfinished.shutdown()
                 later.shutdown()
@@ -72,7 +73,7 @@ class StandardLifecycleManagerTests : LifecycleManager by LifecycleManager.stand
         val blocking = BlockingComponent()
 
         val attempt = interrupted.use {
-            runCatching {
+            suspendCatchingFailures {
                 stopAll {
                     interrupted.shutdown()
                     blocking.shutdown()

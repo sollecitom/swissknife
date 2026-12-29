@@ -15,7 +15,7 @@ private object StandardLifecycleManager : LifecycleManager {
     // Each call records its failures in a scope of its own, so concurrent shutdowns never see each other's.
     override suspend fun stopAll(steps: suspend ShutdownScope.() -> Unit) = nonCancellable {
         val shutdown = RecordingShutdownScope()
-        rethrowingAfter(cleanUp = { failure -> failure.addSuppressedFailuresOf(shutdown.failures) }) { shutdown.steps() }
+        rethrowingAfter(cleanUp = { failure -> failure.suppressCausesOf(shutdown.failures) }) { shutdown.steps() }
         shutdown.throwIfAnyFailed()
     }
 }
@@ -49,4 +49,4 @@ private class RecordingShutdownScope : ShutdownScope {
     }
 }
 
-private fun Throwable.addSuppressedFailuresOf(failures: List<FailureToStop>) = failures.forEach { failure -> addSuppressed(failure.cause) }
+private fun Throwable.suppressCausesOf(failures: List<FailureToStop>) = failures.forEach { failure -> addSuppressed(failure.cause) }

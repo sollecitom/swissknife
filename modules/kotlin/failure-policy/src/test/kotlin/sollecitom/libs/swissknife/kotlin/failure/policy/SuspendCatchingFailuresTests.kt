@@ -1,5 +1,6 @@
 package sollecitom.libs.swissknife.kotlin.failure.policy
 
+import assertk.assertFailure
 import assertk.assertThat
 import assertk.assertions.isEqualTo
 import assertk.assertions.isFalse
@@ -86,13 +87,11 @@ class SuspendCatchingFailuresTests {
 
         var afterTheCall: Result<Nothing>? = null
 
-        val attempt = runCatching {
+        assertFailure {
             withTimeout(1.seconds) {
                 afterTheCall = suspendCatchingFailures { failingWhenCancelled() }
             }
-        }
-
-        assertThat(attempt).failedThrowing<TimeoutCancellationException>()
+        }.isInstanceOf<TimeoutCancellationException>()
         assertThat(afterTheCall).isNull()
     }
 
@@ -165,31 +164,28 @@ class SuspendCatchingFailuresTests {
     @Test
     fun `a block that runs out of memory`() = runTest {
 
-        val attempt = runCatching { suspendCatchingFailures { throw OutOfMemoryError("no memory left") } }
-
-        assertThat(attempt).failedThrowing<OutOfMemoryError>()
+        assertFailure { suspendCatchingFailures { throw OutOfMemoryError("no memory left") } }.isInstanceOf<OutOfMemoryError>()
     }
 
     @Test
     fun `a block that fails to link a class`() = runTest {
 
-        val attempt = runCatching { suspendCatchingFailures { throw NoClassDefFoundError("missing") } }
-
-        assertThat(attempt).failedThrowing<NoClassDefFoundError>()
+        assertFailure { suspendCatchingFailures { throw NoClassDefFoundError("missing") } }.isInstanceOf<NoClassDefFoundError>()
     }
 
     @Test
     fun `a fatal failure while the caller is being cancelled`() = runTest {
 
-        var escaped: Throwable? = null
+        var rethrown = false
         val caller = launch {
-            escaped = runCatching { suspendCatchingFailures { runningOutOfMemoryWhenCancelled() } }.exceptionOrNull()
+            assertFailure { suspendCatchingFailures { runningOutOfMemoryWhenCancelled() } }.isInstanceOf<OutOfMemoryError>()
+            rethrown = true
         }
         runCurrent()
 
         caller.cancelAndJoin()
 
-        assertThat(escaped).isNotNull().isInstanceOf<OutOfMemoryError>()
+        assertThat(rethrown).isTrue()
     }
 
     private suspend fun failingWhenCancelled(): Nothing = try {

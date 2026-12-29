@@ -53,10 +53,3 @@ private fun Throwable.rethrowIfFatal() {
         throw this
     }
 }
-
-private fun Throwable.keepInterruption() {
-
-    if (this is InterruptedException) {
-        Thread.currentThread().interrupt()
-    }
-}

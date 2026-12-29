@@ -4,6 +4,7 @@ import assertk.assertThat
 import assertk.assertions.contains
 import assertk.assertions.doesNotContain
 import assertk.assertions.isEqualTo
+import assertk.assertions.isTrue
 import assertk.assertions.startsWith
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.TestInstance
@@ -27,6 +28,32 @@ class FailureDescriptionsTests {
         val description = IllegalStateException().description()
 
         assertThat(description).isEqualTo(IllegalStateException::class.java.name)
+    }
+
+    @Test
+    fun `describing a failure with a blank message`() {
+
+        val description = IllegalStateException(" \t").description()
+
+        assertThat(description).isEqualTo(IllegalStateException::class.java.name)
+    }
+
+    @Test
+    fun `describing a failure whose message reading is interrupted`() {
+
+        val description = InterruptedMessage().description()
+
+        assertThat(description).isEqualTo(InterruptedMessage::class.java.name)
+        assertThat(Thread.interrupted()).isTrue()
+    }
+
+    @Test
+    fun `the stack trace of a failure whose text reading is interrupted`() {
+
+        val text = InterruptedMessage().stackTraceText()
+
+        assertThat(text).startsWith(InterruptedMessage::class.java.name)
+        assertThat(Thread.interrupted()).isTrue()
     }
 
     @Test
@@ -93,6 +120,11 @@ class FailureDescriptionsTests {
     private class RecursingMessage : RuntimeException() {
 
         override val message: String get() = "again: $message"
+    }
+
+    private class InterruptedMessage : RuntimeException() {
+
+        override val message: String get() = throw InterruptedException("interrupted while reading the message")
     }
 
     private class UnreadableMessage : RuntimeException() {

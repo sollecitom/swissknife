@@ -1,5 +1,6 @@
 package sollecitom.libs.swissknife.kotlin.failure.policy
 
+import assertk.assertFailure
 import assertk.assertThat
 import assertk.assertions.isSameInstanceAs
 import org.junit.jupiter.api.Test
@@ -34,8 +35,6 @@ class ExceptionsOnlyTests {
 
         val thrown = NotImplementedError("not yet")
 
-        val attempt = runCatching { Result.failure<String>(thrown).exceptionsOnly() }
-
-        assertThat(attempt).failedThrowing<NotImplementedError>().isSameInstanceAs(thrown)
+        assertFailure { Result.failure<String>(thrown).exceptionsOnly() }.isSameInstanceAs(thrown)
     }
 }
