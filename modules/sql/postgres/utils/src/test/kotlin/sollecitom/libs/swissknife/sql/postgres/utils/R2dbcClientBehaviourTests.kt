@@ -3,6 +3,8 @@ package sollecitom.libs.swissknife.sql.postgres.utils
 import assertk.assertThat
 import assertk.assertions.doesNotContain
 import assertk.assertions.isEqualTo
+import assertk.assertions.isInstanceOf
+import assertk.assertions.isNotNull
 import assertk.assertions.isTrue
 import assertk.assertions.messageContains
 import io.r2dbc.postgresql.codec.Json
@@ -54,18 +56,18 @@ class R2dbcClientBehaviourTests : WithSqlConnectivity.Transactional, LifecycleMa
 
         "CREATE TABLE committed_after_a_failure (id INT PRIMARY KEY)".execute().fetch().rowsUpdated().awaitSingle()
 
-        lateinit var failedStatement: Result<Long>
+        var failedStatement: Throwable? = null
 
         val outcome = runCatching {
             inTransaction {
                 "INSERT INTO committed_after_a_failure VALUES (1)".execute().fetch().rowsUpdated().awaitSingle()
-                failedStatement = runCatching { "INSERT INTO committed_after_a_failure VALUES (1)".execute().fetch().rowsUpdated().awaitSingle() }
+                failedStatement = runCatching { "INSERT INTO committed_after_a_failure VALUES (1)".execute().fetch().rowsUpdated().awaitSingle() }.exceptionOrNull()
                 true
             }
         }
         val rows = "SELECT COUNT(*) AS rows FROM committed_after_a_failure".execute().map { row -> row.get("rows", Long::class.javaObjectType)!! }.one().awaitSingle()
 
-        assertThat(failedStatement).failedThrowing<DataIntegrityViolationException>()
+        assertThat(failedStatement).isNotNull().isInstanceOf<DataIntegrityViolationException>()
         assertThat(outcome).failedThrowing<PessimisticLockingFailureException>().messageContains("ROLLBACK")
         assertThat(rows).isEqualTo(0L)
     }
