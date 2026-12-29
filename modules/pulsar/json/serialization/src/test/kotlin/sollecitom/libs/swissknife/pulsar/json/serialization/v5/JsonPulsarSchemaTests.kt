@@ -4,7 +4,7 @@ import assertk.assertThat
 import assertk.assertions.isEqualTo
 import assertk.assertions.isFailure
 import assertk.assertions.isInstanceOf
-import org.apache.pulsar.client.api.SchemaSerializationException
+import sollecitom.libs.swissknife.pulsar.utils.ValueEncodingFailed
 import org.json.JSONObject
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.TestInstance
@@ -54,7 +54,7 @@ class JsonPulsarSchemaTests {
 
             val result = catchingFailures { TextSerde(text = { text }).asPulsarSchema().encode("ignored") }
 
-            assertThat(result).isFailure().isInstanceOf<SchemaSerializationException>()
+            assertThat(result).isFailure().isInstanceOf<ValueEncodingFailed>()
         }
     }
 
@@ -65,7 +65,7 @@ class JsonPulsarSchemaTests {
 
         val result = catchingFailures { schema.encode("ignored") }
 
-        assertThat(result).isFailure().isInstanceOf<SchemaSerializationException>()
+        assertThat(result).isFailure().isInstanceOf<ValueEncodingFailed>()
     }
 
     /* A serde whose JSON object is whatever [json] builds. */

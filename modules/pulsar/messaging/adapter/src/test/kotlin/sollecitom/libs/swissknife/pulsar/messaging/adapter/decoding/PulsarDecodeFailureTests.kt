@@ -132,7 +132,7 @@ class PulsarDecodeFailureTests {
             catchingFailures { org.apache.avro.Schema.Parser().parse("{") },
             catchingFailures { org.apache.avro.generic.GenericRecordBuilder(record).build() },
             catchingFailures { org.apache.avro.generic.GenericData.get().resolveUnion(union, 42) },
-        ).map { it.exceptionOrNull()!! } + org.apache.avro.path.TracingAvroTypeException(AvroTypeException("not an enum"))
+        ).map { it.exceptionOrNull()!! } + tracingTypeFailureInTheFastReader()
 
         thrown.forEach { failure -> assertThat(PulsarDecodeFailure.classify(wrapped(failure))).isInstanceOf<PulsarDecoding.Retry>().prop(PulsarDecoding.Retry::row).isEqualTo(DecodeRow.SCHEMA_OR_CODE) }
     }
@@ -154,6 +154,9 @@ class PulsarDecodeFailureTests {
     )
 
     private fun wrapped(cause: Throwable) = SchemaSerializationException(cause)
+
+    // A subclass of row 5's AvroTypeException, thrown where row 5's frame check would pass, so the case fails if row 5 ever matches subclasses, not the exact class.
+    private fun tracingTypeFailureInTheFastReader() = org.apache.avro.path.TracingAvroTypeException(AvroTypeException("not an enum")).thrownAt("org.apache.avro.io.FastReaderBuilder")
 
     private fun <FAILURE : Throwable> FAILURE.thrownAt(className: String): FAILURE = apply { stackTrace = arrayOf(StackTraceElement(className, "read", "Source.java", 1)) }
 

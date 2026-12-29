@@ -1,12 +1,14 @@
 package sollecitom.libs.swissknife.json.parsing
 
 import sollecitom.libs.swissknife.kotlin.failure.policy.catchingFailures
+import assertk.assertFailure
 import assertk.assertThat
 import assertk.assertions.containsExactly
 import assertk.assertions.doesNotContain
 import assertk.assertions.each
 import assertk.assertions.isEqualTo
 import assertk.assertions.isInstanceOf
+import assertk.assertions.isSameInstanceAs
 import assertk.assertions.isSuccess
 import assertk.assertions.prop
 import org.json.JSONArray
@@ -266,6 +268,16 @@ class JsonParsingTests {
         }
 
         @Test
+        fun `one leading byte order mark is dropped from text too, and a second one isn't JSON`() {
+
+            assertThat(JSONObject.parse(BYTE_ORDER_MARK + """{"a":"b"}""").getString("a")).isEqualTo("b")
+            assertThat(JSONArray.parse(BYTE_ORDER_MARK + """["a"]""").getString(0)).isEqualTo("a")
+            assertThat(JSONObject.attemptToParse(BYTE_ORDER_MARK + """{"a":"b"}""")).isInstanceOf<JsonParsing.Parsed<JSONObject>>()
+            assertThat(JSONObject.attemptToParse(BYTE_ORDER_MARK + BYTE_ORDER_MARK + """{"a":"b"}""")).isInstanceOf<JsonParsing.Malformed>().prop(JsonParsing.Malformed::kind).isEqualTo(JsonParsing.Malformed.Kind.NotJson)
+            assertThat(catchingFailures { JSONObject.parse(BYTE_ORDER_MARK + BYTE_ORDER_MARK + """{"a":"b"}""") }).failedThrowing<JSONException>()
+        }
+
+        @Test
         fun `one leading byte order mark is dropped, and a second one isn't JSON`() {
 
             val bom = byteArrayOf(0xef.toByte(), 0xbb.toByte(), 0xbf.toByte())
@@ -275,16 +287,42 @@ class JsonParsingTests {
         }
 
         @Test
-        fun `a stack overflow while parsing is thrown as itself, never read as the wrong kind of value`() {
+        fun `org_json's stack overflow, wrapped in its JSONException, is thrown again as itself`() {
+
+            val overflow = StackOverflowError()
+
+            assertFailure { JSONException("JSONArray depth too large to process.", overflow).rethrowStackOverflow() }.isSameInstanceAs(overflow)
+        }
+
+        @Test
+        fun `a stack overflow a few causes deep is found too`() {
+
+            val overflow = StackOverflowError()
+
+            assertFailure { JSONException("refused", IllegalStateException("inner", overflow)).rethrowStackOverflow() }.isSameInstanceAs(overflow)
+        }
+
+        @Test
+        fun `a refusal without a stack overflow among its causes returns normally`() {
+
+            val outcome = catchingFailures { JSONException("refused", IllegalStateException("inner")).rethrowStackOverflow() }
+
+            assertThat(outcome).isSuccess()
+        }
+
+        // org.json's recursion needs less stack once it has warmed up, so whether depth 512 overflows on a small stack depends on what ran before in this JVM; either outcome is fine, a refusal never is.
+        @Test
+        fun `parsing at the nesting limit on a small stack either succeeds or overflows, and is never read as the wrong kind of value`() {
 
             var failure: Throwable? = null
-            val thread = Thread(null, { JSONObject.parse(nestedObject(JsonParsing.MAX_NESTING_DEPTH)) }, "small-stack-parse", SMALL_STACK_BYTES)
+            var outcome: JsonParsing<JSONObject>? = null
+            val thread = Thread(null, { outcome = JSONObject.attemptToParse(nestedObject(JsonParsing.MAX_NESTING_DEPTH)) }, "small-stack-parse", SMALL_STACK_BYTES)
             thread.setUncaughtExceptionHandler { _, uncaught -> failure = uncaught }
 
             thread.start()
             thread.join()
 
-            assertThat(failure).isInstanceOf<StackOverflowError>()
+            if (failure != null) assertThat(failure).isInstanceOf<StackOverflowError>() else assertThat(outcome).isInstanceOf<JsonParsing.Parsed<JSONObject>>()
         }
 
         @Test
@@ -298,6 +336,7 @@ class JsonParsingTests {
 
     private companion object {
         const val SECRET = "supersecretpasswordvalue"
+        const val BYTE_ORDER_MARK = "\uFEFF"
 
         // A stack on which org.json's recursion overflows at the nesting limit.
         const val SMALL_STACK_BYTES = 256L * 1024

@@ -5,7 +5,7 @@ import assertk.assertions.isEmpty
 import assertk.assertions.isEqualTo
 import assertk.assertions.isFailure
 import assertk.assertions.isInstanceOf
-import org.apache.pulsar.client.api.SchemaSerializationException
+import sollecitom.libs.swissknife.pulsar.utils.ValueEncodingFailed
 import sollecitom.libs.swissknife.kotlin.failure.policy.catchingFailures
 import org.apache.avro.Schema
 import org.apache.avro.generic.GenericRecord
@@ -73,7 +73,7 @@ class AvroPulsarSchemaTests {
     }
 
     @Test
-    fun `a value the serde can't encode fails as Pulsar's serialization exception, which the producer reads as not encodable`() {
+    fun `a value the serde can't encode fails as ValueEncodingFailed, which the producer reads as not encodable`() {
 
         val failing = object : AvroSerde<ThingV1> by ThingV1Serde {
             override fun serialize(value: ThingV1): GenericRecord = throw IllegalStateException("can't map this value")
@@ -81,7 +81,7 @@ class AvroPulsarSchemaTests {
 
         val result = catchingFailures { failing.asPulsarSchema().encode(ThingV1(name = "unmappable")) }
 
-        assertThat(result).isFailure().isInstanceOf<SchemaSerializationException>()
+        assertThat(result).isFailure().isInstanceOf<ValueEncodingFailed>()
     }
 
     @AfterAll

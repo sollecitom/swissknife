@@ -68,30 +68,31 @@ sealed interface JsonParsing<out VALUE : Any> {
 
 /**
  * Parses [text] as one JSON object, as RFC 8259 defines JSON, refusing anything else with a [JSONException].
+ * One leading byte order mark (U+FEFF) is ignored, as RFC 8259 lets a parser do, in every form, text and bytes alike; a second one is text, and not JSON.
  * It refuses content after the object, comments, single quotes, unquoted names or values, trailing commas, numbers in other notations (`0x1F`, `01`, `1.0f`), raw control characters, escapes the standard doesn't define, duplicate names, lone surrogates (as I-JSON does), nesting deeper than [JsonParsing.MAX_NESTING_DEPTH], numbers or strings over [JsonParsing.MAX_NUMBER_LENGTH] or [JsonParsing.MAX_STRING_LENGTH] characters, and exponents beyond [JsonParsing.MAX_EXPONENT_MAGNITUDE].
  * A refusal's message gives a fixed description of what kind of thing was wrong and where, never any of the text itself, and carries no cause that could.
  */
 companion fun JSONObject.parse(text: String): JSONObject = text.standardJsonValue(wholeText = true).asJsonObject()
 
-/** Parses [bytes] as one JSON object in UTF-8, after one leading byte order mark if there is one, refusing anything [JSONObject.parse] refuses for text, and bytes that aren't UTF-8. */
+/** Parses [bytes] as one JSON object in UTF-8, ignoring one leading byte order mark as the text form does, refusing anything [JSONObject.parse] refuses for text, and bytes that aren't UTF-8. */
 companion fun JSONObject.parse(bytes: ByteArray): JSONObject = parse(bytes.decodedAsUtf8())
 
-/** Parses [text] as one JSON array, refusing anything [JSONObject.parse] refuses for an object. */
+/** Parses [text] as one JSON array, ignoring one leading byte order mark and refusing anything [JSONObject.parse] refuses for an object. */
 companion fun JSONArray.parse(text: String): JSONArray = text.standardJsonValue(wholeText = true).asJsonArray()
 
-/** Parses [bytes] as one JSON array in UTF-8, refusing anything [JSONArray.parse] refuses for text, and bytes that aren't UTF-8. */
+/** Parses [bytes] as one JSON array in UTF-8, ignoring one leading byte order mark as the text form does, refusing anything [JSONArray.parse] refuses for text, and bytes that aren't UTF-8. */
 companion fun JSONArray.parse(bytes: ByteArray): JSONArray = parse(bytes.decodedAsUtf8())
 
-/** Parses the JSON object [text] starts with, as strictly as [JSONObject.parse], ignoring whatever follows it. */
+/** Parses the JSON object [text] starts with, after one leading byte order mark if there is one, as strictly as [JSONObject.parse], ignoring whatever follows it. */
 companion fun JSONObject.parseLeadingValue(text: String): JSONObject = text.standardJsonValue(wholeText = false).asJsonObject()
 
-/** Parses [text] as one JSON object, as [JSONObject.parse] does, telling whether it was one. */
+/** Parses [text] as one JSON object, as [JSONObject.parse] does, telling whether it was one. The runtime's fatal failures, such as a [StackOverflowError], pass through. */
 companion fun JSONObject.attemptToParse(text: String): JsonParsing<JSONObject> = parsing { JSONObject.parse(text) }
 
-/** Parses [bytes] as one JSON object in UTF-8, as [JSONObject.parse] does for bytes, telling whether they were one. */
+/** Parses [bytes] as one JSON object in UTF-8, as [JSONObject.parse] does for bytes, telling whether they were one. The runtime's fatal failures, such as a [StackOverflowError], pass through. */
 companion fun JSONObject.attemptToParse(bytes: ByteArray): JsonParsing<JSONObject> = parsing { JSONObject.parse(bytes) }
 
-/** Parses [text] as one JSON array, as [JSONArray.parse] does, telling whether it was one. */
+/** Parses [text] as one JSON array, as [JSONArray.parse] does, telling whether it was one. The runtime's fatal failures, such as a [StackOverflowError], pass through. */
 @JvmName("attemptToParseArray")
 companion fun JSONArray.attemptToParse(text: String): JsonParsing<JSONArray> = parsing { JSONArray.parse(text) }
 
@@ -121,7 +122,7 @@ private fun String.asJsonArray(): JSONArray = try {
  * org.json turns a stack overflow while it recurses into a JSONException ("depth too large"). The text is valid JSON within the nesting limit, so a thread with more stack reads it:
  * the overflow is the runtime's failure, not the text's, and it's thrown again as itself, so it takes the fatal path any other stack overflow takes.
  */
-private fun JSONException.rethrowStackOverflow() {
+internal fun JSONException.rethrowStackOverflow() {
 
     val overflow = generateSequence<Throwable>(this) { it.cause }.take(MAX_CAUSES).filterIsInstance<StackOverflowError>().firstOrNull() ?: return
     throw overflow
@@ -144,11 +145,16 @@ private inline fun <VALUE : Any> parsing(parse: () -> VALUE): JsonParsing<VALUE>
     JsonParsing.Malformed(malformed.kind, malformed.message ?: "not standard JSON")
 }
 
-/* The text of the JSON value this text starts with, once checked against the standard. With [wholeText], nothing but whitespace may follow it. */
-private fun String.standardJsonValue(wholeText: Boolean): String = try {
-    standardJson.createParser(ObjectReadContext.empty(), this).use { parser -> checkedValueText(parser, wholeText) }
-} catch (refused: JacksonException) {
-    throw notStandardJson(refused)
+/*
+ * The text of the JSON value this text starts with, once checked against the standard. With [wholeText], nothing but whitespace may follow it.
+ * One leading byte order mark is dropped first, as RFC 8259 lets a parser do; a second one is text, and not JSON. Every form, text and bytes, comes through here, so they agree.
+ */
+private fun String.standardJsonValue(wholeText: Boolean): String = removePrefix(BYTE_ORDER_MARK).let { text ->
+    try {
+        standardJson.createParser(ObjectReadContext.empty(), text).use { parser -> text.checkedValueText(parser, wholeText) }
+    } catch (refused: JacksonException) {
+        throw notStandardJson(refused)
+    }
 }
 
 private fun String.checkedValueText(parser: JsonParser, wholeText: Boolean): String {
@@ -195,9 +201,9 @@ private fun String.hasLoneSurrogateAt(index: Int): Boolean {
     }
 }
 
-// One leading byte order mark is dropped, as RFC 8259 lets a parser do; a second one is text, and not JSON.
+// A leading byte order mark is kept here and dropped with the text form's, so the two forms drop exactly one between them.
 private fun ByteArray.decodedAsUtf8(): String = try {
-    decodeToString(throwOnInvalidSequence = true).removePrefix(BYTE_ORDER_MARK)
+    decodeToString(throwOnInvalidSequence = true)
 } catch (invalid: CharacterCodingException) {
     throw MalformedJson(JsonParsing.Malformed.Kind.NotUtf8, "not standard JSON: the bytes aren't UTF-8", invalid)
 }
