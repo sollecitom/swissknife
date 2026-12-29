@@ -32,6 +32,7 @@ class TopicPartitionTests {
         fun `topic partitions are equal when their topic and partition are`() {
 
             assertThat(TopicPartition(topic, Topic.Partition.of(1))).isEqualTo(TopicPartition(Topic.persistent(Name("orders")), Topic.Partition.of(1)))
+            assertThat(TopicPartition(topic, Topic.Partition.of(1)).hashCode()).isEqualTo(TopicPartition(Topic.persistent(Name("orders")), Topic.Partition.of(1)).hashCode())
             assertThat(TopicPartition(topic, Topic.Partition.of(1))).isNotEqualTo(TopicPartition(topic, Topic.Partition.of(2)))
             assertThat(TopicPartition(topic, Topic.Partition.of(1))).isNotEqualTo(TopicPartition(Topic.persistent(Name("payments")), Topic.Partition.of(1)))
         }
@@ -65,6 +66,9 @@ class TopicPartitionTests {
         fun `changes are equal when their kind, partition and consumer are`() {
 
             assertThat(PartitionAssigned(topicPartition, "consumer-1")).isEqualTo(PartitionAssigned(topicPartition, "consumer-1"))
+            assertThat(PartitionAssigned(topicPartition, "consumer-1").hashCode()).isEqualTo(PartitionAssigned(topicPartition, "consumer-1").hashCode())
+            assertThat(PartitionUnassigned(topicPartition, "consumer-1")).isEqualTo(PartitionUnassigned(topicPartition, "consumer-1"))
+            assertThat(PartitionUnassigned(topicPartition, "consumer-1").hashCode()).isEqualTo(PartitionUnassigned(topicPartition, "consumer-1").hashCode())
             assertThat(PartitionAssigned(topicPartition, "consumer-1")).isNotEqualTo(PartitionAssigned(topicPartition, "consumer-2"))
             assertThat<PartitionAssignmentChange>(PartitionAssigned(topicPartition, "consumer-1")).isNotEqualTo(PartitionUnassigned(topicPartition, "consumer-1"))
         }

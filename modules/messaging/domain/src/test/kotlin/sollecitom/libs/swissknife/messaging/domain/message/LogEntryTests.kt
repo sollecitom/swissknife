@@ -56,6 +56,7 @@ class LogEntryTests {
     fun `entries are equal when their log, index and append time are`() {
 
         assertThat(LogEntry.of(log, 1, appendedAt)).isEqualTo(LogEntry.of(Name(log.value), 1, appendedAt))
+        assertThat(LogEntry.of(log, 1, appendedAt).hashCode()).isEqualTo(LogEntry.of(Name(log.value), 1, appendedAt).hashCode())
         assertThat(LogEntry.of(log, 1, appendedAt)).isNotEqualTo(LogEntry.of(log, 2, appendedAt))
         assertThat(LogEntry.of(log, 1, appendedAt)).isNotEqualTo(LogEntry.of(Name("persistent://tenant/namespace/orders-partition-1"), 1, appendedAt))
     }

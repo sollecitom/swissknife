@@ -230,6 +230,7 @@ class TopicTests {
         fun `partitions are equal when their ids are`() {
 
             assertThat(Topic.Partition.of(7)).isEqualTo(Topic.Partition.of(7))
+            assertThat(Topic.Partition.of(7).hashCode()).isEqualTo(Topic.Partition.of(7).hashCode())
             assertThat(Topic.Partition.of(7)).isNotEqualTo(Topic.Partition.of(8))
         }
     }
