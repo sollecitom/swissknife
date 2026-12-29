@@ -33,7 +33,7 @@ classgraph = "6.0.4"
 opentelemetry = "1.69.1"
 commons-codec = "1.23.0"
 # plugins
-sollecitom-gradle-plugins = "1.0.65"
+sollecitom-gradle-plugins = "1.0.66"
 
 [libraries]
 http4k-config = { module = "org.http4k:http4k-config" }
