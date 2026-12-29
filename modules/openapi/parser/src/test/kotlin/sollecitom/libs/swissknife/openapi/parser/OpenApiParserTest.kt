@@ -63,6 +63,23 @@ private class OpenApiParserTest {
     }
 
     @Test
+    fun `a Swagger 2 specification is refused, since only OpenAPI 3 is supported`() {
+
+        val parser = newOpenApiParser()
+        val swagger2 = """
+            swagger: "2.0"
+            info:
+              title: Legacy
+              version: 1.0.0
+            paths: {}
+        """.trimIndent()
+
+        val result = runCatching { parser.parseContent(swagger2) }
+
+        assertThat(result).failedThrowing<OpenApiParser.ParseException>()
+    }
+
+    @Test
     fun `parsed content resolves relative references against its base location`() {
 
         val parser = newOpenApiParser()
