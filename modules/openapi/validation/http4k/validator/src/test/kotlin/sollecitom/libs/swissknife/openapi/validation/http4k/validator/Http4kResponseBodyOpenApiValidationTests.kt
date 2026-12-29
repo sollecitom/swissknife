@@ -4,6 +4,7 @@ import assertk.assertThat
 import sollecitom.libs.swissknife.openapi.parser.OpenApiReader
 import sollecitom.libs.swissknife.openapi.validation.http4k.validator.implementation.invoke
 import sollecitom.libs.swissknife.openapi.validation.request.validator.ValidationReportError
+import sollecitom.libs.swissknife.openapi.validation.request.validator.test.utils.containsExactlyInAnyOrder
 import sollecitom.libs.swissknife.openapi.validation.request.validator.test.utils.containsOnly
 import sollecitom.libs.swissknife.openapi.validation.request.validator.test.utils.hasExactlyOneErrorWithKey
 import sollecitom.libs.swissknife.openapi.validation.request.validator.test.utils.hasNoErrors
@@ -12,6 +13,7 @@ import org.http4k.core.Method
 import org.http4k.core.Response
 import org.http4k.core.Status
 import org.junit.jupiter.api.Test
+import java.io.ByteArrayInputStream
 import org.junit.jupiter.api.TestInstance
 import org.junit.jupiter.api.TestInstance.Lifecycle.PER_CLASS
 
@@ -65,6 +67,11 @@ class Http4kResponseBodyOpenApiValidationTests {
                         properties:
                           message:
                             type: string
+          /nothing:
+            get:
+              responses:
+                "204":
+                  description: Nothing to say
           /outcomes:
             get:
               responses:
@@ -168,7 +175,7 @@ class Http4kResponseBodyOpenApiValidationTests {
 
         val report = validator.validate(PATH, Method.GET, ContentType.APPLICATION_JSON, response)
 
-        assertThat(report).containsOnly(ValidationReportError.Response.Body.MissingRequiredField)
+        assertThat(report).containsExactlyInAnyOrder(ValidationReportError.Response.MissingContentType, ValidationReportError.Response.Body.MissingRequiredField)
     }
 
     @Test
@@ -178,15 +185,45 @@ class Http4kResponseBodyOpenApiValidationTests {
 
         val report = validator.validate(PATH, Method.GET, ContentType.APPLICATION_JSON, response)
 
-        assertThat(report).hasExactlyOneErrorWithKey(ValidationReportError.Response.InvalidJson.key)
+        assertThat(report).containsExactlyInAnyOrder(ValidationReportError.Response.MissingContentType, ValidationReportError.Response.InvalidJson)
     }
 
     @Test
-    fun `are confirmed valid when a body sent without a content type matches the schema of the accepted type`() {
+    fun `are rejected as invalid when a body matching the schema of the accepted type is sent without a content type`() {
 
         val response = Response(Status.OK).body("""{"name":"thing"}""")
 
         val report = validator.validate(PATH, Method.GET, ContentType.APPLICATION_JSON, response)
+
+        assertThat(report).containsOnly(ValidationReportError.Response.MissingContentType)
+    }
+
+    @Test
+    fun `are rejected as invalid when a body is sent without a content type to a validator that allows unknown response headers`() {
+
+        val response = Response(Status.INTERNAL_SERVER_ERROR).body("""{"message":"boom"}""")
+
+        val report = validator.validate(PATH, Method.GET, ContentType.APPLICATION_JSON, response)
+
+        assertThat(report).containsOnly(ValidationReportError.Response.MissingContentType)
+    }
+
+    @Test
+    fun `are confirmed valid when an empty streamed body is sent without a content type`() {
+
+        val response = Response(Status.NO_CONTENT).body(ByteArrayInputStream(ByteArray(0)))
+
+        val report = Http4kOpenApiValidator(openApi = openApi).validate(NOTHING_PATH, Method.GET, ContentType.APPLICATION_JSON, response)
+
+        assertThat(report).hasNoErrors()
+    }
+
+    @Test
+    fun `are confirmed valid when no body is sent without a content type`() {
+
+        val response = Response(Status.NO_CONTENT)
+
+        val report = Http4kOpenApiValidator(openApi = openApi).validate(NOTHING_PATH, Method.GET, ContentType.APPLICATION_JSON, response)
 
         assertThat(report).hasNoErrors()
     }
@@ -204,5 +241,6 @@ class Http4kResponseBodyOpenApiValidationTests {
     private companion object {
         const val PATH = "/things"
         const val OUTCOMES_PATH = "/outcomes"
+        const val NOTHING_PATH = "/nothing"
     }
 }

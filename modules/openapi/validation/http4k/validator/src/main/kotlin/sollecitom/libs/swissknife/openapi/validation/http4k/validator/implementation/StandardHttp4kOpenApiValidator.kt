@@ -12,6 +12,7 @@ import sollecitom.libs.swissknife.openapi.validation.http4k.validator.Http4kOpen
 import sollecitom.libs.swissknife.openapi.validation.http4k.validator.model.ResponseWithHeaders
 import sollecitom.libs.swissknife.openapi.validation.http4k.validator.model.ResponseWithHeadersAdapter
 import sollecitom.libs.swissknife.openapi.validation.http4k.validator.utils.toMultiMap
+import sollecitom.libs.swissknife.openapi.validation.http4k.validator.validators.ContentTypeRequiringResponseValidator
 import sollecitom.libs.swissknife.openapi.validation.http4k.validator.validators.UnknownHeadersRejectingRequestValidator
 import sollecitom.libs.swissknife.openapi.validation.http4k.validator.validators.UnknownHeadersRejectingResponseValidator
 import sollecitom.libs.swissknife.openapi.validation.http4k.validator.validators.UnknownQueryParamsRejectingRequestValidator
@@ -28,20 +29,25 @@ operator fun Http4kOpenApiValidator.Companion.invoke(openApi: OpenAPI, rejectUnk
 internal class StandardHttp4kOpenApiValidator(openApi: OpenAPI, rejectUnknownRequestParameters: Boolean, rejectUnknownResponseHeaders: Boolean) : Http4kOpenApiValidator {
 
     private val requestValidator: OpenApiInteractionValidator = OpenApiInteractionValidator.createFor(openApi).withLevelResolver(levels).withRejectUnknownRequestHeaders(rejectUnknownRequestParameters, openApi).build()
-    private val responseValidator: OpenApiInteractionValidator = OpenApiInteractionValidator.createFor(openApi).withLevelResolver(levels).withRejectUnknownResponseHeaders(rejectUnknownResponseHeaders).build()
+    private val responseValidator: OpenApiInteractionValidator = OpenApiInteractionValidator.createFor(openApi).withLevelResolver(levels).withCustomResponseValidation(ContentTypeRequiringResponseValidator).withRejectUnknownResponseHeaders(rejectUnknownResponseHeaders).build()
 
     override fun validate(request: Request): ValidationReport = requestValidator.validateRequest(request.adapted())
 
     override fun validate(path: String, method: Method, acceptHeader: ContentType, response: Response): ValidationReport = responseValidator.validateResponse(path, method.adapted(), response.adapted(acceptHeader))
 
-    // The validator checks a body only against its content type, so a body sent without one is held to the type the request accepted instead of going unchecked.
-    private fun Response.adapted(acceptHeader: ContentType): ResponseWithHeaders = SimpleResponse.Builder.status(status.code).apply {
-        withBody(body)
-        headers.toMultiMap().forEach { header -> withHeader(header.key, header.value.toList()) }
-        if (header("Content-Type") == null && body.length != 0L) {
-            withContentType(acceptHeader.value)
-        }
-    }.build().let { ResponseWithHeadersAdapter(it, headers) }
+    // The validator checks a body only against its content type, so a body sent without one, which is reported, is also held to the type the request accepted instead of going unchecked.
+    private fun Response.adapted(acceptHeader: ContentType): ResponseWithHeaders {
+
+        val bytes = body.stream.readAllBytes()
+        val response = SimpleResponse.Builder.status(status.code).apply {
+            withBody(bytes)
+            headers.toMultiMap().forEach { header -> withHeader(header.key, header.value.toList()) }
+            if (header("Content-Type") == null && bytes.isNotEmpty()) {
+                withContentType(acceptHeader.value)
+            }
+        }.build()
+        return ResponseWithHeadersAdapter(response, headers, hasBody = bytes.isNotEmpty())
+    }
 
     private fun Method.adapted(): OpenApiRequest.Method = OpenApiRequest.Method.valueOf(name)
 
@@ -80,12 +86,6 @@ internal class StandardHttp4kOpenApiValidator(openApi: OpenAPI, rejectUnknownReq
     }
 
     private fun SimpleRequest.Builder.withBody(body: Body): SimpleRequest.Builder = when (body) {
-        is MemoryBody -> withBody(body.payload.array())
-        is StreamBody -> withBody(body.stream)
-        else -> error("Unknown body type $body")
-    }
-
-    private fun SimpleResponse.Builder.withBody(body: Body): SimpleResponse.Builder = when (body) {
         is MemoryBody -> withBody(body.payload.array())
         is StreamBody -> withBody(body.stream)
         else -> error("Unknown body type $body")

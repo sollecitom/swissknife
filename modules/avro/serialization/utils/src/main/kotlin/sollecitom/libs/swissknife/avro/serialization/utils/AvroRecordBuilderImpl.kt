@@ -100,7 +100,7 @@ internal class AvroRecordBuilderImpl(schema: Schema) : GenericRecordBuilder(sche
         }
     }
 
-    private fun <T : Any> T?.ifNotNullOrUnset(fieldName: String, action: (String, T) -> AvroRecordBuilder): AvroRecordBuilder {
+    private fun <VALUE : Any> VALUE?.ifNotNullOrUnset(fieldName: String, action: (String, VALUE) -> AvroRecordBuilder): AvroRecordBuilder {
 
         return if (this != null) action(fieldName, this) else unset(fieldName)
     }

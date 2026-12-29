@@ -32,6 +32,8 @@ sealed class ValidationReportError(val key: String) {
 
         data object UnknownHeader : Response("validation.response.header.unknown")
 
+        data object MissingContentType : Response("validation.response.contentType.missing")
+
         data object InvalidJson : Response("validation.response.body.schema.invalidJson")
 
         sealed class Body(key: String) : Response(key) {

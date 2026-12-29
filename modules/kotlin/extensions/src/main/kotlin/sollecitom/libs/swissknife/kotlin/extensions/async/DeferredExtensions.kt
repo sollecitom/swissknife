@@ -11,7 +11,7 @@ import java.util.concurrent.CompletionStage
 import kotlin.time.Duration
 
 /** Awaits the first deferred result matching the [predicate], cancels the rest. Returns null if the collection is empty. */
-suspend fun <V> Collection<Deferred<V>>.awaitAny(predicate: (V) -> Boolean = { true }): V? = if (isEmpty()) null else try {
+suspend fun <VALUE> Collection<Deferred<VALUE>>.awaitAny(predicate: (VALUE) -> Boolean = { true }): VALUE? = if (isEmpty()) null else try {
     select {
         forEach { deferred ->
             deferred.onAwait { result ->

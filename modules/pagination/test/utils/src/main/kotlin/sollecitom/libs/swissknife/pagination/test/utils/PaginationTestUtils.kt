@@ -11,7 +11,7 @@ import kotlinx.coroutines.isActive
 import sollecitom.libs.swissknife.core.utils.nextInt
 
 context(randomGenerator: RandomGenerator)
-fun <T> pagesAsFlow(getPage: suspend (Pagination.Arguments) -> Page<T>): Flow<Pair<Page<T>, Pagination.Arguments>> = flow {
+fun <ITEM> pagesAsFlow(getPage: suspend (Pagination.Arguments) -> Page<ITEM>): Flow<Pair<Page<ITEM>, Pagination.Arguments>> = flow {
 
     var continuationToken: Name? = null
     while (currentCoroutineContext().isActive) {
