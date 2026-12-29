@@ -2,6 +2,7 @@ package sollecitom.libs.swissknife.pulsar.messaging.adapter.protocol.ids
 
 import sollecitom.libs.swissknife.kotlin.extensions.throwables.catchingFailures
 import sollecitom.libs.swissknife.messaging.domain.message.Message
+import sollecitom.libs.swissknife.messaging.domain.topic.KeepsUnrecognisedTopicKinds
 import sollecitom.libs.swissknife.messaging.domain.topic.Topic
 import java.nio.ByteBuffer
 
@@ -9,7 +10,8 @@ import java.nio.ByteBuffer
  * Writes and reads message IDs as text, for the lineage properties.
  *
  * The envelope is fixed for ever: `-:TOPIC:<topic>-:ID:<marker>:<payload>`. It starts with `-:TOPIC:`, exactly once; the topic runs to the first `-:ID:`, and topics can't
- * contain either separator; the rest contains no further `-:ID:`. Formats evolve only by adding markers, so any version tells a broken envelope (refused) from a format it
+ * contain either separator; the rest contains no further `-:ID:`, and a rest with no colon, or none at all, is a format this version doesn't know. The topic's grammar is part
+ * of the envelope, frozen with it. Formats evolve only by adding markers, so any version tells a broken envelope (refused) from a format it
  * doesn't know (unrecognised, kept as text). The one marker today is `segment-position.1`: a payload of the segment, ledger and entry (int64 each) and the batch index (int32),
  * big-endian, 28 bytes, written as exactly 56 lower-case hexadecimal digits.
  */
@@ -31,6 +33,7 @@ internal object SegmentPositionCodec {
     }
 
     /** Reads [value], never throwing: recognised, unrecognised (kept as text), or refused, naming what's broken. */
+    @OptIn(KeepsUnrecognisedTopicKinds::class)
     fun read(value: String): MessageIdReading {
 
         if (!value.startsWith(TOPIC_SEPARATOR)) return refused("it doesn't start with $TOPIC_SEPARATOR", value)
@@ -40,7 +43,7 @@ internal object SegmentPositionCodec {
         val rest = value.substring(idSeparatorIndex + ID_SEPARATOR.length)
         if (ID_SEPARATOR in rest) return refused("it contains $ID_SEPARATOR more than once", value)
         val topicText = value.substring(TOPIC_SEPARATOR.length, idSeparatorIndex)
-        val topic = catchingFailures { Topic.parse(topicText, unrecognisedKinds = Topic.UnrecognisedKinds.Keep) }.getOrElse { return refused("its topic doesn't parse (${it.message})", value) }
+        val topic = catchingFailures { Topic.parse(topicText, unrecognisedKinds = Topic.UnrecognisedKinds.Keep) }.getOrElse { return refused("its topic doesn't parse", value) }
         val marker = rest.substringBefore(MARKER_SEPARATOR, missingDelimiterValue = rest)
         val payload = rest.substringAfter(MARKER_SEPARATOR, missingDelimiterValue = "")
         val id = if (marker == MARKER) payload.positionOn(topic) else null

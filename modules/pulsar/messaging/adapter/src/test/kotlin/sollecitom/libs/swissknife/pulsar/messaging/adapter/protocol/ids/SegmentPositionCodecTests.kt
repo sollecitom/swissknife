@@ -1,10 +1,15 @@
 package sollecitom.libs.swissknife.pulsar.messaging.adapter.protocol.ids
 
+import assertk.all
 import assertk.assertThat
 import assertk.assertions.contains
 import assertk.assertions.isEqualTo
 import assertk.assertions.isInstanceOf
+import assertk.assertions.isGreaterThan
 import assertk.assertions.isLessThan
+import assertk.assertions.isLessThanOrEqualTo
+import assertk.assertions.isNotEqualTo
+import assertk.assertions.isTrue
 import assertk.assertions.prop
 import org.junit.jupiter.api.Nested
 import org.junit.jupiter.api.Test
@@ -12,6 +17,7 @@ import org.junit.jupiter.api.TestInstance
 import org.junit.jupiter.api.TestInstance.Lifecycle.PER_CLASS
 import sollecitom.libs.swissknife.core.domain.text.Name
 import sollecitom.libs.swissknife.messaging.domain.topic.Topic
+import java.nio.ByteBuffer
 import kotlin.random.Random
 
 @TestInstance(PER_CLASS)
@@ -69,6 +75,36 @@ class SegmentPositionCodecTests {
 
             ordered.zipWithNext().forEach { (smaller, larger) -> assertThat(smaller.compareTo(larger)).isLessThan(0) }
         }
+
+        @Test
+        fun `the batch index decides before the topic`() {
+
+            val earlierBatchLaterTopic = PulsarMessageId(Topic.parse("topic://tenant/namespace/payments"), segment = 2, ledger = 2, entry = 2, batchIndex = 0)
+            val laterBatchEarlierTopic = PulsarMessageId(Topic.parse("topic://tenant/namespace/orders"), segment = 2, ledger = 2, entry = 2, batchIndex = 1)
+
+            assertThat(earlierBatchLaterTopic.compareTo(laterBatchEarlierTopic)).isLessThan(0)
+            assertThat(laterBatchEarlierTopic.compareTo(earlierBatchLaterTopic)).isGreaterThan(0)
+        }
+
+        @Test
+        fun `topics whose parts differ never compare equal, even when their full names coincide`() {
+
+            val tenantWithSlash = PulsarMessageId(Topic.scalable(Name("orders"), Topic.Namespace(Name("a/b"), Name("c"))), segment = 1, ledger = 1, entry = 1, batchIndex = 0)
+            val namespaceWithSlash = PulsarMessageId(Topic.scalable(Name("orders"), Topic.Namespace(Name("a"), Name("b/c"))), segment = 1, ledger = 1, entry = 1, batchIndex = 0)
+
+            assertThat(tenantWithSlash).isNotEqualTo(namespaceWithSlash)
+            assertThat(tenantWithSlash.compareTo(namespaceWithSlash)).isNotEqualTo(0)
+        }
+
+        @Test
+        fun `IDs are equal, with equal hash codes, when every field is`() {
+
+            val same = PulsarMessageId(topic = Topic.parse("topic://tenant/namespace/orders"), segment = 3, ledger = 17, entry = 42, batchIndex = -1)
+
+            assertThat(id).isEqualTo(same)
+            assertThat(id.hashCode()).isEqualTo(same.hashCode())
+            assertThat(id).isNotEqualTo(PulsarMessageId(topic = topic, segment = 3, ledger = 17, entry = 42, batchIndex = 0))
+        }
     }
 
     @Nested
@@ -102,6 +138,28 @@ class SegmentPositionCodecTests {
         }
 
         @Test
+        fun `unrecognised IDs are equal, with equal hash codes, when their texts are`() {
+
+            val one = (SegmentPositionCodec.read("${envelope}segment-position.2:$validPayload") as MessageIdReading.Unrecognised).id
+            val same = (SegmentPositionCodec.read("${envelope}segment-position.2:$validPayload") as MessageIdReading.Unrecognised).id
+
+            assertThat(one).isEqualTo(same)
+            assertThat(one.hashCode()).isEqualTo(same.hashCode())
+        }
+
+        @Test
+        fun `an unrecognised ID's string representation is made safe, while writing it keeps the text`() {
+
+            val value = "${envelope}segment-position.2:\u0000\n${"x".repeat(1_000)}"
+
+            val id = (SegmentPositionCodec.read(value) as MessageIdReading.Unrecognised).id
+
+            assertThat(id.stringRepresentation.none { it.isISOControl() }).isTrue()
+            assertThat(id.stringRepresentation).contains("(${value.length} characters)")
+            assertThat(SegmentPositionCodec.write(id)).isEqualTo(value)
+        }
+
+        @Test
         fun `a topic of an unknown kind keeps its protocol`() {
 
             val reading = SegmentPositionCodec.read("-:TOPIC:future://tenant/namespace/orders-:ID:segment-position.2:$validPayload")
@@ -123,7 +181,7 @@ class SegmentPositionCodecTests {
         @Test
         fun `each field out of range by one is unrecognised, and in range by one is recognised`() {
 
-            fun payload(segment: Long, ledger: Long, entry: Long, batchIndex: Int) = java.nio.ByteBuffer.allocate(28).putLong(segment).putLong(ledger).putLong(entry).putInt(batchIndex).array().toHexString()
+            fun payload(segment: Long, ledger: Long, entry: Long, batchIndex: Int) = ByteBuffer.allocate(28).putLong(segment).putLong(ledger).putLong(entry).putInt(batchIndex).array().toHexString()
             val outOfRange = listOf(payload(-1, 0, 0, -1), payload(0, -1, 0, -1), payload(0, 0, -1, -1), payload(0, 0, 0, -2))
             val inRange = listOf(payload(0, 0, 0, -1), payload(0, 0, 0, 0))
 
@@ -160,28 +218,86 @@ class SegmentPositionCodecTests {
             assertThat(reading).isInstanceOf<MessageIdReading.Refused>().prop(MessageIdReading.Refused::reason).contains("no envelope\\u0000\\u000a")
             assertThat(reading).isInstanceOf<MessageIdReading.Refused>().prop(MessageIdReading.Refused::reason).contains("(1013 characters)")
         }
+
+        @Test
+        fun `a topic that doesn't parse is refused without repeating the parser's words, so its raw text never reaches the reason`() {
+
+            val value = "-:TOPIC:topic://tenant/namespace/\u0001${"x".repeat(300)}-:ID:segment-position.1:00"
+
+            val reading = SegmentPositionCodec.read(value)
+
+            assertThat(reading).isInstanceOf<MessageIdReading.Refused>().prop(MessageIdReading.Refused::reason).all {
+                contains("topic doesn't parse")
+                transform { reason -> reason.none(Char::isISOControl) }.isTrue()
+                transform { reason -> reason.length }.isLessThanOrEqualTo(longestSafeReason(value))
+            }
+        }
     }
 
     @Nested
     @TestInstance(PER_CLASS)
     inner class Fuzzing {
 
-        private val random = Random(seed = 20261229)
+        private val seed = System.getProperty(FUZZ_SEED_PROPERTY)?.toLong() ?: Random.nextLong()
+        private val random = Random(seed)
 
         @Test
-        fun `any input reads as recognised and re-encodes to itself, as unrecognised and round-trips, or as refused, and never throws`() {
+        fun `any input reads as recognised and re-encodes to itself, as unrecognised and round-trips, or as refused with a safe reason, and never throws`() = reportingSeedOnFailure {
 
-            val seeds = List(500) { validId().let(SegmentPositionCodec::write) } + List(500) { randomPayloadInValidEnvelope() } + listOf(pinned)
+            val seeds = List(500) { validId().let(SegmentPositionCodec::write) } + List(500) { randomPayloadInValidEnvelope() } + fixedSeeds
             val inputs = seeds + seeds.flatMap { seed -> List(10) { mutate(seed) } }
 
             inputs.forEach { input ->
                 when (val reading = SegmentPositionCodec.read(input)) {
                     is MessageIdReading.Recognised -> assertThat(SegmentPositionCodec.write(reading.id)).isEqualTo(input)
                     is MessageIdReading.Unrecognised -> assertThat(SegmentPositionCodec.write(reading.id)).isEqualTo(input)
-                    is MessageIdReading.Refused -> Unit
+                    is MessageIdReading.Refused -> {
+                        assertThat(reading.reason.none(Char::isISOControl)).isTrue()
+                        assertThat(reading.reason.length).isLessThanOrEqualTo(longestSafeReason(input))
+                    }
                 }
             }
         }
+
+        @Test
+        fun `a generated payload reads as recognised exactly when every field it encodes is in range`() = reportingSeedOnFailure {
+
+            repeat(2_000) {
+                val payload = random.nextBytes(28).also { bytes -> if (random.nextBoolean()) bytes.clearSignBits() }
+                val fields = ByteBuffer.wrap(payload)
+                val segment = fields.getLong()
+                val ledger = fields.getLong()
+                val entry = fields.getLong()
+                val batchIndex = fields.getInt()
+                val inRange = segment >= 0 && ledger >= 0 && entry >= 0 && batchIndex >= -1
+
+                val reading = SegmentPositionCodec.read("-:TOPIC:${topic.fullName.value}-:ID:segment-position.1:${payload.toHexString()}")
+
+                if (inRange) {
+                    assertThat(reading).isInstanceOf<MessageIdReading.Recognised>().prop(MessageIdReading.Recognised::id).isEqualTo(PulsarMessageId(topic, segment = segment, ledger = ledger, entry = entry, batchIndex = batchIndex))
+                } else {
+                    assertThat(reading).isInstanceOf<MessageIdReading.Unrecognised>()
+                }
+            }
+        }
+
+        private fun reportingSeedOnFailure(test: () -> Unit) = try {
+            test()
+        } catch (failure: AssertionError) {
+            throw AssertionError("Fuzzing failed with seed $seed; rerun it with -D$FUZZ_SEED_PROPERTY=$seed", failure)
+        }
+
+        /* Clears the sign bit of each field, so about half the payloads land in range and the other half exercise every way of being out of it. */
+        private fun ByteArray.clearSignBits() = listOf(0, 8, 16, 24).forEach { index -> this[index] = (this[index].toInt() and 0x7f).toByte() }
+
+        private val fixedSeeds = listOf(
+            pinned,
+            "-:TOPIC:future://tenant/namespace/orders-:ID:segment-position.1:00000000000000030000000000000011000000000000002affffffff",
+            "-:TOPIC:future://tenant/namespace/orders-:ID:segment-position.2:00",
+            "-:TOPIC:topic://tenant/namespace/${"x".repeat(10_000)}-:ID:segment-position.1:00000000000000030000000000000011000000000000002affffffff",
+            "-:TOPIC:topic://tenant/namespace/orders-:ID:segment-position.2:${"\uD83D\uDE00".repeat(200)}",
+            "-:TOPIC:topic://tenant/namespace/orders\uD83D\uDE00-:ID:segment-position.1:00",
+        )
 
         private fun validId() = PulsarMessageId(topic = topic, segment = random.nextLong(0, Long.MAX_VALUE), ledger = random.nextLong(0, Long.MAX_VALUE), entry = random.nextLong(0, Long.MAX_VALUE), batchIndex = random.nextInt(-1, Int.MAX_VALUE))
 
@@ -198,6 +314,14 @@ class SegmentPositionCodecTests {
             }
         }
 
-        private val alphabet = "0123456789abcdefABCDEF-:/.IDTOPICsegmentposition\u0000\u202e"
+        private val alphabet = "0123456789abcdefABCDEF-:/.IDTOPICsegmentposition\u0000\u202e\uD83D\uDE00"
+    }
+
+    /* The longest a refusal's reason may be: the fixed text before the value, the value cut to OutsideText's limit, and the note of the value's full length. */
+    private fun longestSafeReason(value: String) = LONGEST_REFUSAL_PREFIX.length + OutsideText.MAX_LENGTH + "… (${value.length} characters)".length
+
+    private companion object {
+        const val FUZZ_SEED_PROPERTY = "codec.fuzz.seed"
+        const val LONGEST_REFUSAL_PREFIX = "Message ID refused: it contains -:TOPIC: more than once: "
     }
 }

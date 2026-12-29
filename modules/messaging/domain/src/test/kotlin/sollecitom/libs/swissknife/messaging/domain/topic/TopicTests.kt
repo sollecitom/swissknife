@@ -15,6 +15,7 @@ import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.TestInstance
 import org.junit.jupiter.api.TestInstance.Lifecycle.PER_CLASS
 
+@OptIn(KeepsUnrecognisedTopicKinds::class)
 @TestInstance(PER_CLASS)
 class TopicTests {
 
@@ -169,6 +170,7 @@ class TopicTests {
             assertThat(topic.protocol).isEqualTo(Name("future"))
             assertThat(topic.fullName).isEqualTo(Name("future://tenant/namespace/orders"))
             assertThat(topic).isEqualTo(Topic.parse("future://tenant/namespace/orders", unrecognisedKinds = Topic.UnrecognisedKinds.Keep))
+            assertThat(topic.kind.hashCode()).isEqualTo(Topic.parse("future://tenant/namespace/orders", unrecognisedKinds = Topic.UnrecognisedKinds.Keep).kind.hashCode())
             assertThat(topic).isNotEqualTo(Topic.parse("later://tenant/namespace/orders", unrecognisedKinds = Topic.UnrecognisedKinds.Keep))
         }
 

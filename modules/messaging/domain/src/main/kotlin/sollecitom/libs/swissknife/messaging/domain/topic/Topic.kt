@@ -65,13 +65,14 @@ class Topic private constructor(val kind: Kind, val namespace: Namespace, val na
     }
 
     /** What parsing does with a protocol no known kind has. */
-    enum class UnrecognisedKinds {
+    sealed interface UnrecognisedKinds {
 
         /** Refuses it, naming the accepted protocols. */
-        Refuse,
+        data object Refuse : UnrecognisedKinds
 
         /** Keeps it as [Kind.Unrecognised]: only for reading another message's lineage, which a later version may have written. */
-        Keep
+        @KeepsUnrecognisedTopicKinds
+        data object Keep : UnrecognisedKinds
     }
 
     data class Namespace(val tenant: Name, val name: Name) {
@@ -99,6 +100,7 @@ class Topic private constructor(val kind: Kind, val namespace: Namespace, val na
          * Parses a topic's full name, `<protocol>://<tenant>/<namespace>/<name>`. Refuses anything that doesn't match, a part containing `-:TOPIC:` or `-:ID:`, and a protocol no known kind has unless [unrecognisedKinds] keeps it.
          * Keeping it is only for reading another message's lineage: producing to or consuming from such a topic is refused.
          */
+        @OptIn(KeepsUnrecognisedTopicKinds::class)
         fun parse(rawTopic: String, unrecognisedKinds: UnrecognisedKinds = UnrecognisedKinds.Refuse): Topic {
 
             require(rawTopic.count { it == SEPARATOR } < EXPECTED_PARTS_COUNT) { "Invalid topic. Maximum $EXPECTED_PARTS_COUNT parts are expected." }

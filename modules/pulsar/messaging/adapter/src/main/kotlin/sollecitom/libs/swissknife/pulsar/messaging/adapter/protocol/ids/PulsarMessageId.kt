@@ -4,8 +4,9 @@ import sollecitom.libs.swissknife.messaging.domain.message.Message
 import sollecitom.libs.swissknife.messaging.domain.topic.Topic
 
 /**
- * A message's position on a scalable topic: its [segment], the [ledger] and [entry] that store it, and its [batchIndex] within the entry (-1 when it isn't batched).
- * Its partition is its segment. Ordered by ledger, entry, segment, batch index, then topic, so two IDs compare equal only when they're equal. Equal when every field is.
+ * A message's position on its topic: its [segment], the [ledger] and [entry] that store it, and its [batchIndex] within the entry (-1 when it isn't batched).
+ * Its partition is its segment. Ordered by ledger, entry, segment, batch index, then topic (by protocol, tenant, namespace, then name), so two IDs compare equal only when
+ * they're equal. Equal when every field is.
  */
 internal class PulsarMessageId(override val topic: Topic, val segment: Long, val ledger: Long, val entry: Long, val batchIndex: Int) : Message.Id {
 
@@ -22,7 +23,7 @@ internal class PulsarMessageId(override val topic: Topic, val segment: Long, val
     override fun compareTo(other: Message.Id): Int {
 
         if (other !is PulsarMessageId) error("Cannot compare a PulsarMessageId with a ${other::class.java.name}")
-        return compareValuesBy(this, other, PulsarMessageId::ledger, PulsarMessageId::entry, PulsarMessageId::segment, PulsarMessageId::batchIndex, { it.topic.fullName.value })
+        return compareValuesBy(this, other, PulsarMessageId::ledger, PulsarMessageId::entry, PulsarMessageId::segment, PulsarMessageId::batchIndex, { it.topic.protocol.value }, { it.topic.namespace.tenant.value }, { it.topic.namespace.name.value }, { it.topic.name.value })
     }
 
     override fun equals(other: Any?) = this === other || other is PulsarMessageId && topic == other.topic && segment == other.segment && ledger == other.ledger && entry == other.entry && batchIndex == other.batchIndex

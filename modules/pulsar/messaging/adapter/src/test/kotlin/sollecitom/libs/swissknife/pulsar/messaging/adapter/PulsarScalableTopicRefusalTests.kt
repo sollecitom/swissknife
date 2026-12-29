@@ -14,9 +14,11 @@ import org.junit.jupiter.api.TestInstance
 import org.junit.jupiter.api.TestInstance.Lifecycle.PER_CLASS
 import sollecitom.libs.swissknife.core.domain.text.Name
 import sollecitom.libs.swissknife.kotlin.extensions.throwables.catchingFailures
+import sollecitom.libs.swissknife.messaging.domain.topic.KeepsUnrecognisedTopicKinds
 import sollecitom.libs.swissknife.messaging.domain.topic.Topic
 import sollecitom.libs.swissknife.messaging.test.utils.message.outboundMessage
 
+@OptIn(KeepsUnrecognisedTopicKinds::class)
 @TestInstance(PER_CLASS)
 class PulsarScalableTopicRefusalTests {
 

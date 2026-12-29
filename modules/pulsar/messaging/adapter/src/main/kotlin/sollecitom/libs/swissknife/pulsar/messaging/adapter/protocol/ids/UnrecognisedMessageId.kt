@@ -4,13 +4,14 @@ import sollecitom.libs.swissknife.messaging.domain.message.Message
 import sollecitom.libs.swissknife.messaging.domain.topic.Topic
 
 /**
- * An ID in a format this version doesn't know, such as a later version's, kept as its whole original [text] so writing it emits it verbatim.
+ * An ID in a format this version doesn't know, such as a later version's, kept as its whole original [text] so writing it emits it verbatim. Its string representation is the
+ * text made safe for logs, since it came from outside.
  * Equal and ordered by text; comparing it with an ID of another kind fails.
  */
 internal class UnrecognisedMessageId(override val topic: Topic, val text: String) : Message.Id {
 
     override val partition: Topic.Partition? get() = null
-    override val stringRepresentation get() = text
+    override val stringRepresentation get() = OutsideText.forLogs(text)
 
     override fun compareTo(other: Message.Id): Int {
 
