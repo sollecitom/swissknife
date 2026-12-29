@@ -29,6 +29,7 @@ postgres = "42.7.15"
 r2dbc-spi = "1.0.0.RELEASE"
 r2dbc-pool = "1.0.3.RELEASE"
 r2dbc-postgres = "1.1.4.RELEASE"
+reactor = "2026.0.1"
 spring-framework = "7.1.1"
 flyway = "13.15.0"
 classgraph = "6.0.4"
@@ -90,6 +91,7 @@ postgres = { module = "org.postgresql:postgresql", version.ref = "postgres" }
 r2dbc-pool = { module = "io.r2dbc:r2dbc-pool", version.ref = "r2dbc-pool" }
 r2dbc-spi = { module = "io.r2dbc:r2dbc-spi", version.ref = "r2dbc-spi" }
 r2dbc-postgres = { module = "org.postgresql:r2dbc-postgresql", version.ref = "r2dbc-postgres" }
+reactor-bom = { module = "io.projectreactor:reactor-bom", version.ref = "reactor" }
 spring-r2dbc = { module = "org.springframework:spring-r2dbc", version.ref = "spring-framework" }
 flyway-core = { module = "org.flywaydb:flyway-core", version.ref = "flyway" }
 flyway-postgres = { module = "org.flywaydb:flyway-database-postgresql", version.ref = "flyway" }
