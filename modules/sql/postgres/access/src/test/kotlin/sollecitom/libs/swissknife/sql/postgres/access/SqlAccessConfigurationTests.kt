@@ -20,7 +20,7 @@ import sollecitom.libs.swissknife.configuration.domain.ConfigurationRefused
 import sollecitom.libs.swissknife.configuration.domain.Environment
 import sollecitom.libs.swissknife.configuration.domain.Key
 import sollecitom.libs.swissknife.configuration.domain.UnknownKeys
-import sollecitom.libs.swissknife.kotlin.extensions.throwables.catchingFailures
+import sollecitom.libs.swissknife.kotlin.failure.policy.catchingFailures
 import sollecitom.libs.swissknife.sql.postgres.access.SqlClientSettings.PoolInitialSize
 import sollecitom.libs.swissknife.sql.postgres.access.SqlClientSettings.PoolMaximumLifetime
 import sollecitom.libs.swissknife.sql.postgres.access.SqlClientSettings.PoolMaximumSize

@@ -1,6 +1,6 @@
 package sollecitom.libs.swissknife.sql.postgres.access
 
-import sollecitom.libs.swissknife.kotlin.extensions.throwables.catchingFailures
+import sollecitom.libs.swissknife.kotlin.failure.policy.catchingFailures
 import org.postgresql.util.PGobject
 import java.math.BigDecimal
 import java.math.BigInteger

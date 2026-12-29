@@ -1,6 +1,6 @@
 package sollecitom.libs.swissknife.pulsar.messaging.adapter.protocol.ids
 
-import sollecitom.libs.swissknife.kotlin.extensions.throwables.catchingFailures
+import sollecitom.libs.swissknife.kotlin.failure.policy.catchingFailures
 import sollecitom.libs.swissknife.messaging.domain.message.Message
 import sollecitom.libs.swissknife.messaging.domain.topic.KeepsUnrecognisedTopicKinds
 import sollecitom.libs.swissknife.messaging.domain.topic.Topic

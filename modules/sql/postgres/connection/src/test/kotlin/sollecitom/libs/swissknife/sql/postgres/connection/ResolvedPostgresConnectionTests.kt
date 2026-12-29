@@ -1,7 +1,7 @@
 package sollecitom.libs.swissknife.sql.postgres.connection
 
-import kotlinx.coroutines.runBlocking
-import sollecitom.libs.swissknife.kotlin.extensions.throwables.catchingFailures
+import sollecitom.libs.swissknife.kotlin.failure.policy.suspendCatchingFailures
+import sollecitom.libs.swissknife.kotlin.failure.policy.catchingFailures
 import assertk.assertThat
 import assertk.assertions.contains
 import assertk.assertions.doesNotContain
@@ -262,7 +262,7 @@ class ResolvedPostgresConnectionTests {
                 val dataSource = postgres.resolvedConnection(APPLICATION_NAME, defaultSslMode = ONE_TRY_PER_HOST, options = optionsWithHosts(relay.address), settings = settings).dataSource(NetworkTimeoutOnceOpen.None)
 
                 val (attempt, took) = measureTimedValue { catchingFailures { dataSource.connection.use { } } }
-                val attemptClosedItsConnection = catchingFailures { runBlocking { awaitUntil(within = 2.seconds) { relay.openConnections == 0 } } }
+                val attemptClosedItsConnection = suspendCatchingFailures { awaitUntil(within = 2.seconds) { relay.openConnections == 0 } }
                 relay.answering = LoopbackRelay.Pace.AtOnce
                 val afterwards = catchingFailures { dataSource.connection.use { } }
 

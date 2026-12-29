@@ -7,7 +7,7 @@ import assertk.assertions.isNull
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.first
-import sollecitom.libs.swissknife.kotlin.extensions.throwables.catchingFailures
+import sollecitom.libs.swissknife.kotlin.failure.policy.suspendCatchingFailures
 import sollecitom.libs.swissknife.messaging.domain.message.producer.MessagePublishingFailed
 import sollecitom.libs.swissknife.messaging.domain.message.producer.MessagePublishingFailed.Effect
 import sollecitom.libs.swissknife.messaging.domain.message.producer.MessagePublishingFailed.Problem
@@ -125,7 +125,7 @@ class PulsarMessagingTests : MessagingTestSpecification, Generators by Generator
         producer.produce(outboundMessage(key = "key", value = "first"))
         producer.stop()
 
-        val result = catchingFailures { runBlocking { producer.produce(outboundMessage(key = "key", value = "second")) } }
+        val result = suspendCatchingFailures { producer.produce(outboundMessage(key = "key", value = "second")) }
 
         assertThat(result).isFailure().isInstanceOf<MessagePublishingFailed>().all {
             transform { it.problem }.isEqualTo(Problem.Refused.ProducerClosed)
@@ -144,7 +144,7 @@ class PulsarMessagingTests : MessagingTestSpecification, Generators by Generator
         val missing = Topic.persistent(Name.random(), Topic.Namespace(tenant, namespace))
         val producer = newMessageProducer(missing)
 
-        val result = catchingFailures { runBlocking { producer.produce(outboundMessage(key = "key", value = "value")) } }
+        val result = suspendCatchingFailures { producer.produce(outboundMessage(key = "key", value = "value")) }
         producer.stop()
 
         assertThat(result).isFailure().isInstanceOf<MessagePublishingFailed>().all {
@@ -160,7 +160,7 @@ class PulsarMessagingTests : MessagingTestSpecification, Generators by Generator
         val producer = client.newMessageProducer(Name.random(), topic, Schema.BYTES) { enableBatching(false).enableChunking(false) }
         val incompressible = Random.nextBytes(6 * 1024 * 1024)
 
-        val result = catchingFailures { runBlocking { producer.produce(outboundMessage(key = "key", value = incompressible)) } }
+        val result = suspendCatchingFailures { producer.produce(outboundMessage(key = "key", value = incompressible)) }
         producer.stop()
 
         assertThat(result).isFailure().isInstanceOf<MessagePublishingFailed>().all {

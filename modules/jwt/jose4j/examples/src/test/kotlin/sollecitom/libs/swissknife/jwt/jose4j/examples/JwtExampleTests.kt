@@ -30,7 +30,7 @@ import sollecitom.libs.swissknife.jwt.test.utils.newKeyPair
 import sollecitom.libs.swissknife.jwt.test.utils.newRSAJwtAudience
 import sollecitom.libs.swissknife.jwt.test.utils.newRandomMLDSAJwtIssuer
 import sollecitom.libs.swissknife.jwt.test.utils.newX25519JwtAudience
-import sollecitom.libs.swissknife.kotlin.extensions.throwables.catchingFailures
+import sollecitom.libs.swissknife.kotlin.failure.policy.catchingFailures
 import sollecitom.libs.swissknife.kotlin.extensions.time.truncatedToSeconds
 import sollecitom.libs.swissknife.test.utils.assertions.containsSameElementsAs
 import sollecitom.libs.swissknife.test.utils.assertions.failedThrowing

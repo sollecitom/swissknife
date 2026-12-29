@@ -1,12 +1,9 @@
 package sollecitom.libs.swissknife.sql.postgres.access
 
 import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.flow.single
 import kotlinx.coroutines.withTimeout
 import sollecitom.libs.swissknife.core.domain.text.Name
@@ -21,8 +18,6 @@ import java.util.concurrent.CopyOnWriteArrayList
 import javax.net.SocketFactory
 import java.net.URI
 import java.util.concurrent.atomic.AtomicInteger
-import kotlin.coroutines.ContinuationInterceptor
-import sollecitom.libs.swissknife.kotlin.extensions.throwables.catchingFailures
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
@@ -51,15 +46,6 @@ internal suspend fun SqlClient.holdEveryConnection(count: Int, within: Duration 
             }
         }
     }
-}
-
-/**
- * Runs [block] and returns what it returned, or the failure it threw, as the failure policy's `catchingFailures` does, keeping this coroutine's context but its job and dispatcher, so a client's calls inside still find their scope.
- * It blocks, as the policy has no suspending form yet; once it has, this goes, and its callers use the policy's own `suspendCatchingFailures`.
- */
-internal suspend fun <RESULT> suspendCatchingFailures(block: suspend () -> RESULT): Result<RESULT> {
-    val context = currentCoroutineContext().minusKey(Job).minusKey(ContinuationInterceptor)
-    return catchingFailures { runBlocking(context) { block() } }
 }
 
 /** A socket factory the driver loads by name (`socketFactory=…`), recording the thread that opens each socket, so a test sees where a blocking call to the server ran. */

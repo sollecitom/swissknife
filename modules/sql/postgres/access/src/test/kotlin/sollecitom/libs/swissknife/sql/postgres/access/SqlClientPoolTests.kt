@@ -1,5 +1,6 @@
 package sollecitom.libs.swissknife.sql.postgres.access
 
+import sollecitom.libs.swissknife.kotlin.failure.policy.suspendCatchingFailures
 import sollecitom.libs.swissknife.sql.postgres.access.SqlClientSettings.PoolInitialSize
 import sollecitom.libs.swissknife.sql.postgres.access.SqlClientSettings.PoolMaximumSize
 import sollecitom.libs.swissknife.sql.postgres.access.SqlClientSettings.SocketTimeout

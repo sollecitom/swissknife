@@ -1,6 +1,6 @@
 package sollecitom.libs.swissknife.sql.postgres.connection
 
-import sollecitom.libs.swissknife.kotlin.extensions.throwables.catchingFailures
+import sollecitom.libs.swissknife.kotlin.failure.policy.catchingFailures
 import assertk.Assert
 import assertk.assertThat
 import assertk.assertions.contains
