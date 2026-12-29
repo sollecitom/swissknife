@@ -160,9 +160,21 @@ private fun <FAILURE> FAILURE.undeclaredText(name: String, type: String? = null)
     return "$name(${typeText}reason=${reason?.withControlCharactersEscaped()}, effect=$effect, status=$status, fields=$fieldsText)"
 }
 
-/** This text with every control character, line and paragraph separators included, written as a `\uXXXX` escape, so text a client sent can't forge a log line. */
-internal fun String.withControlCharactersEscaped(): String = buildString(length) {
+/**
+ * This text with every control character written as a `\uXXXX` escape, so text another party sent can't forge a log line or disguise one.
+ * Escaped: ISO controls, line and paragraph separators, bidirectional controls (which reorder what a reader sees) and zero-width characters (which hide text).
+ * For a part's own failure facts holding received text, in their `toString`.
+ */
+fun String.withControlCharactersEscaped(): String = buildString(length) {
     for (character in this@withControlCharactersEscaped) {
-        if (character.isISOControl() || character == '\u2028' || character == '\u2029') append("\\u%04x".format(character.code)) else append(character)
+        if (character.mustBeEscaped()) append("\\u%04x".format(character.code)) else append(character)
     }
 }
+
+private fun Char.mustBeEscaped() = isISOControl() || this in LINE_AND_PARAGRAPH_SEPARATORS || this in BIDIRECTIONAL_EMBEDDINGS_AND_OVERRIDES || this in BIDIRECTIONAL_ISOLATES || this in ZERO_WIDTH_CHARACTERS || this == BYTE_ORDER_MARK
+
+private val LINE_AND_PARAGRAPH_SEPARATORS = '\u2028'..'\u2029'
+private val BIDIRECTIONAL_EMBEDDINGS_AND_OVERRIDES = '\u202A'..'\u202E'
+private val BIDIRECTIONAL_ISOLATES = '\u2066'..'\u2069'
+private val ZERO_WIDTH_CHARACTERS = '\u200B'..'\u200F'
+private const val BYTE_ORDER_MARK = '\uFEFF'

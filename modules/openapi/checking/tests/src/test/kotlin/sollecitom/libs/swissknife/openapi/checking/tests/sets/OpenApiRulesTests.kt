@@ -207,6 +207,36 @@ class OpenApiRulesTests {
             assertThat(result).isCompliant()
         }
 
+        @Test
+        fun `checks a structured JSON media type, such as a problem JSON one, like a JSON one`() {
+
+            val problemJsonRule = ExamplesSchemaComplianceRule(mediaTypesToCheck = setOf("application/problem+json"))
+            val api = apiWithResponseMediaType(mediaTypeName = "application/problem+json") {
+                schema = Schema<Any>().`$ref`("#/components/schemas/Things")
+                examples = mapOf("Things" to Example().value(Json.mapper().readTree("""[{"name":"a"}]""")))
+            }
+
+            val result = api.checkAgainstRules(problemJsonRule)
+
+            assertThat(result).isNotCompliantWithOnlyViolation<ExamplesSchemaComplianceRule.IncompatibleJsonSchemaViolation, OpenAPI> { violation ->
+                assertThat(violation.example.name).isEqualTo("Things")
+            }
+        }
+
+        @Test
+        fun `accepts a structured JSON media type's example that complies with its schema`() {
+
+            val problemJsonRule = ExamplesSchemaComplianceRule(mediaTypesToCheck = setOf("application/problem+json"))
+            val api = apiWithResponseMediaType(mediaTypeName = "application/problem+json") {
+                schema = Schema<Any>().`$ref`("#/components/schemas/Things")
+                examples = mapOf("Things" to Example().value(Json.mapper().readTree("""[{"id":1}]""")))
+            }
+
+            val result = api.checkAgainstRules(problemJsonRule)
+
+            assertThat(result).isCompliant()
+        }
+
         private fun apiWithHeaderParameter(examples: Map<String, Example>) = buildOpenApi {
             path("/things") {
                 get {
@@ -220,7 +250,7 @@ class OpenApiRulesTests {
             }
         }
 
-        private fun apiWithResponseMediaType(customize: io.swagger.v3.oas.models.media.MediaType.() -> Unit) = buildOpenApi {
+        private fun apiWithResponseMediaType(mediaTypeName: String = "application/json", customize: io.swagger.v3.oas.models.media.MediaType.() -> Unit) = buildOpenApi {
             path("/things") {
                 get {
                     responses {
@@ -228,7 +258,7 @@ class OpenApiRulesTests {
                             description("Found")
                             content {
                                 mediaTypes {
-                                    add("application/json", customize)
+                                    add(mediaTypeName, customize)
                                 }
                             }
                         }

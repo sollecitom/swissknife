@@ -14,8 +14,15 @@ data class InvalidRequest(val failures: List<Failure>) : HttpFailure.Refused, Ht
     override val reason get() = NAME
     override val status get() = Status.BAD_REQUEST
 
-    /** The part at [location] (`query`, `header`, `body`, …) named [name] is missing or invalid, as [problem] says, where a value of the [expected] type (`string`, `object`, …) is required. */
-    data class Failure(val location: String, val name: String, val expected: String, val problem: Problem) {
+    /**
+     * The part at [location] (`query`, `header`, `body`, …) named [name] is missing or invalid, as [problem] says, where a value of the [expected] type (`string`, `object`, …) is required.
+     * A plain class, not a data class: a received failure holds text the other party chose, so [toString] shows its control characters escaped.
+     */
+    class Failure(val location: String, val name: String, val expected: String, val problem: Problem) {
+
+        override fun equals(other: Any?) = other is Failure && location == other.location && name == other.name && expected == other.expected && problem == other.problem
+        override fun hashCode() = listOf(location, name, expected, problem).hashCode()
+        override fun toString() = "InvalidRequest.Failure(location=${location.withControlCharactersEscaped()}, name=${name.withControlCharactersEscaped()}, expected=${expected.withControlCharactersEscaped()}, problem=$problem)"
 
         sealed interface Problem {
 

@@ -240,6 +240,16 @@ class HttpFailureJsonSerdeTests {
         }
 
         @Test
+        fun `a request body over the limit with a measure the reader doesn't know keeps its reason, and the measure by name`() {
+
+            val json = JSONObject("""{ "type": "/problems/refused", "reason": "http.request-body-too-large", "status": 413, "effect": "not-applied", "maximum-size-in-bytes": 1024, "measured": "after-decryption" }""")
+
+            val failure = serde.deserialize(json)
+
+            assertThat(failure).isEqualTo(RequestBodyTooLarge(maximumSizeInBytes = 1024, measured = RequestBodyTooLarge.Measured.Unrecognised("after-decryption")))
+        }
+
+        @Test
         fun `facts the reader doesn't know beside a known reason's are ignored`() {
 
             val json = serde.serialize(tooLarge).put("limit-applies-to", "decompressed")
@@ -273,7 +283,7 @@ class HttpFailureJsonSerdeTests {
             "zero" to JSONObject().put("maximum-size-in-bytes", 0).put("measured", "as-sent"),
             "beyond a long" to JSONObject("""{ "maximum-size-in-bytes": 1e400, "measured": "as-sent" }"""),
             "without a measure" to JSONObject().put("maximum-size-in-bytes", 1024),
-            "an unknown measure" to JSONObject().put("maximum-size-in-bytes", 1024).put("measured", "sideways"),
+            "a measure that isn't text" to JSONObject().put("maximum-size-in-bytes", 1024).put("measured", 7),
         )
 
         private fun hostileBodies() = parameterizedTestArguments(
@@ -297,6 +307,26 @@ class HttpFailureJsonSerdeTests {
             val json = serde.serialize(failure.value)
 
             assertThat(serde.deserialize(json)).isEqualTo(failure.value)
+        }
+
+        @Test
+        fun `a measure the reader didn't know can't be written, since the published schema refuses it`() {
+
+            val received = RequestBodyTooLarge(maximumSizeInBytes = 1024, measured = RequestBodyTooLarge.Measured.Unrecognised("after-decryption"))
+
+            val attempt = catchingFailures { serde.serialize(received) }
+
+            assertThat(attempt).failedThrowing<IllegalArgumentException>()
+        }
+
+        @Test
+        fun `a problem the reader didn't know can't be written, since the published schema refuses it`() {
+
+            val received = InvalidRequest(failures = listOf(InvalidRequest.Failure(location = "body", name = "a", expected = "object", problem = InvalidRequest.Failure.Problem.Unrecognised("too-deep"))))
+
+            val attempt = catchingFailures { serde.serialize(received) }
+
+            assertThat(attempt).failedThrowing<IllegalArgumentException>()
         }
 
         private fun undeclaredFailures() = parameterizedTestArguments<HttpFailure>(

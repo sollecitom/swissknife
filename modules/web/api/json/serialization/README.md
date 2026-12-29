@@ -15,7 +15,7 @@ The serde writes and reads the reasons it has a codec for, each an `HttpReasonJs
 Reading is lenient: it never fails on a JSON object and validates against no schema. A schema describes what a service sends; a client reads failures with this reader, never by validating them. What it doesn't recognise keeps what was sent:
 
 1. a `type` other than the four codes, or none (`about:blank`), reads as `HttpFailure.Unrecognised`;
-2. a reason without a codec, one sent under another code, one whose facts don't read, or one sent with an effect other than its own reads as its code's `Unrecognised`, while facts it doesn't know beside a known reason's are ignored, as RFC 9457 asks;
+2. a reason without a codec, one sent under another code, one whose facts don't read, or one sent with an effect other than its own reads as its code's `Unrecognised`, while facts it doesn't know beside a known reason's are ignored, as RFC 9457 asks, and a value of a known fact's closed set it doesn't know (a `problem`, a `measured`) reads as that set's `Unrecognised` case, which this serde refuses to write;
 3. whether anything changed is read from `effect` only, never from the code or the status: one it doesn't know, or none, reads as `may-have-applied`, so a caller never assumes nothing happened;
 4. the `status` member is advisory (RFC 9457 §3.1.2) and never decides the case; only a JSON number is kept, so a string, even `"413"`, is ignored, and a long string of digits costs nothing to read.
 

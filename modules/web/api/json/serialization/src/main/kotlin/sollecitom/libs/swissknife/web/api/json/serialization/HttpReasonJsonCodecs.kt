@@ -47,11 +47,20 @@ private object RequestBodyTooLargeJsonCodec : HttpReasonJsonCodec<RequestBodyToo
 
     private val RequestBodyTooLarge.Measured.wireName: String
         get() = when (this) {
-            RequestBodyTooLarge.Measured.AsSent -> "as-sent"
-            RequestBodyTooLarge.Measured.Decompressed -> "decompressed"
+            RequestBodyTooLarge.Measured.AsSent -> AS_SENT
+            RequestBodyTooLarge.Measured.Decompressed -> DECOMPRESSED
+            is RequestBodyTooLarge.Measured.Unrecognised -> throw IllegalArgumentException("A measure the reader didn't know is kept for reading only, and never written: the published schema refuses it")
         }
 
-    private fun measuredNamed(name: String) = RequestBodyTooLarge.Measured.entries.firstOrNull { it.wireName == name } ?: throw IllegalArgumentException("Unknown request body measure '$name'")
+    // A measure from a newer version keeps the reason readable.
+    private fun measuredNamed(name: String) = when (name) {
+        AS_SENT -> RequestBodyTooLarge.Measured.AsSent
+        DECOMPRESSED -> RequestBodyTooLarge.Measured.Decompressed
+        else -> RequestBodyTooLarge.Measured.Unrecognised(name)
+    }
+
+    private const val AS_SENT = "as-sent"
+    private const val DECOMPRESSED = "decompressed"
 }
 
 private object InvalidRequestJsonCodec : HttpReasonJsonCodec<InvalidRequest> {
@@ -79,7 +88,7 @@ private object InvalidRequestJsonCodec : HttpReasonJsonCodec<InvalidRequest> {
         get() = when (this) {
             InvalidRequest.Failure.Problem.Missing -> MISSING
             InvalidRequest.Failure.Problem.Invalid -> INVALID
-            is InvalidRequest.Failure.Problem.Unrecognised -> name
+            is InvalidRequest.Failure.Problem.Unrecognised -> throw IllegalArgumentException("A problem the reader didn't know is kept for reading only, and never written: the published schema refuses it")
         }
 
     // A problem from a newer version keeps the failure, and so the reason, readable.
