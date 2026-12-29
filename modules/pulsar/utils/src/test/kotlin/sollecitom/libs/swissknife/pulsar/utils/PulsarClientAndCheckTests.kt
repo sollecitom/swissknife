@@ -5,7 +5,7 @@ import assertk.assertions.isEqualTo
 import assertk.assertions.isInstanceOf
 import assertk.assertions.isSameInstanceAs
 import kotlinx.coroutines.coroutineScope
-import org.apache.pulsar.client.api.PulsarClient
+import org.apache.pulsar.client.api.v5.PulsarClient
 import org.junit.jupiter.api.AfterAll
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.TestInstance
@@ -59,14 +59,14 @@ class PulsarClientAndCheckTests : LifecycleManager by LifecycleManager.standard 
     }
 
     @Test
-    fun `a client that can't reach its broker isn't ready once its lookup timeout is up`() = test {
+    fun `a client that can't reach its broker isn't ready once its operation timeout is up`() = test {
 
-        val environment = Environment.from(configuration.brokerUrl.name to UNREACHABLE_BROKER_URL, configuration.lookupTimeout.name to LOOKUP_TIMEOUT.toString())
+        val environment = Environment.from(configuration.brokerUrl.name to UNREACHABLE_BROKER_URL, configuration.operationTimeout.name to OPERATION_TIMEOUT.toString())
         val client = configuration.newClient(environment).withReadinessCheck()
 
-        val readiness = client.checkReadiness(timeout = LONGER_THAN_LOOKUP_TIMEOUT)
+        val readiness = client.checkReadiness(timeout = LONGER_THAN_OPERATION_TIMEOUT)
 
-        assertThat(readiness).isEqualTo(ReadinessCheckResult.Failed("failed to connect to 'Apache Pulsar' as part of a readiness check"))
+        assertThat(readiness).isEqualTo(ReadinessCheckResult.Failed("failed to reach 'Apache Pulsar' as part of a readiness check"))
         stopAll { client.shutdown() }
     }
 
@@ -89,11 +89,11 @@ class PulsarClientAndCheckTests : LifecycleManager by LifecycleManager.standard 
         // Nothing listens on port 1, so a client using this URL is never ready.
         const val UNREACHABLE_BROKER_URL = "pulsar://localhost:1"
 
-        // The client's lookup timeout, short here so a client that can't reach its broker gives up quickly.
-        val LOOKUP_TIMEOUT = 1.seconds
+        // The client's operation timeout, which lookups use, short here so a client that can't reach its broker gives up quickly.
+        val OPERATION_TIMEOUT = 2.seconds
 
-        // Long enough that only the client's lookup timeout can end the check: the readiness timeout firing would give a different failure.
-        val LONGER_THAN_LOOKUP_TIMEOUT = 10.seconds
+        // Long enough that only the client's operation timeout can end the check: the readiness timeout firing would give a different failure.
+        val LONGER_THAN_OPERATION_TIMEOUT = 15.seconds
 
         // Longer than a check of a running broker takes, so only the check's own result decides.
         val LONG_ENOUGH = 10.seconds

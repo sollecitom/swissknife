@@ -5,17 +5,21 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.future.await
 import kotlinx.coroutines.isActive
-import org.apache.pulsar.client.api.*
+import org.apache.pulsar.client.api.v5.Message
+import org.apache.pulsar.client.api.v5.MessageId
+import org.apache.pulsar.client.api.v5.PulsarClientBuilder
+import org.apache.pulsar.client.api.v5.StreamConsumer
+import org.apache.pulsar.client.api.v5.async.AsyncMessageBuilder
 import java.net.URI
 
-/** Sends a Pulsar message asynchronously, suspending until completion. */
-suspend fun TypedMessageBuilder<*>.produce(): MessageIdAdv = sendAsync().await() as MessageIdAdv
+/** Sends this Pulsar message, suspending until the broker has it. */
+suspend fun AsyncMessageBuilder<*>.produce(): MessageId = send().await()
 
-/** Receives a single message from this Pulsar consumer, suspending until one is available. */
-suspend fun <VALUE> Consumer<VALUE>.consume(): Message<VALUE> = receiveAsync().await()
+/** Receives a single message from this Pulsar Stream consumer, suspending until one is available. */
+suspend fun <VALUE> StreamConsumer<VALUE>.consume(): Message<VALUE> = async().receive().await()
 
-/** Emits messages from this Pulsar consumer as a [Flow], continuously receiving while the coroutine is active. */
-val <VALUE> Consumer<VALUE>.messages: Flow<Message<VALUE>>
+/** Emits messages from this Pulsar Stream consumer as a [Flow], continuously receiving while the coroutine is active. */
+val <VALUE> StreamConsumer<VALUE>.messages: Flow<Message<VALUE>>
     get() = flow {
         while (currentCoroutineContext().isActive) {
             val message = consume()
@@ -23,8 +27,8 @@ val <VALUE> Consumer<VALUE>.messages: Flow<Message<VALUE>>
         }
     }
 
-/** The message ID cast to [MessageIdAdv] for access to advanced properties (e.g., partition, ledger). */
-val Message<*>.id: MessageIdAdv get() = messageId as MessageIdAdv
+/** The message's ID. */
+val Message<*>.id: MessageId get() = id()
 
 /** Sets the Pulsar broker service URL from a [URI]. */
-fun ClientBuilder.brokerURI(brokerURI: URI): ClientBuilder = serviceUrl(brokerURI.toString())
+fun PulsarClientBuilder.brokerURI(brokerURI: URI): PulsarClientBuilder = serviceUrl(brokerURI.toString())

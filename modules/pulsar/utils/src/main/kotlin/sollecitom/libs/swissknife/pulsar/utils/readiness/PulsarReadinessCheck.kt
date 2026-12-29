@@ -1,49 +1,56 @@
 package sollecitom.libs.swissknife.pulsar.utils.readiness
 
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.future.await
+import org.apache.pulsar.client.api.v5.PulsarClient
+import org.apache.pulsar.client.api.v5.PulsarClientException
+import org.apache.pulsar.client.api.v5.schema.Schema
 import sollecitom.libs.swissknife.core.domain.text.Name
+import sollecitom.libs.swissknife.kotlin.failure.policy.exceptionsOnly
+import sollecitom.libs.swissknife.kotlin.failure.policy.suspendCatchingFailures
 import sollecitom.libs.swissknife.logger.core.loggable.Loggable
 import sollecitom.libs.swissknife.readiness.domain.ReadinessAware
 import sollecitom.libs.swissknife.readiness.domain.ReadinessCheckResult
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.currentCoroutineContext
-import kotlinx.coroutines.ensureActive
-import kotlinx.coroutines.future.await
-import org.apache.pulsar.client.api.PulsarClient
-import org.apache.pulsar.client.api.PulsarClientException
 
-/** A readiness check that verifies connectivity to Pulsar by querying partitions for a non-existent topic. */
+/**
+ * A readiness check that reaches Pulsar by creating a producer on a tenant that doesn't exist: the broker answering that the topic isn't there means it's reachable and serving
+ * scalable topics. A broker with scalable topics disabled fails it, naming the setting; any other failure fails it as unreachable. A producer created after all, because someone
+ * made that tenant, is closed again, and the check passes.
+ */
 class PulsarReadinessCheck(private val pulsar: PulsarClient, private val adapterName: Name = defaultAdapterName) : ReadinessAware {
 
     override val readinessCheckName get() = adapterName
-    override val readinessCheck: suspend CoroutineScope.() -> ReadinessCheckResult get() = { tryToConnectToPulsar() }
+    override val readinessCheck: suspend CoroutineScope.() -> ReadinessCheckResult get() = { check() }
 
-    private suspend fun CoroutineScope.tryToConnectToPulsar(): ReadinessCheckResult {
+    private suspend fun check(): ReadinessCheckResult {
 
-        logger.debug { "Attempting to connect to '${adapterName.value}' as part of a readiness check." }
-        return try {
-            queryPartitionsForANonexistentTopic()
-            logger.debug { "Successfully connected to '${adapterName.value}' as part of a readiness check." }
-            ReadinessCheckResult.Passed
-        } catch (error: Exception) {
-            currentCoroutineContext().ensureActive()
-            logger.debug(error) { "Failed to connect to ${readinessCheckName.value}" }
-            ReadinessCheckResult.Failed("failed to connect to '${adapterName.value}' as part of a readiness check")
+        logger.debug { "Attempting to reach '${adapterName.value}' as part of a readiness check." }
+        val attempt = suspendCatchingFailures { createAndCloseAProducerOnAMissingTenant() }.exceptionsOnly()
+        val failure = attempt.exceptionOrNull() ?: return ReadinessCheckResult.Passed.also { logger.debug { "Reached '${adapterName.value}' as part of a readiness check." } }
+        logger.debug(failure) { "Failed to reach '${adapterName.value}'" }
+        return when {
+            failure.isScalableTopicsDisabled() -> ReadinessCheckResult.Failed("'${adapterName.value}' doesn't serve scalable topics: the broker runs with scalableTopicsEnabled=false")
+            else -> ReadinessCheckResult.Failed("failed to reach '${adapterName.value}' as part of a readiness check")
         }
     }
 
-    private suspend fun queryPartitionsForANonexistentTopic() {
+    private suspend fun createAndCloseAProducerOnAMissingTenant() {
 
-        try {
-            pulsar.getPartitionsForTopic(NON_EXISTENT_TOPIC, false).await()
+        val producer = try {
+            pulsar.newProducer(Schema.bytes()).topic(MISSING_TOPIC).createAsync().await()
         } catch (_: PulsarClientException.NotFoundException) {
-            // This is fine
-        } catch (_: PulsarClientException.TopicDoesNotExistException) {
-            // This is fine
+            return
         }
+        producer.async().close().await()
     }
+
+    // v5 has no type for this refusal, so it's matched by the broker's message, which a test against a broker with the setting off pins.
+    private fun Throwable.isScalableTopicsDisabled(): Boolean = generateSequence(this) { it.cause }.take(MAX_CAUSES).any { it.message?.contains(SCALABLE_TOPICS_DISABLED) == true }
 
     companion object : Loggable() {
-        private const val NON_EXISTENT_TOPIC = "persistent://non-existent/non-existent/non-existent"
+        private const val MISSING_TOPIC = "topic://swissknife-readiness-missing/missing/missing"
+        private const val SCALABLE_TOPICS_DISABLED = "does not support scalable topics"
+        private const val MAX_CAUSES = 16
         val defaultAdapterName = "Apache Pulsar".let(::Name)
     }
 }

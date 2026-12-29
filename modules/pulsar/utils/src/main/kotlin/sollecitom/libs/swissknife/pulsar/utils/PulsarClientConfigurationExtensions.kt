@@ -1,26 +1,26 @@
 package sollecitom.libs.swissknife.pulsar.utils
 
-import org.apache.pulsar.client.api.ClientBuilder
-import org.apache.pulsar.client.api.PulsarClient
+import org.apache.pulsar.client.api.v5.PulsarClient
+import org.apache.pulsar.client.api.v5.PulsarClientBuilder
+import org.apache.pulsar.client.api.v5.config.ConnectionPolicy
+import org.apache.pulsar.client.api.v5.config.MemorySize
 import sollecitom.libs.swissknife.configuration.domain.Environment
 import sollecitom.libs.swissknife.pulsar.domain.PulsarClientConfiguration
 import sollecitom.libs.swissknife.pulsar.domain.PulsarClientSettings
-import java.util.concurrent.TimeUnit.MILLISECONDS
-import kotlin.time.Duration
+import kotlin.time.toJavaDuration
 
 /**
- * A new Pulsar client, configured in [environment] where this configuration says: its settings, each at its default unless the environment sets it, then [customize].
- * [customize] changes the client's builder last, so what it sets wins over the environment and the defaults.
+ * A new Pulsar client, configured in [environment] where this configuration says: its settings, each at its default unless the environment sets it, then [customize], which
+ * changes the builder after them, for what has no setting, such as TLS and authentication. Replacing the connection policy replaces the connection timeout with it.
+ * The message size limit is applied last, so no customisation can undo it: every value our producers write is one our consumers accept.
  */
-fun PulsarClientConfiguration.newClient(environment: Environment, customize: ClientBuilder.() -> Unit = {}): PulsarClient = settings(environment).clientBuilder().apply(customize).build()
+fun PulsarClientConfiguration.newClient(environment: Environment, customize: PulsarClientBuilder.() -> Unit = {}): PulsarClient {
 
-// Pulsar's other settings load first, so the typed settings, which they never repeat, are set on top of them.
-private fun PulsarClientSettings.clientBuilder(): ClientBuilder = PulsarClient.builder()
-    .loadConf(otherSettings)
+    val settings = settings(environment)
+    return settings.clientBuilder().apply(customize).maxMessageUncompressedSize(MemorySize.ofBytes(settings.messageSizeLimit)).build()
+}
+
+private fun PulsarClientSettings.clientBuilder(): PulsarClientBuilder = PulsarClient.builder()
     .brokerURI(brokerUrl)
-    .connectionTimeout(connectionTimeout.inWholePulsarMilliseconds, MILLISECONDS)
-    .operationTimeout(operationTimeout.inWholePulsarMilliseconds, MILLISECONDS)
-    .lookupTimeout(lookupTimeout.inWholePulsarMilliseconds, MILLISECONDS)
-
-// The settings accept only timeouts from 1ms to Int.MAX_VALUE milliseconds, so this is never 0 and never overflows.
-private val Duration.inWholePulsarMilliseconds: Int get() = inWholeMilliseconds.toInt()
+    .connectionPolicy(ConnectionPolicy.builder().connectionTimeout(connectionTimeout.toJavaDuration()).build())
+    .operationTimeout(operationTimeout.toJavaDuration())

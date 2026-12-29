@@ -7,4 +7,5 @@ dependencies {
     api(projects.configurationDomain)
 
     testImplementation(projects.testUtils)
+    testImplementation(projects.kotlinFailurePolicy)
 }

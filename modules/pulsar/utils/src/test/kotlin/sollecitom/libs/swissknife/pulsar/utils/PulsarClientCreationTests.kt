@@ -2,69 +2,59 @@ package sollecitom.libs.swissknife.pulsar.utils
 
 import assertk.assertThat
 import assertk.assertions.isEqualTo
-import org.apache.pulsar.client.api.PulsarClient
+import assertk.assertions.isSuccess
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.TestInstance
 import org.junit.jupiter.api.TestInstance.Lifecycle.PER_CLASS
+import sollecitom.libs.swissknife.configuration.domain.ConfigurationRefused
 import sollecitom.libs.swissknife.configuration.domain.Environment
+import sollecitom.libs.swissknife.kotlin.failure.policy.catchingFailures
 import sollecitom.libs.swissknife.pulsar.domain.PulsarClientConfiguration
-import java.util.concurrent.TimeUnit.SECONDS
+import sollecitom.libs.swissknife.test.utils.assertions.failedThrowing
 
-/* Creating a client doesn't connect it, so these need no broker; each closes its client once it has read what the client was configured with. */
+/* Creating a client doesn't connect it, so these need no broker. Pulsar's v5 builder can't be read back, so what each setting does is proved by behaviour, against a broker. */
 @TestInstance(PER_CLASS)
 class PulsarClientCreationTests {
 
     private val configuration = PulsarClientConfiguration(root = "pulsar")
 
     @Test
-    fun `creating a client from an environment that sets its timeouts`() {
+    fun `creating a client from an environment that sets every setting`() {
 
-        val environment = Environment.from(configuration.brokerUrl.name to BROKER_URL, configuration.connectionTimeout.name to "4s", configuration.operationTimeout.name to "6s", configuration.lookupTimeout.name to "8s")
+        val environment = Environment.from(
+            configuration.brokerUrl.name to BROKER_URL,
+            configuration.connectionTimeout.name to "4s",
+            configuration.operationTimeout.name to "6s",
+            configuration.consumerHandOverLimit.name to "3m",
+            configuration.messageSizeLimit.name to "16MiB",
+        )
 
-        val client = configuration.newClient(environment)
+        val created = catchingFailures { configuration.newClient(environment).close() }
 
-        try {
-            assertThat(client.configured("getConnectionTimeoutMs")).isEqualTo(4_000)
-            assertThat(client.configured("getOperationTimeoutMs")).isEqualTo(6_000L)
-            assertThat(client.configured("getLookupTimeoutMs")).isEqualTo(8_000L)
-        } finally {
-            client.close()
-        }
+        assertThat(created).isSuccess()
     }
 
     @Test
-    fun `creating a client from an environment that sets one of Pulsar's own settings`() {
+    fun `creating a client whose customiser changes what it built`() {
 
-        val environment = Environment.from(configuration.brokerUrl.name to BROKER_URL, "${configuration.settingsRoot}.numIoThreads" to "3")
+        val created = catchingFailures { configuration.newClient(Environment.from(configuration.brokerUrl.name to BROKER_URL)) { serviceUrl("pulsar://localhost:2") }.close() }
 
-        val client = configuration.newClient(environment)
-
-        try {
-            assertThat(client.configured("getNumIoThreads")).isEqualTo(3)
-        } finally {
-            client.close()
-        }
+        assertThat(created).isSuccess()
     }
 
     @Test
-    fun `creating a client whose customizer changes a typed setting`() {
+    fun `attempting to create a client from refused settings builds nothing`() {
 
-        val environment = Environment.from(configuration.brokerUrl.name to BROKER_URL, configuration.operationTimeout.name to "6s")
+        var customised = false
 
-        val client = configuration.newClient(environment) { operationTimeout(9, SECONDS) }
+        val attempt = catchingFailures { configuration.newClient(Environment.from(configuration.brokerUrl.name to "http://localhost:8080")) { customised = true } }
 
-        try {
-            assertThat(client.configured("getOperationTimeoutMs")).isEqualTo(9_000L)
-        } finally {
-            client.close()
-        }
+        assertThat(attempt).failedThrowing<ConfigurationRefused>()
+        assertThat(customised).isEqualTo(false)
     }
-
-    // Pulsar's client exposes what it was configured with only on its implementation, whose package the shaded artifacts relocate, so it's read by name.
-    private fun PulsarClient.configured(getter: String): Any? = javaClass.getMethod("getConfiguration").invoke(this).let { configuration -> configuration.javaClass.getMethod(getter).invoke(configuration) }
 
     private companion object {
-        // Any broker URL: creating a client never connects to it.
-        const val BROKER_URL = "pulsar://localhost:6650"
+        // Nothing listens on port 1: creating a client never connects.
+        const val BROKER_URL = "pulsar://localhost:1"
     }
 }

@@ -1,8 +1,7 @@
 package sollecitom.libs.swissknife.pulsar.utils
 
 import assertk.assertThat
-import assertk.assertions.isTrue
-import org.apache.pulsar.client.api.PulsarClient
+import org.apache.pulsar.client.api.v5.PulsarClient
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.TestInstance
 import org.junit.jupiter.api.TestInstance.Lifecycle.PER_CLASS
@@ -26,7 +25,6 @@ class PulsarClientShutdownTests : LifecycleManager by LifecycleManager.standard 
 
         val (_, logs) = withCapturedLogs(loggerName = PulsarClient::class.java.name) { stopAll { client.shutdown() } }
 
-        assertThat(client.value.isClosed).isTrue()
         assertThat(logs).hasMessagesContaining("Stopping", "Stopped")
     }
 

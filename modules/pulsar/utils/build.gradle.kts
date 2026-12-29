@@ -12,6 +12,8 @@ dependencies {
         // pulsar-client-admin already depends on the plain Bouncy Castle artifacts, which the version pins do reach.
         exclude(group = "org.apache.pulsar", module = "bouncy-castle-bc")
     }
+    // Pulsar's v5 client: its API on the compile classpath, its implementation at run time. The admin client above goes to pulsar-test-utils with the rest of the swap.
+    api(libs.pulsar.client.v5)
     api(libs.apache.avro.core)
     api(projects.coreDomain)
     api(projects.configurationDomain)
@@ -21,6 +23,7 @@ dependencies {
     api(projects.jsonUtils)
 
     implementation(projects.loggerCore)
+    implementation(projects.kotlinFailurePolicy)
 
     testImplementation(projects.coreTestUtils)
     testImplementation(projects.pulsarTestUtils)

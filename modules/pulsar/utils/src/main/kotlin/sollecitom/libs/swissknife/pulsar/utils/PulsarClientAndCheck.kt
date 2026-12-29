@@ -1,7 +1,7 @@
 package sollecitom.libs.swissknife.pulsar.utils
 
 import kotlinx.coroutines.future.await
-import org.apache.pulsar.client.api.PulsarClient
+import org.apache.pulsar.client.api.v5.PulsarClient
 import sollecitom.libs.swissknife.core.domain.lifecycle.ShutdownScope
 import sollecitom.libs.swissknife.pulsar.utils.readiness.PulsarReadinessCheck
 import sollecitom.libs.swissknife.readiness.domain.ClientAndCheck
@@ -11,8 +11,7 @@ fun PulsarClient.withReadinessCheck(): ClientAndCheck<PulsarClient> = ClientAndC
 
 /**
  * Closes the paired client gracefully as a step of the shutdown in progress, logging under the name of [PulsarClient].
- * It's on the pair, not on [PulsarClient], because the client's own `shutdown()` member would win over an extension of the same name, and that one closes abruptly, logs nothing and throws.
- * It logs under the interface's name because the implementation's is relocated by Pulsar's shaded artifacts.
+ * It's on the pair, not on [PulsarClient], because the client's own `shutdown()` member would win over an extension of the same name, and that one closes abruptly, logs nothing and can throw.
  */
 context(shutdown: ShutdownScope)
 suspend fun ClientAndCheck<PulsarClient>.shutdown() = shutdown.stopping(value, namedAfter = PulsarClient::class) { closeAsync().await() }
