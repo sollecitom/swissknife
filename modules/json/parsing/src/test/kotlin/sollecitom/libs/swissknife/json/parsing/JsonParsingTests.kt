@@ -1,5 +1,6 @@
 package sollecitom.libs.swissknife.json.parsing
 
+import sollecitom.libs.swissknife.kotlin.failure.policy.catchingFailures
 import assertk.assertThat
 import assertk.assertions.containsExactly
 import assertk.assertions.doesNotContain
@@ -32,7 +33,7 @@ class JsonParsingTests {
         @MethodSource("nonStandardTexts")
         fun `attempting to parse text that isn't standard JSON`(text: TestArgument<String>) {
 
-            val attempt = runCatching { JSONObject.parse(text.value) }
+            val attempt = catchingFailures { JSONObject.parse(text.value) }
 
             assertThat(attempt).failedThrowing<JSONException>()
         }
@@ -73,7 +74,7 @@ class JsonParsingTests {
         @MethodSource("standardTexts")
         fun `parsing standard JSON`(text: TestArgument<String>) {
 
-            val attempt = runCatching { JSONObject.parse(text.value) }
+            val attempt = catchingFailures { JSONObject.parse(text.value) }
 
             assertThat(attempt).isSuccess()
         }
@@ -114,7 +115,7 @@ class JsonParsingTests {
         @MethodSource("textsHidingASecret")
         fun `attempting to parse a malformed text whose refusal could repeat part of it`(text: TestArgument<String>) {
 
-            val attempt = runCatching { JSONObject.parse(text.value) }
+            val attempt = catchingFailures { JSONObject.parse(text.value) }
 
             assertThat(attempt).failedThrowing<JSONException>().transform("messages along its causes") { refusal -> generateSequence<Throwable>(refusal) { it.cause }.map { it.message.orEmpty() }.toList() }.each { it.doesNotContain(SECRET) }
         }
@@ -122,7 +123,7 @@ class JsonParsingTests {
         @Test
         fun `attempting to parse an object that repeats a name`() {
 
-            val attempt = runCatching { JSONObject.parse("""{"a":1,"a":2}""") }
+            val attempt = catchingFailures { JSONObject.parse("""{"a":1,"a":2}""") }
 
             assertThat(attempt).failedThrowing<JSONException>().prop(Throwable::message).isEqualTo("not standard JSON: an object repeats a name at line 1, column 11")
         }
@@ -148,7 +149,7 @@ class JsonParsingTests {
         @MethodSource("nonUtf8Bytes")
         fun `attempting to parse bytes that aren't UTF-8`(bytes: TestArgument<ByteArray>) {
 
-            val attempt = runCatching { JSONObject.parse(bytes.value) }
+            val attempt = catchingFailures { JSONObject.parse(bytes.value) }
 
             assertThat(attempt).failedThrowing<JSONException>()
         }
@@ -175,7 +176,7 @@ class JsonParsingTests {
         @Test
         fun `attempting to parse an array followed by content`() {
 
-            val attempt = runCatching { JSONArray.parse("[1,2] x") }
+            val attempt = catchingFailures { JSONArray.parse("[1,2] x") }
 
             assertThat(attempt).failedThrowing<JSONException>()
         }
@@ -199,7 +200,7 @@ class JsonParsingTests {
         @Test
         fun `attempting to parse a leading object that isn't standard JSON`() {
 
-            val attempt = runCatching { JSONObject.parseLeadingValue("""{"a":1,} a log line""") }
+            val attempt = catchingFailures { JSONObject.parseLeadingValue("""{"a":1,} a log line""") }
 
             assertThat(attempt).failedThrowing<JSONException>()
         }

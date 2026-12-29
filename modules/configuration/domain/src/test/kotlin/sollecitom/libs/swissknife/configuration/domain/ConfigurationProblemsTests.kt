@@ -1,5 +1,6 @@
 package sollecitom.libs.swissknife.configuration.domain
 
+import sollecitom.libs.swissknife.kotlin.failure.policy.catchingFailures
 import assertk.assertThat
 import assertk.assertions.containsExactly
 import assertk.assertions.containsExactlyInAnyOrder
@@ -34,7 +35,7 @@ class ConfigurationProblemsTests {
 
             val environment = Environment.from("CLIENT_TIMEOUT" to "5s", "client.url" to "http://localhost", "client.options.anything" to "x", "other.setting" to "y")
 
-            val attempt = runCatching { ConfigurationProblems().apply { addUnknownKeys(environment, root = "client", settings = setOf(timeout, url), unknownKeys = UnknownKeys.Refuse, nestedRoots = setOf("client.options")) }.reportAndRefuseIfAny() }
+            val attempt = catchingFailures { ConfigurationProblems().apply { addUnknownKeys(environment, root = "client", settings = setOf(timeout, url), unknownKeys = UnknownKeys.Refuse, nestedRoots = setOf("client.options")) }.reportAndRefuseIfAny() }
 
             assertThat(attempt).isSuccess()
         }
@@ -44,7 +45,7 @@ class ConfigurationProblemsTests {
 
             val environment = Environment.from("CLIENT_TIMOUT" to "5s", "client.uri" to "http://localhost")
 
-            val attempt = runCatching { ConfigurationProblems().apply { addUnknownKeys(environment, root = "client", settings = setOf(timeout, url), unknownKeys = UnknownKeys.Refuse) }.reportAndRefuseIfAny() }
+            val attempt = catchingFailures { ConfigurationProblems().apply { addUnknownKeys(environment, root = "client", settings = setOf(timeout, url), unknownKeys = UnknownKeys.Refuse) }.reportAndRefuseIfAny() }
 
             assertThat(attempt).failedThrowing<ConfigurationRefused>().prop(ConfigurationRefused::problems).containsExactlyInAnyOrder(UnknownSetting(key = "client-timout", root = "client"), UnknownSetting(key = "client-uri", root = "client"))
         }
@@ -56,7 +57,7 @@ class ConfigurationProblemsTests {
             val environment = Environment.from(properties, variables = emptyMap())
             val problems = ConfigurationProblems()
 
-            val (attempt, logs) = withCapturedLogsOf(problems) { runCatching { problems.apply { addUnknownKeys(environment, root = "client", settings = setOf(timeout, url), unknownKeys = UnknownKeys.Report) }.reportAndRefuseIfAny() } }
+            val (attempt, logs) = withCapturedLogsOf(problems) { catchingFailures { problems.apply { addUnknownKeys(environment, root = "client", settings = setOf(timeout, url), unknownKeys = UnknownKeys.Report) }.reportAndRefuseIfAny() } }
 
             assertThat(attempt).isSuccess()
             assertThat(logs).hasMessagesContaining("client-timout")
@@ -85,7 +86,7 @@ class ConfigurationProblemsTests {
             val environment = Environment.from("client.options.operationTimeoutMillis" to "5000")
             val problems = ConfigurationProblems()
 
-            val attempt = runCatching { problems.propertiesUnderRoot(environment, root = "client.options", knownNames = knownNames).also { problems.reportAndRefuseIfAny() } }
+            val attempt = catchingFailures { problems.propertiesUnderRoot(environment, root = "client.options", knownNames = knownNames).also { problems.reportAndRefuseIfAny() } }
 
             assertThat(attempt).failedThrowing<ConfigurationRefused>().prop(ConfigurationRefused::problems).containsExactly(UnknownSetting(key = "client-options-operationtimeoutmillis", root = "client.options"))
         }
@@ -93,7 +94,7 @@ class ConfigurationProblemsTests {
         @Test
         fun `attempting to read with known names that can't be told apart`() {
 
-            val attempt = runCatching { ConfigurationProblems().propertiesUnderRoot(Environment.EMPTY, root = "client.options", knownNames = setOf("useTls", "use_tls")) }
+            val attempt = catchingFailures { ConfigurationProblems().propertiesUnderRoot(Environment.EMPTY, root = "client.options", knownNames = setOf("useTls", "use_tls")) }
 
             assertThat(attempt).failedThrowing<IllegalArgumentException>().messageContains("[useTls, use_tls]")
         }
@@ -109,7 +110,7 @@ class ConfigurationProblemsTests {
             val environment = Environment.from("CLIENT_TIMEOUT" to "0s")
             val problems = ConfigurationProblems()
 
-            val attempt = runCatching { problems.within(timeout, environment, accepted = 1.seconds..10.seconds).also { problems.reportAndRefuseIfAny() } }
+            val attempt = catchingFailures { problems.within(timeout, environment, accepted = 1.seconds..10.seconds).also { problems.reportAndRefuseIfAny() } }
 
             assertThat(attempt).failedThrowing<ConfigurationRefused>().prop(ConfigurationRefused::problems).containsExactly(OutOfRange(setting = "client.timeout", value = "0s", accepts = "at least 1s and at most 10s"))
         }

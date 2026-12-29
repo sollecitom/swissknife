@@ -38,7 +38,7 @@ class StandardLifecycleManagerTests : LifecycleManager by LifecycleManager.stand
         val failing = FailingComponent(IllegalStateException("Boom"))
         val later = StoppingComponent()
 
-        val attempt = runCatching {
+        val attempt = suspendCatchingFailures {
             stopAll {
                 failing.shutdown()
                 later.shutdown()
@@ -93,7 +93,7 @@ class StandardLifecycleManagerTests : LifecycleManager by LifecycleManager.stand
         val first = FailingComponent(firstFailure)
         val second = AnotherFailingComponent(secondFailure)
 
-        val attempt = runCatching {
+        val attempt = suspendCatchingFailures {
             stopAll {
                 first.shutdown()
                 second.shutdown()
@@ -123,7 +123,7 @@ class StandardLifecycleManagerTests : LifecycleManager by LifecycleManager.stand
         val timingOut = TimingOutComponent()
         val later = StoppingComponent()
 
-        val attempt = runCatching {
+        val attempt = suspendCatchingFailures {
             stopAll {
                 timingOut.shutdown()
                 later.shutdown()
@@ -139,7 +139,7 @@ class StandardLifecycleManagerTests : LifecycleManager by LifecycleManager.stand
 
         val hanging = HangingComponent()
 
-        val (attempt, logs) = withCapturedLogs(loggerName = HangingComponent::class.java.name) { runCatching { stopAll { withTimeout(STEP_TIME_LIMIT) { hanging.shutdown() } } } }
+        val (attempt, logs) = withCapturedLogs(loggerName = HangingComponent::class.java.name) { suspendCatchingFailures { stopAll { withTimeout(STEP_TIME_LIMIT) { hanging.shutdown() } } } }
 
         assertThat(attempt).failedThrowing<CancellationException>()
         assertThat(logs).hasMessagesContaining("Stopping")
@@ -154,7 +154,7 @@ class StandardLifecycleManagerTests : LifecycleManager by LifecycleManager.stand
 
         val (firstAttempt, secondAttempt) = awaitAll(
             async {
-                runCatching {
+                suspendCatchingFailures {
                     stopAll {
                         FailingComponent(firstFailure).shutdown()
                         secondFailed.await()
@@ -162,7 +162,7 @@ class StandardLifecycleManagerTests : LifecycleManager by LifecycleManager.stand
                 }
             },
             async {
-                runCatching {
+                suspendCatchingFailures {
                     stopAll {
                         FailingComponent(secondFailure).shutdown()
                         secondFailed.complete(Unit)
@@ -182,7 +182,7 @@ class StandardLifecycleManagerTests : LifecycleManager by LifecycleManager.stand
         val stepsFailure = FailureBetweenSteps(step = 2)
         val failing = FailingComponent(componentFailure)
 
-        val attempt = runCatching {
+        val attempt = suspendCatchingFailures {
             stopAll {
                 failing.shutdown()
                 throw stepsFailure

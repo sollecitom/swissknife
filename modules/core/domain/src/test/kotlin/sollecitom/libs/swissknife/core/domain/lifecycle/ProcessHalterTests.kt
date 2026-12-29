@@ -34,7 +34,7 @@ class ProcessHalterTests {
     @MethodSource("unacceptedShutdownGracePeriods")
     fun `attempting to create a process halter with a shutdown grace period it doesn't accept`(shutdownGracePeriod: TestArgument<Duration>) {
 
-        val attempt = runCatching { ProcessHalter(exit = {}, forceHalt = {}, shutdownGracePeriod = shutdownGracePeriod.value) }
+        val attempt = catchingFailures { ProcessHalter(exit = {}, forceHalt = {}, shutdownGracePeriod = shutdownGracePeriod.value) }
 
         assertThat(attempt).failedThrowing<IllegalArgumentException>()
     }

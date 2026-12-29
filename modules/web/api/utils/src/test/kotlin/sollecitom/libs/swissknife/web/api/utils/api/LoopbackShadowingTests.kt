@@ -1,5 +1,6 @@
 package sollecitom.libs.swissknife.web.api.utils.api
 
+import sollecitom.libs.swissknife.kotlin.failure.policy.catchingFailures
 import assertk.assertThat
 import assertk.assertions.isSuccess
 import org.junit.jupiter.api.Assumptions.assumeTrue
@@ -27,7 +28,7 @@ class LoopbackShadowingTests {
         ServerSocketChannel.open().use { loopbackListener ->
             loopbackListener.bind(InetSocketAddress(InetAddress.getLoopbackAddress(), 0))
 
-            val attempt = runCatching { bindEveryAddress(port = loopbackListener.port, reusingTheAddress = true) }
+            val attempt = catchingFailures { bindEveryAddress(port = loopbackListener.port, reusingTheAddress = true) }
 
             assertThat(attempt).isSuccess()
         }
@@ -39,7 +40,7 @@ class LoopbackShadowingTests {
         ServerSocketChannel.open().use { loopbackListener ->
             loopbackListener.bind(InetSocketAddress(InetAddress.getLoopbackAddress(), 0))
 
-            val attempt = runCatching { bindEveryAddress(port = loopbackListener.port, reusingTheAddress = false) }
+            val attempt = catchingFailures { bindEveryAddress(port = loopbackListener.port, reusingTheAddress = false) }
 
             assertThat(attempt).failedThrowing<BindException>()
         }

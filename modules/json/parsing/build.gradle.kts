@@ -10,4 +10,5 @@ dependencies {
     implementation(libs.jackson.core)
 
     testImplementation(projects.testUtils)
+    testImplementation(projects.kotlinFailurePolicy)
 }

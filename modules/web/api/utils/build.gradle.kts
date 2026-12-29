@@ -24,4 +24,5 @@ dependencies {
 
     testImplementation(projects.testUtils)
     testImplementation(projects.loggerTestUtils)
+    testImplementation(projects.kotlinFailurePolicy)
 }

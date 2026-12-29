@@ -514,7 +514,7 @@ class JsonExtensionsTests {
 
             val json = JSONObject().put("numbers", JSONArray().put(1).put(2.5))
 
-            val result = runCatching { json.getIntArrayOrNull("numbers") }
+            val result = catchingFailures { json.getIntArrayOrNull("numbers") }
 
             assertThat(result).failedThrowing<ArithmeticException>()
         }

@@ -1,5 +1,6 @@
 package sollecitom.libs.swissknife.kotlin.extensions.async
 
+import sollecitom.libs.swissknife.kotlin.failure.policy.catchingFailures
 import assertk.assertThat
 import assertk.assertions.isFailure
 import assertk.assertions.isTrue
@@ -22,7 +23,7 @@ class DeferredExtensionsTests {
         val failing = scope.async<Int> { error("boom") }
         val pending = scope.async<Int> { awaitCancellation() }
 
-        val result = runCatching { listOf(failing, pending).awaitAny() }
+        val result = catchingFailures { listOf(failing, pending).awaitAny() }
 
         assertThat(result).isFailure()
         assertThat(pending.isCancelled).isTrue()

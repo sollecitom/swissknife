@@ -5,4 +5,5 @@ plugins {
 
 dependencies {
     testImplementation(projects.testUtils)
+    testImplementation(projects.kotlinFailurePolicy)
 }

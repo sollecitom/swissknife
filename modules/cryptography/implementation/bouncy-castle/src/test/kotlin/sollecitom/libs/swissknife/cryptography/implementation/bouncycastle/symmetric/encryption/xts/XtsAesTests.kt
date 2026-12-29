@@ -1,5 +1,6 @@
 package sollecitom.libs.swissknife.cryptography.implementation.bouncycastle.symmetric.encryption.xts
 
+import sollecitom.libs.swissknife.kotlin.failure.policy.catchingFailures
 import assertk.assertThat
 import sollecitom.libs.swissknife.test.utils.assertions.failedThrowing
 import assertk.assertions.isEqualTo
@@ -34,7 +35,7 @@ class XtsAesTests {
             val key = ("00000000000000000000000000000000" + "00000000000000000000000000000000").decodeHex()
             val plaintext = "0000000000000000000000000000000000000000000000000000000000000000".decodeHex()
 
-            val result = runCatching { XtsAes.encrypt(key = key, tweak = XtsAes.tweakOf(0), data = plaintext) }
+            val result = catchingFailures { XtsAes.encrypt(key = key, tweak = XtsAes.tweakOf(0), data = plaintext) }
 
             assertThat(result).failedThrowing<IllegalArgumentException>()
         }

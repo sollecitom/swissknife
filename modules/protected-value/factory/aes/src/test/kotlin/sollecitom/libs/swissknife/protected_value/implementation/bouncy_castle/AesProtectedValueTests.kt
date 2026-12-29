@@ -1,5 +1,6 @@
 package sollecitom.libs.swissknife.protected_value.implementation.bouncy_castle
 
+import sollecitom.libs.swissknife.kotlin.failure.policy.suspendCatchingFailures
 import assertk.assertThat
 import assertk.assertions.doesNotContain
 import assertk.assertions.isEqualTo
@@ -34,7 +35,7 @@ private class AesProtectedValueTests : Generators by Generators.from(), Cryptogr
         val owner = newId.external()
         val value = factory.protectValue("value", Name("email"), owner, String::toByteArray)
         val renamed = ProtectedValueData<String, _>(value.value, Name("phone"), owner, value.metadata)
-        val result = runCatching { factory.makeAccessible(renamed, ::String).access(owner) }
+        val result = suspendCatchingFailures { factory.makeAccessible(renamed, ::String).access(owner) }
         assertThat(result).failedThrowing<EncryptionMode.GCM.AuthenticationTagMismatch>()
     }
 
@@ -109,7 +110,7 @@ private class AesProtectedValueTests : Generators by Generators.from(), Cryptogr
         val protectedValue = factory.protectValue("jo.blogs@jp.com", "email".let(::Name), owner, String::toByteArray)
         val moved = ProtectedValueData<String, _>(protectedValue.value, protectedValue.name, otherOwner, protectedValue.metadata)
 
-        val result = runCatching { factory.makeAccessible(moved, ::String).access(otherOwner) }
+        val result = suspendCatchingFailures { factory.makeAccessible(moved, ::String).access(otherOwner) }
 
         assertThat(result).failedThrowing<EncryptionMode.GCM.AuthenticationTagMismatch>()
     }
@@ -136,7 +137,7 @@ private class AesProtectedValueTests : Generators by Generators.from(), Cryptogr
         val owner = newId.external()
         val protectedValue = factory.protectValue("jo.blogs@jp.com", "email".let(::Name), owner, String::toByteArray)
 
-        val result = runCatching { factory.makeAccessible(protectedValue, ::String).access(owner) }
+        val result = suspendCatchingFailures { factory.makeAccessible(protectedValue, ::String).access(owner) }
 
         assertThat(result).failedThrowing<IllegalStateException>()
     }

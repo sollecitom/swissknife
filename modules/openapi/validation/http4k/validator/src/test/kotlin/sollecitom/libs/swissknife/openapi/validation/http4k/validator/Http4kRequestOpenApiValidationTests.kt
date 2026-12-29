@@ -1,5 +1,6 @@
 package sollecitom.libs.swissknife.openapi.validation.http4k.validator
 
+import sollecitom.libs.swissknife.kotlin.failure.policy.catchingFailures
 import assertk.assertThat
 import assertk.assertions.isSuccess
 import sollecitom.libs.swissknife.core.domain.text.Name
@@ -39,7 +40,7 @@ class Http4kRequestOpenApiValidationTests {
         @Test
         fun `parsing the OpenAPI file`() {
 
-            val apiParsingAttempt = runCatching { OpenApiReader.parse(API_FILE_LOCATION) }
+            val apiParsingAttempt = catchingFailures { OpenApiReader.parse(API_FILE_LOCATION) }
 
             assertThat(apiParsingAttempt).isSuccess()
         }

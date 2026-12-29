@@ -11,4 +11,5 @@ dependencies {
     implementation(libs.classgraph)
 
     testImplementation(projects.coreTestUtils)
+    testImplementation(projects.kotlinFailurePolicy)
 }

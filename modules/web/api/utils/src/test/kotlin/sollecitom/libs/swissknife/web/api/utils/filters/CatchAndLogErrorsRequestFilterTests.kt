@@ -1,5 +1,6 @@
 package sollecitom.libs.swissknife.web.api.utils.filters
 
+import sollecitom.libs.swissknife.kotlin.failure.policy.stackTraceText
 import assertk.assertThat
 import assertk.assertions.doesNotContain
 import assertk.assertions.isEqualTo
@@ -71,4 +72,4 @@ class CatchAndLogErrorsRequestFilterTests {
 }
 
 // What an entry puts in the output: its message and its error, including the error's causes and stack trace.
-private val LogEntry.loggedText: String get() = listOfNotNull(message, error?.stackTraceToString()).joinToString(separator = "\n")
+private val LogEntry.loggedText: String get() = listOfNotNull(message, error?.stackTraceText()).joinToString(separator = "\n")

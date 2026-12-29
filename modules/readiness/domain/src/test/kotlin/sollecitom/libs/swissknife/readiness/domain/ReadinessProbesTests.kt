@@ -1,5 +1,6 @@
 package sollecitom.libs.swissknife.readiness.domain
 
+import assertk.assertFailure
 import assertk.assertThat
 import assertk.assertions.containsExactly
 import assertk.assertions.each
@@ -241,9 +242,7 @@ class ReadinessProbesTests {
 
         val component = readinessAware("broker") { throw OutOfMemoryError("no memory left") }
 
-        val attempts = probesOf(component).use { probes -> (1..WAITING_CALLERS).map { async { runCatching { probes.check() } } }.awaitAll() }
-
-        assertThat(attempts).each { it.transform { attempt -> attempt.exceptionOrNull() }.isNotNull().isInstanceOf<OutOfMemoryError>() }
+        probesOf(component).use { probes -> (1..WAITING_CALLERS).map { async { assertFailure { probes.check() }.isInstanceOf<OutOfMemoryError>() } }.awaitAll() }
     }
 
     @Test

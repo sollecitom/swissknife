@@ -1,5 +1,6 @@
 package sollecitom.libs.swissknife.ddd.domain
 
+import sollecitom.libs.swissknife.kotlin.failure.policy.catchingFailures
 import assertk.assertThat
 import assertk.assertions.isEqualTo
 import assertk.assertions.isFailure
@@ -83,7 +84,7 @@ class HappeningTypeTests {
 
             val invalidValue = "no-version-here"
 
-            val result = runCatching { Happening.Type.parse(invalidValue) }
+            val result = catchingFailures { Happening.Type.parse(invalidValue) }
 
             assertThat(result).isFailure().isInstanceOf<IllegalStateException>()
         }

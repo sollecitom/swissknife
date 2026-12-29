@@ -1,5 +1,6 @@
 package sollecitom.libs.swissknife.core.domain.currency.known
 
+import sollecitom.libs.swissknife.kotlin.failure.policy.catchingFailures
 import assertk.assertThat
 import assertk.assertions.isEqualTo
 import assertk.assertions.isFailure
@@ -30,7 +31,7 @@ class KnownCurrenciesExampleTests {
 
         val invalidGbpAmount = 1.001
 
-        val result = runCatching { invalidGbpAmount.pounds }
+        val result = catchingFailures { invalidGbpAmount.pounds }
 
         assertThat(result).isFailure().isInstanceOf<IllegalArgumentException>()
     }

@@ -1,5 +1,6 @@
 package sollecitom.libs.swissknife.core.domain.lifecycle
 
+import sollecitom.libs.swissknife.kotlin.failure.policy.suspendCatchingFailures
 import assertk.assertThat
 import assertk.assertions.contains
 import assertk.assertions.isEqualTo
@@ -35,7 +36,7 @@ class StoppableShutdownTests : LifecycleManager by LifecycleManager.standard {
         val failure = IllegalStateException("Boom")
         val component = FailingComponent(failure)
 
-        val (attempt, logs) = withCapturedLogs(loggerName = FailingComponent::class.java.name) { runCatching { stopAll { component.shutdown() } } }
+        val (attempt, logs) = withCapturedLogs(loggerName = FailingComponent::class.java.name) { suspendCatchingFailures { stopAll { component.shutdown() } } }
 
         val failureLog = logs.single { it.level == ERROR }
         assertThat(attempt).failedThrowing<ShutdownFailedException>()

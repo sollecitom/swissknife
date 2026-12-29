@@ -17,4 +17,5 @@ dependencies {
 
     testImplementation(projects.testUtils)
     testImplementation(projects.complianceCheckerTestUtils)
+    testImplementation(projects.kotlinFailurePolicy)
 }

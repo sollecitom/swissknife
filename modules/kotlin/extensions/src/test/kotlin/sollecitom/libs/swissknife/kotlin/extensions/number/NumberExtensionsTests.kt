@@ -1,5 +1,6 @@
 package sollecitom.libs.swissknife.kotlin.extensions.number
 
+import sollecitom.libs.swissknife.kotlin.failure.policy.catchingFailures
 import assertk.assertThat
 import assertk.assertions.isEqualTo
 import assertk.assertions.isFailure
@@ -20,7 +21,7 @@ class NumberExtensionsTests {
     @Test
     fun `raising an int to a power that does not fit fails`() {
 
-        val result = runCatching { 2.pow(31) }
+        val result = catchingFailures { 2.pow(31) }
 
         assertThat(result).isFailure().isInstanceOf(ArithmeticException::class)
     }

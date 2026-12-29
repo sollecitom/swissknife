@@ -1,5 +1,6 @@
 package sollecitom.libs.swissknife.web.api.utils.api
 
+import sollecitom.libs.swissknife.kotlin.failure.policy.catchingFailures
 import assertk.assertThat
 import assertk.assertions.containsExactly
 import assertk.assertions.containsExactlyInAnyOrder
@@ -33,7 +34,7 @@ class HttpDrivingAdapterConfigurationTests {
 
         val environment = Environment.from(EnvironmentKey.servicePort.name to "eighty", EnvironmentKey.requestBodyMaxSize.name to "1048576")
 
-        val attempt = runCatching { HttpDrivingAdapter.Configuration.from(environment) }
+        val attempt = catchingFailures { HttpDrivingAdapter.Configuration.from(environment) }
 
         assertThat(attempt).failedThrowing<ConfigurationRefused>().prop(ConfigurationRefused::problems).containsExactlyInAnyOrder(
             InvalidValue(setting = "service.port"),
@@ -46,7 +47,7 @@ class HttpDrivingAdapterConfigurationTests {
 
         val environment = Environment.from(EnvironmentKey.servicePort.name to PORT, EnvironmentKey.requestBodyMaxSize.name to "2GiB")
 
-        val attempt = runCatching { HttpDrivingAdapter.Configuration.from(environment) }
+        val attempt = catchingFailures { HttpDrivingAdapter.Configuration.from(environment) }
 
         assertThat(attempt).failedThrowing<ConfigurationRefused>().prop(ConfigurationRefused::problems).containsExactly(OutOfRange(setting = "request.body.max.size", value = "${2L * 1024 * 1024 * 1024}", accepts = "at least ${acceptedRequestBodySizes.start} and at most ${acceptedRequestBodySizes.endInclusive}"))
     }

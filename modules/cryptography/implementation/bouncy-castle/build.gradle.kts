@@ -11,4 +11,5 @@ dependencies {
     implementation(projects.kotlinExtensions)
 
     testImplementation(projects.cryptographyTestSpecification)
+    testImplementation(projects.kotlinFailurePolicy)
 }

@@ -16,4 +16,5 @@ dependencies {
     testImplementation(projects.resourceUtils)
     testImplementation(projects.testUtils)
     testImplementation(projects.loggingStandardSlf4jConfiguration)
+    testImplementation(projects.kotlinFailurePolicy)
 }

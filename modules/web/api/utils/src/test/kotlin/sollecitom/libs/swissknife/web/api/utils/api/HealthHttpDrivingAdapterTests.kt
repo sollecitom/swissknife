@@ -1,5 +1,6 @@
 package sollecitom.libs.swissknife.web.api.utils.api
 
+import sollecitom.libs.swissknife.kotlin.failure.policy.catchingFailures
 import assertk.assertThat
 import assertk.assertions.containsExactly
 import assertk.assertions.containsExactlyInAnyOrder
@@ -55,7 +56,7 @@ class HealthHttpDrivingAdapterTests {
 
         val environment = Environment.from(EnvironmentKey.healthPort.name to "eighty", EnvironmentKey.healthReadinessTimeout.name to "0s")
 
-        val attempt = runCatching { HealthHttpDrivingAdapter.Configuration.from(environment) }
+        val attempt = catchingFailures { HealthHttpDrivingAdapter.Configuration.from(environment) }
 
         assertThat(attempt).failedThrowing<ConfigurationRefused>().prop(ConfigurationRefused::problems).containsExactlyInAnyOrder(
             InvalidValue(setting = "health.port"),
@@ -68,7 +69,7 @@ class HealthHttpDrivingAdapterTests {
 
         val environment = Environment.from(EnvironmentKey.healthPort.name to RANDOM_PORT, EnvironmentKey.healthReadinessTimeout.name to UNBOUNDED)
 
-        val attempt = runCatching { HealthHttpDrivingAdapter.Configuration.from(environment) }
+        val attempt = catchingFailures { HealthHttpDrivingAdapter.Configuration.from(environment) }
 
         assertThat(attempt).failedThrowing<ConfigurationRefused>().prop(ConfigurationRefused::problems).containsExactly(OutOfRange(setting = "health.readiness.timeout", value = UNBOUNDED, accepts = ACCEPTED_TIMEOUTS))
     }
