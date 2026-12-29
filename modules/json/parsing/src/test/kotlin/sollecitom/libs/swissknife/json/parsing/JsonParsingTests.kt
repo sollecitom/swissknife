@@ -266,6 +266,28 @@ class JsonParsingTests {
         }
 
         @Test
+        fun `one leading byte order mark is dropped, and a second one isn't JSON`() {
+
+            val bom = byteArrayOf(0xef.toByte(), 0xbb.toByte(), 0xbf.toByte())
+
+            assertThat(JSONObject.attemptToParse(bom + """{"a":"b"}""".encodeToByteArray())).isInstanceOf<JsonParsing.Parsed<JSONObject>>()
+            assertThat(JSONObject.attemptToParse(bom + bom + """{"a":"b"}""".encodeToByteArray())).isInstanceOf<JsonParsing.Malformed>().prop(JsonParsing.Malformed::kind).isEqualTo(JsonParsing.Malformed.Kind.NotJson)
+        }
+
+        @Test
+        fun `a stack overflow while parsing is thrown as itself, never read as the wrong kind of value`() {
+
+            var failure: Throwable? = null
+            val thread = Thread(null, { JSONObject.parse(nestedObject(JsonParsing.MAX_NESTING_DEPTH)) }, "small-stack-parse", SMALL_STACK_BYTES)
+            thread.setUncaughtExceptionHandler { _, uncaught -> failure = uncaught }
+
+            thread.start()
+            thread.join()
+
+            assertThat(failure).isInstanceOf<StackOverflowError>()
+        }
+
+        @Test
         fun `a string over the limit is a limit exceeded`() {
 
             val outcome = JSONObject.attemptToParse("""{"a":"${"x".repeat(JsonParsing.MAX_STRING_LENGTH + 1)}"}""")
@@ -276,6 +298,9 @@ class JsonParsingTests {
 
     private companion object {
         const val SECRET = "supersecretpasswordvalue"
+
+        // A stack on which org.json's recursion overflows at the nesting limit.
+        const val SMALL_STACK_BYTES = 256L * 1024
     }
 
     @Test

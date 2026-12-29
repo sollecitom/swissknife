@@ -18,6 +18,7 @@ import org.apache.avro.UnresolvedUnionException
 import org.apache.pulsar.client.api.PulsarClientException
 import org.apache.pulsar.client.api.SchemaSerializationException
 import org.junit.jupiter.api.Test
+import sollecitom.libs.swissknife.kotlin.failure.policy.catchingFailures
 import org.junit.jupiter.api.TestInstance
 import org.junit.jupiter.api.TestInstance.Lifecycle.PER_CLASS
 import java.io.EOFException
@@ -109,6 +110,31 @@ class PulsarDecodeFailureTests {
         first.initCause(second)
 
         assertThat(PulsarDecodeFailure.classify(first)).isInstanceOf<PulsarDecoding.Retry>().prop(PulsarDecoding.Retry::row).isEqualTo(DecodeRow.FAST_READER)
+    }
+
+    @Test
+    fun `a collection over this heap's limit, as Avro itself refuses it, is retried as row 7`() {
+
+        val schema = org.apache.avro.Schema.Parser().parse("""{"type":"array","items":"null"}""")
+        val bytes = java.io.ByteArrayOutputStream().also { out -> org.apache.avro.io.EncoderFactory.get().binaryEncoder(out, null).apply { writeLong(Int.MAX_VALUE - 9L); flush() } }.toByteArray()
+
+        val thrown = catchingFailures { org.apache.avro.generic.GenericDatumReader<Any>(schema).read(null, org.apache.avro.io.DecoderFactory.get().binaryDecoder(bytes, null)) }.exceptionOrNull()!!
+
+        assertThat(PulsarDecodeFailure.classify(wrapped(thrown))).isInstanceOf<PulsarDecoding.Retry>().prop(PulsarDecoding.Retry::row).isEqualTo(DecodeRow.COLLECTION_LIMIT)
+    }
+
+    @Test
+    fun `schema and code failures, as Avro itself throws them, are retried as row 8`() {
+
+        val record = org.apache.avro.Schema.Parser().parse("""{"type":"record","name":"Thing","fields":[{"name":"name","type":"string"}]}""")
+        val union = org.apache.avro.Schema.Parser().parse("""["null","string"]""")
+        val thrown = listOf(
+            catchingFailures { org.apache.avro.Schema.Parser().parse("{") },
+            catchingFailures { org.apache.avro.generic.GenericRecordBuilder(record).build() },
+            catchingFailures { org.apache.avro.generic.GenericData.get().resolveUnion(union, 42) },
+        ).map { it.exceptionOrNull()!! } + org.apache.avro.path.TracingAvroTypeException(AvroTypeException("not an enum"))
+
+        thrown.forEach { failure -> assertThat(PulsarDecodeFailure.classify(wrapped(failure))).isInstanceOf<PulsarDecoding.Retry>().prop(PulsarDecoding.Retry::row).isEqualTo(DecodeRow.SCHEMA_OR_CODE) }
     }
 
     private val casesByRow: Map<DecodeRow, List<Throwable>> = mapOf(

@@ -17,21 +17,27 @@ internal object PulsarMessageDecoding {
      * Decodes a message received under `Schema.autoConsume()`, which decodes with the writer's own schema. The runtime's fatal failures pass through, since
      * `suspendCatchingFailures` rethrows them; everything else is a [PulsarDecoding].
      */
-    suspend fun avro(message: Message<GenericRecord>): PulsarDecoding<AvroRecord> {
-
-        val value: GenericRecord = suspendCatchingFailures<GenericRecord?> { message.value() }.getOrElse { return PulsarDecodeFailure.classify(it) } ?: return PulsarDecoding.Undecodable(DecodeRow.NULL_VALUE)
-        return when (value.schemaType()) {
-            SchemaType.AVRO -> (value.nativeObject() as? AvroRecord)?.let { PulsarDecoding.Decoded(it) } ?: PulsarDecoding.Unmatched(IllegalStateException("An Avro value's native object isn't an Avro record"))
-            SchemaType.BYTES -> PulsarDecoding.Undecodable(DecodeRow.NO_WRITER_SCHEMA)
-            else -> PulsarDecoding.Unmatched(IllegalStateException("The writer schema is of type ${value.schemaType()}, not Avro"))
-        }
-    }
+    suspend fun avro(message: Message<GenericRecord>): PulsarDecoding<AvroRecord> = suspendCatchingFailures { decodedAvro(message) }.getOrElse(PulsarDecodeFailure::classify)
 
     /**
      * Decodes a message received under `Schema.string()` from its bytes, never through `value()`, whose string decoding would replace invalid UTF-8 instead of refusing it.
      * Bytes that aren't UTF-8 or aren't JSON are undecodable; JSON over a limit, refused on policy, or not an object is retried, since a laxer parser or a code change could read it.
+     * Anything else that fails is unmatched, so it's retried loudly; the runtime's fatal failures, a stack overflow while parsing among them, pass through.
      */
-    fun json(message: Message<*>): PulsarDecoding<JSONObject> {
+    fun json(message: Message<*>): PulsarDecoding<JSONObject> = catchingFailures { decodedJson(message) }.getOrElse { PulsarDecoding.Unmatched(it) }
+
+    // Every call on the value is inside the catch, since any of them may decode lazily.
+    private fun decodedAvro(message: Message<GenericRecord>): PulsarDecoding<AvroRecord> {
+
+        val value: GenericRecord = message.value() ?: return PulsarDecoding.Undecodable(DecodeRow.NULL_VALUE)
+        return when (val type = value.schemaType()) {
+            SchemaType.AVRO -> (value.nativeObject() as? AvroRecord)?.let { PulsarDecoding.Decoded(it) } ?: PulsarDecoding.Unmatched(IllegalStateException("An Avro value's native object isn't an Avro record"))
+            SchemaType.BYTES -> PulsarDecoding.Undecodable(DecodeRow.NO_WRITER_SCHEMA)
+            else -> PulsarDecoding.Unmatched(IllegalStateException("The writer schema is of type $type, not Avro"))
+        }
+    }
+
+    private fun decodedJson(message: Message<*>): PulsarDecoding<JSONObject> {
 
         val bytes = message.data()
         if (bytes.isEmpty()) return PulsarDecoding.Undecodable(if (message.hasNullValue()) DecodeRow.NULL_VALUE else DecodeRow.NOT_JSON)

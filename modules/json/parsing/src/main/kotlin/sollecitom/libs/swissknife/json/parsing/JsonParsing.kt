@@ -73,7 +73,7 @@ sealed interface JsonParsing<out VALUE : Any> {
  */
 companion fun JSONObject.parse(text: String): JSONObject = text.standardJsonValue(wholeText = true).asJsonObject()
 
-/** Parses [bytes] as one JSON object in UTF-8, refusing anything [JSONObject.parse] refuses for text, and bytes that aren't UTF-8. */
+/** Parses [bytes] as one JSON object in UTF-8, after one leading byte order mark if there is one, refusing anything [JSONObject.parse] refuses for text, and bytes that aren't UTF-8. */
 companion fun JSONObject.parse(bytes: ByteArray): JSONObject = parse(bytes.decodedAsUtf8())
 
 /** Parses [text] as one JSON array, refusing anything [JSONObject.parse] refuses for an object. */
@@ -96,6 +96,7 @@ companion fun JSONObject.attemptToParse(bytes: ByteArray): JsonParsing<JSONObjec
 companion fun JSONArray.attemptToParse(text: String): JsonParsing<JSONArray> = parsing { JSONArray.parse(text) }
 
 private val strictly = JSONParserConfiguration().withStrictMode()
+private const val BYTE_ORDER_MARK = "\uFEFF"
 private val maxExponentMagnitude = JsonParsing.MAX_EXPONENT_MAGNITUDE.toBigInteger()
 
 /* A refusal that knows its kind. It's still a JSONException, so the throwing factories' callers see no change. */
@@ -104,15 +105,29 @@ private class MalformedJson(val kind: JsonParsing.Malformed.Kind, message: Strin
 // The text is standard JSON by now, so org.json can only find the wrong kind of value; its own message is replaced, as some of its messages repeat the text.
 private fun String.asJsonObject(): JSONObject = try {
     JSONObject(this, strictly)
-} catch (_: JSONException) {
+} catch (refused: JSONException) {
+    refused.rethrowStackOverflow()
     throw MalformedJson(JsonParsing.Malformed.Kind.NotAnObject, "not standard JSON of the expected kind: the value isn't an object")
 }
 
 private fun String.asJsonArray(): JSONArray = try {
     JSONArray(this, strictly)
-} catch (_: JSONException) {
+} catch (refused: JSONException) {
+    refused.rethrowStackOverflow()
     throw MalformedJson(JsonParsing.Malformed.Kind.NotAnArray, "not standard JSON of the expected kind: the value isn't an array")
 }
+
+/*
+ * org.json turns a stack overflow while it recurses into a JSONException ("depth too large"). The text is valid JSON within the nesting limit, so a thread with more stack reads it:
+ * the overflow is the runtime's failure, not the text's, and it's thrown again as itself, so it takes the fatal path any other stack overflow takes.
+ */
+private fun JSONException.rethrowStackOverflow() {
+
+    val overflow = generateSequence<Throwable>(this) { it.cause }.take(MAX_CAUSES).filterIsInstance<StackOverflowError>().firstOrNull() ?: return
+    throw overflow
+}
+
+private const val MAX_CAUSES = 16
 
 // Jackson checks the text against the standard, since org.json's strict mode still accepts Java's number notations, raw control characters and unbounded nesting.
 private val standardJson: JsonFactory = JsonReadFeature.entries.fold(JsonFactory.builder()) { builder, allowance -> builder.disable(allowance) }
@@ -127,8 +142,6 @@ private inline fun <VALUE : Any> parsing(parse: () -> VALUE): JsonParsing<VALUE>
     JsonParsing.Parsed(parse())
 } catch (malformed: MalformedJson) {
     JsonParsing.Malformed(malformed.kind, malformed.message ?: "not standard JSON")
-} catch (malformed: JSONException) {
-    JsonParsing.Malformed(JsonParsing.Malformed.Kind.NotJson, malformed.message ?: "not standard JSON")
 }
 
 /* The text of the JSON value this text starts with, once checked against the standard. With [wholeText], nothing but whitespace may follow it. */
@@ -182,8 +195,9 @@ private fun String.hasLoneSurrogateAt(index: Int): Boolean {
     }
 }
 
+// One leading byte order mark is dropped, as RFC 8259 lets a parser do; a second one is text, and not JSON.
 private fun ByteArray.decodedAsUtf8(): String = try {
-    decodeToString(throwOnInvalidSequence = true)
+    decodeToString(throwOnInvalidSequence = true).removePrefix(BYTE_ORDER_MARK)
 } catch (invalid: CharacterCodingException) {
     throw MalformedJson(JsonParsing.Malformed.Kind.NotUtf8, "not standard JSON: the bytes aren't UTF-8", invalid)
 }

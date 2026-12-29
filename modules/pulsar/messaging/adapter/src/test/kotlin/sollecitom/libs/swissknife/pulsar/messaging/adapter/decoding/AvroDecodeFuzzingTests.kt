@@ -15,8 +15,8 @@ import sollecitom.libs.swissknife.pulsar.messaging.adapter.decoding.AvroDecodeSt
 import kotlin.random.Random
 
 /*
- * Random and mutated bytes through Pulsar's real Avro decode stack, for each test schema, with Avro's fast reader on and off: no outcome may be unmatched, and every skip must hold with
- * the fast reader off and on a thread with a larger stack, so a skip never depends on the environment. It's isolated, because turning the fast reader off changes the shared GenericData.
+ * Random and mutated bytes through Pulsar's real Avro decode stack, for each test schema and each of the services' real schemas (acme-schema-catalogue), with Avro's fast reader on
+ * and off: no outcome may be unmatched, the same inputs must be skipped in both modes, and every skip must hold on a thread with a larger stack, so a skip never depends on the environment. It's isolated, because turning the fast reader off changes the shared GenericData.
  * The schemas hold no collection of zero-byte items (`array<null>`): a random count of them below the heap's limit would decode for minutes, and row 7's own case covers the limit.
  */
 @Isolated
@@ -25,34 +25,52 @@ class AvroDecodeFuzzingTests {
 
     private val seed = System.getProperty(FUZZ_SEED_PROPERTY)?.toLong() ?: Random.nextLong()
     private val random = Random(seed)
-    private val schemas = listOf("every-type.avsc", "event.avsc").map(::schemaResource)
+    private val schemas = (listOf("every-type.avsc", "event.avsc").map(::schemaResource) + CatalogueSchemas.records()).filterNot { it.holdsZeroByteCollection() }
+
+    /* A collection whose items encode to no bytes decodes a random count of them for minutes, so such schemas are left out; row 7's own case covers the limit on them. */
+    private fun org.apache.avro.Schema.holdsZeroByteCollection(seen: MutableSet<String> = mutableSetOf()): Boolean = when (type) {
+        org.apache.avro.Schema.Type.ARRAY -> elementType.encodesToNoBytes() || elementType.holdsZeroByteCollection(seen)
+        org.apache.avro.Schema.Type.MAP -> valueType.holdsZeroByteCollection(seen)
+        org.apache.avro.Schema.Type.RECORD -> seen.add(fullName) && fields.any { it.schema().holdsZeroByteCollection(seen) }
+        org.apache.avro.Schema.Type.UNION -> types.any { it.holdsZeroByteCollection(seen) }
+        else -> false
+    }
+
+    private fun org.apache.avro.Schema.encodesToNoBytes(): Boolean = when (type) {
+        org.apache.avro.Schema.Type.NULL -> true
+        org.apache.avro.Schema.Type.FIXED -> fixedSize == 0
+        org.apache.avro.Schema.Type.RECORD -> fields.all { it.schema().encodesToNoBytes() }
+        else -> false
+    }
 
     @Test
-    fun `no decode outcome is unmatched, and every skip holds without the fast reader and with a larger stack`() = reportingSeedOnFailure {
+    fun `no decode outcome is unmatched, and every skip is a skip in both reader modes and on a larger stack`() = reportingSeedOnFailure {
 
         schemas.forEach { schema ->
             val stack = AvroDecodeStack(readerSchema = schema, writerSchemasByVersion = mapOf(0L to schema))
             val valid = RandomData(schema, VALID_RECORDS_PER_SCHEMA, random.nextLong()).map { (it as GenericRecord).encoded() }
             val inputs = valid + List(RANDOM_INPUTS_PER_SCHEMA) { random.nextBytes(random.nextInt(0, 64)) } + valid.flatMap { bytes -> List(MUTATIONS_PER_RECORD) { mutate(bytes) } }
 
-            val skips = inputs.mapNotNull { input ->
-                when (val outcome = stack.classify(input)) {
-                    is PulsarDecoding.Unmatched -> throw AssertionError("Unmatched decode failure for ${schema.fullName}", outcome.failure)
-                    is PulsarDecoding.Undecodable -> input
-                    else -> null
-                }
-            }
+            val skippedWithFastReader = stack.skippedAmong(inputs, mode = "the fast reader", schema = schema)
+            val skippedWithoutFastReader = withFastReader(enabled = false) { stack.skippedAmong(inputs, mode = "the classic reader", schema = schema) }
 
+            if (skippedWithFastReader != skippedWithoutFastReader) throw AssertionError("Skips differ between reader modes for ${schema.fullName}: ${(skippedWithFastReader - skippedWithoutFastReader).size} only with the fast reader, ${(skippedWithoutFastReader - skippedWithFastReader).size} only with the classic one")
             withFastReader(enabled = false) {
-                inputs.forEach { input -> assertThat(stack.classify(input)).isNotUnmatched() }
-                skips.forEach { skip -> assertThat(onLargeStack { stack.classify(skip) }).isInstanceOf<PulsarDecoding.Undecodable>() }
+                skippedWithFastReader.forEach { index -> assertThat(onLargeStack { stack.classify(inputs[index]) }).isInstanceOf<PulsarDecoding.Undecodable>() }
             }
         }
     }
 
-    private fun AvroDecodeStack.classify(bytes: ByteArray): PulsarDecoding<GenericRecord> = catchingFailures { decode(bytes, version = 0) }.fold(onSuccess = { PulsarDecoding.Decoded(it) }, onFailure = PulsarDecodeFailure::classify)
+    /* The positions of the inputs this stack skips, failing on any unmatched outcome. */
+    private fun AvroDecodeStack.skippedAmong(inputs: List<ByteArray>, mode: String, schema: org.apache.avro.Schema): Set<Int> = inputs.indices.filterTo(linkedSetOf()) { index ->
+        when (val outcome = classify(inputs[index])) {
+            is PulsarDecoding.Unmatched -> throw AssertionError("Unmatched decode failure with $mode for ${schema.fullName}", outcome.failure)
+            is PulsarDecoding.Undecodable -> true
+            else -> false
+        }
+    }
 
-    private fun assertk.Assert<PulsarDecoding<*>>.isNotUnmatched() = given { if (it is PulsarDecoding.Unmatched) throw AssertionError("Unmatched decode failure without the fast reader", it.failure) }
+    private fun AvroDecodeStack.classify(bytes: ByteArray): PulsarDecoding<GenericRecord> = catchingFailures { decode(bytes, version = 0) }.fold(onSuccess = { PulsarDecoding.Decoded(it) }, onFailure = PulsarDecodeFailure::classify)
 
     private fun mutate(bytes: ByteArray): ByteArray {
 

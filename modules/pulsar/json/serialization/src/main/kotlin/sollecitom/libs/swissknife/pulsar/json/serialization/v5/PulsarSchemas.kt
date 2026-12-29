@@ -1,5 +1,6 @@
 package sollecitom.libs.swissknife.pulsar.json.serialization.v5
 
+import org.apache.pulsar.client.api.SchemaSerializationException
 import org.apache.pulsar.client.api.v5.schema.Schema
 import org.apache.pulsar.client.api.v5.schema.SchemaInfo
 import org.apache.pulsar.client.api.v5.schema.SchemaType
@@ -10,18 +11,19 @@ import sollecitom.libs.swissknife.json.utils.serde.JsonSerde
 
 /**
  * The Pulsar v5 [Schema] a producer writes this serde's values with, as UTF-8 JSON under Pulsar's `STRING` schema.
- * Before sending, it parses its own bytes as strictly as consumers do, and refuses anything they wouldn't hand over, so no consumer of ours ever skips what we wrote.
+ * Before sending, it parses its own bytes as strictly as consumers do, and refuses anything they wouldn't hand over, so no consumer of ours ever skips what we wrote. A refusal, and any
+ * other encoding failure, is Pulsar's `SchemaSerializationException`, which the producer adapter reads as a value it can't encode.
  */
 fun <VALUE : Any> JsonSerde.SchemaAware<VALUE>.asPulsarSchema(): Schema<VALUE> = JsonPulsarSchema(this)
 
 private class JsonPulsarSchema<VALUE : Any>(private val serde: JsonSerde.SchemaAware<VALUE>) : Schema<VALUE> {
 
-    override fun encode(message: VALUE): ByteArray {
+    override fun encode(message: VALUE): ByteArray = encoding {
 
-        val bytes = serde.serialize(message).toString().encodeToByteArray()
+        val bytes = serde.serialize(message).toString().encodeToByteArray(throwOnInvalidSequence = true)
         val parsing = JSONObject.attemptToParse(bytes)
         require(parsing is JsonParsing.Parsed) { "Refusing to send JSON our consumers wouldn't accept: $parsing" }
-        return bytes
+        bytes
     }
 
     override fun decode(bytes: ByteArray): VALUE = when (val parsing = JSONObject.attemptToParse(bytes)) {
@@ -30,6 +32,16 @@ private class JsonPulsarSchema<VALUE : Any>(private val serde: JsonSerde.SchemaA
     }
 
     override fun schemaInfo(): SchemaInfo = stringSchemaInfo
+}
+
+/*
+ * Encoding failures are wrapped in Pulsar's own serialization exception, which the producer adapter reads as a value it can't encode, so the message is refused as never published.
+ * Text that isn't valid UTF-16, such as a lone surrogate, is refused rather than sent with a replacement character.
+ */
+private inline fun encoding(encode: () -> ByteArray): ByteArray = try {
+    encode()
+} catch (failure: Exception) {
+    throw SchemaSerializationException(failure)
 }
 
 // What Pulsar's own string schema declares, built here because the v5 client implementation isn't on a production module's classpath until the swap.

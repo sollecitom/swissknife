@@ -5,6 +5,7 @@ import org.apache.avro.generic.GenericDatumWriter
 import org.apache.avro.generic.GenericRecord
 import org.apache.avro.io.DecoderFactory
 import org.apache.avro.io.EncoderFactory
+import org.apache.pulsar.client.api.SchemaSerializationException
 import org.apache.pulsar.client.api.v5.schema.Schema
 import org.apache.pulsar.client.api.v5.schema.SchemaInfo
 import org.apache.pulsar.client.api.v5.schema.SchemaType
@@ -44,13 +45,15 @@ private class AvroPulsarSchema<VALUE : Any>(private val serde: AvroSerde<VALUE>)
     private val writer = GenericDatumWriter<GenericRecord>(serde.schema)
     private val reader = GenericDatumReader<GenericRecord>(serde.schema)
 
-    override fun encode(message: VALUE): ByteArray {
-
+    // Encoding failures are wrapped in Pulsar's own serialization exception, which the producer adapter reads as a value it can't encode, so the message is refused as never published.
+    override fun encode(message: VALUE): ByteArray = try {
         val bytes = ByteArrayOutputStream()
         val encoder = EncoderFactory.get().binaryEncoder(bytes, null)
         writer.write(serde.serialize(message), encoder)
         encoder.flush()
-        return bytes.toByteArray()
+        bytes.toByteArray()
+    } catch (failure: Exception) {
+        throw SchemaSerializationException(failure)
     }
 
     override fun decode(bytes: ByteArray): VALUE = serde.deserialize(reader.read(null, DecoderFactory.get().binaryDecoder(bytes, null)))

@@ -5,6 +5,7 @@ import assertk.assertions.isEqualTo
 import assertk.assertions.isInstanceOf
 import assertk.assertions.prop
 import kotlinx.coroutines.runBlocking
+import org.apache.avro.util.RandomData
 import org.apache.pulsar.client.api.v5.Message
 import org.apache.pulsar.client.api.v5.PulsarClient
 import org.apache.pulsar.client.api.v5.config.SubscriptionInitialPosition
@@ -50,6 +51,20 @@ class PulsarDecodingBrokerTests {
 
         val topic = newScalableTopic()
         client.newProducer(Schema.bytes()).topic(topic).create().use { producer -> producer.newMessage().value(byteArrayOf(1, 2, 3)).send() }
+
+        val decoding = receiving(topic, Schema.autoConsume()) { runBlocking { PulsarMessageDecoding.avro(it) } }
+
+        assertThat(decoding).isUndecodableAs(DecodeRow.NO_WRITER_SCHEMA)
+    }
+
+    @Test
+    fun `a message whose writer schema was deleted has no writer schema (row 1)`() {
+
+        val topic = newScalableTopic()
+        val raw = RawSchema(SchemaInfo.of(event.fullName, SchemaType.AVRO, event.toString().encodeToByteArray(), emptyMap()))
+        val valid = (RandomData(event, 1, 1L).first() as org.apache.avro.generic.GenericRecord).encoded()
+        client.newProducer(raw).topic(topic).create().use { producer -> producer.newMessage().value(valid).send() }
+        admin.schemas().deleteSchema(topic, true)
 
         val decoding = receiving(topic, Schema.autoConsume()) { runBlocking { PulsarMessageDecoding.avro(it) } }
 

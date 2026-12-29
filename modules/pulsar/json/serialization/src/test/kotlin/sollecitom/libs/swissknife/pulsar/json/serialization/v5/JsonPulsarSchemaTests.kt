@@ -4,6 +4,7 @@ import assertk.assertThat
 import assertk.assertions.isEqualTo
 import assertk.assertions.isFailure
 import assertk.assertions.isInstanceOf
+import org.apache.pulsar.client.api.SchemaSerializationException
 import org.json.JSONObject
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.TestInstance
@@ -53,8 +54,28 @@ class JsonPulsarSchemaTests {
 
             val result = catchingFailures { TextSerde(text = { text }).asPulsarSchema().encode("ignored") }
 
-            assertThat(result).isFailure().isInstanceOf<IllegalArgumentException>()
+            assertThat(result).isFailure().isInstanceOf<SchemaSerializationException>()
         }
+    }
+
+    @Test
+    fun `a lone surrogate is refused, never sent with a replacement character`() {
+
+        val schema = ObjectSerde(json = { JSONObject().put("s", "a\uD800b") }).asPulsarSchema()
+
+        val result = catchingFailures { schema.encode("ignored") }
+
+        assertThat(result).isFailure().isInstanceOf<SchemaSerializationException>()
+    }
+
+    /* A serde whose JSON object is whatever [json] builds. */
+    private class ObjectSerde(private val json: () -> JSONObject) : JsonSerde.SchemaAware<String> {
+
+        override val schema: JsonSchema get() = throw UnsupportedOperationException("not needed")
+
+        override fun serialize(value: String): JSONObject = json()
+
+        override fun deserialize(value: JSONObject): String = value.getString("s")
     }
 
     /* A serde whose JSON is whatever [text] writes, so a test can make it write JSON that's off. */

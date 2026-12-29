@@ -19,6 +19,7 @@ test-containers-keycloak = "4.4.1"
 swagger-parser = "2.1.49"
 atlassian-openapi-request-validator = "3.0.0"
 pulsar = "5.0.2"
+acme-schema-catalogue = "1.0.22"
 avro = "1.12.2"
 yauaa = "8.4.0"
 log4j = "2.26.1"
@@ -81,6 +82,8 @@ swagger-parser = { module = "io.swagger.parser.v3:swagger-parser-v3", version.re
 openapi-request-validator = { module = "com.atlassian.oai:openapi-request-validator-core", version.ref = "atlassian-openapi-request-validator" }
 pulsar-client-admin = { module = "org.apache.pulsar:pulsar-client-admin", version.ref = "pulsar" }
 pulsar-client-v5 = { module = "org.apache.pulsar:pulsar-client-v5", version.ref = "pulsar" }
+acme-avro-element-example = { module = "sollecitom.acme-schema-catalogue:avro-element-example", version.ref = "acme-schema-catalogue" }
+acme-avro-modulith-example = { module = "sollecitom.acme-schema-catalogue:avro-modulith-example", version.ref = "acme-schema-catalogue" }
 pulsar-client-original = { module = "org.apache.pulsar:pulsar-client-original", version.ref = "pulsar" }
 apache-avro-core = { module = "org.apache.avro:avro", version.ref = "avro" }
 yet-another-user-agent-analyzer = { module = "nl.basjes.parse.useragent:yauaa", version.ref = "yauaa" }

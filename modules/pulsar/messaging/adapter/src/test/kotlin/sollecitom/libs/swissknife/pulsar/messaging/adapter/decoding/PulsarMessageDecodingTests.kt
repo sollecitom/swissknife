@@ -71,6 +71,29 @@ class PulsarMessageDecodingTests {
     }
 
     @Test
+    fun `a failure reading the value's schema type goes through the classifier too`() {
+
+        val corrupt = SchemaSerializationException(EOFException().apply { stackTrace = arrayOf(StackTraceElement("org.apache.avro.io.BinaryDecoder", "readInt", "BinaryDecoder.java", 147)) })
+        val lazilyDecoded = object : GenericRecord by StubRecord(SchemaType.AVRO, Any()) {
+            override fun schemaType(): SchemaType = throw corrupt
+        }
+
+        val decoding = runBlocking { PulsarMessageDecoding.avro(StubMessage(value = { lazilyDecoded })) }
+
+        assertThat(decoding).isInstanceOf<PulsarDecoding.Undecodable>().prop(PulsarDecoding.Undecodable::row).isEqualTo(DecodeRow.TRUNCATED)
+    }
+
+    @Test
+    fun `a JSON message that fails outside the parser is unmatched`() {
+
+        val failing = object : Message<String> by StubMessage(value = { "" }) {
+            override fun data(): ByteArray = throw IllegalStateException("the payload can't be read")
+        }
+
+        assertThat(PulsarMessageDecoding.json(failing)).isInstanceOf<PulsarDecoding.Unmatched>()
+    }
+
+    @Test
     fun `a JSON object decodes from the bytes, never from the string value`() {
 
         val decoding = PulsarMessageDecoding.json(StubMessage<String>(value = { throw AssertionError("value() read") }, data = """{"name":"first"}""".encodeToByteArray()))
