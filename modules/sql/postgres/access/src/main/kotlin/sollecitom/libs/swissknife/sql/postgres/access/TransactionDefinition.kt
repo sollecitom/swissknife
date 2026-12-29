@@ -22,7 +22,10 @@ data class TransactionDefinition(val isolation: Isolation, val access: Access) {
         ReadWrite(sql = "READ WRITE"),
         ReadOnly(sql = "READ ONLY"),
 
-        /** Read-write when it begins a transaction; inside another, whatever that one gives, as Spring's default joined without checking, so a read-only transaction's inner calls that only read still work. */
+        /**
+         * Differs from [ReadWrite] only when joining: inside another transaction it joins whatever that one's access, as Spring's default joined without checking, so a read-only transaction's inner calls that only read still work.
+         * Beginning a transaction, both send `READ WRITE`.
+         */
         ReadWriteUnlessJoining(sql = "READ WRITE"),
     }
 
