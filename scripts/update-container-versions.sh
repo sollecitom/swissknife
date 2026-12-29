@@ -119,7 +119,8 @@ set_property() {
 }
 
 # Moves one image to the highest tag old enough to adopt, pinned by its digest. When the tag stays the same but Docker Hub
-# carries a new digest for it, the new digest is pinned once it is old enough; until then the current pin stays.
+# carries a new digest for it, the new digest is pinned once it is old enough; until then the current pin stays, so a tag
+# pushed again at least weekly keeps its old pin, which fails safe.
 update_image() {
     local key="$1" repository="$2" filter="$3" file="$4" version_constant="$5" digest_constant="$6"
     local current current_digest
@@ -132,7 +133,7 @@ update_image() {
         echo "  $key: $current (no matching tag is old enough)"
     elif [ "$release_tag" != "$current" ] && ! is_higher_version "$release_tag" "$current"; then
         echo "  $key: kept $current (highest tag found was older: $release_tag)"
-    elif ! [[ $release_digest =~ $digest_filter ]]; then
+    elif [ "$release_tag" != "$current" ] && ! [[ $release_digest =~ $digest_filter ]]; then
         echo "  $key: Docker Hub gave no valid digest for $release_tag" >&2
         exit 1
     elif [ "$release_tag" != "$current" ]; then
@@ -142,6 +143,8 @@ update_image() {
         set_property "$key" "$release_tag"
         set_kotlin_constant "$file" "$version_constant" "$release_tag"
         set_kotlin_constant "$file" "$digest_constant" "$release_digest"
+    elif ! [[ $release_digest =~ $digest_filter ]]; then
+        echo "  $key: kept the pin of $current (Docker Hub gave no valid digest for it)" >&2
     elif [ "$release_digest" = "$current_digest" ]; then
         echo "  $key: $current (up to date)"
     elif is_old_enough "$release_pushed"; then

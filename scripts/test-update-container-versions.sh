@@ -107,6 +107,13 @@ fresh; tags apachepulsar/pulsar "5.0.2|30|$pinned" "5.0.3|8|"; run
 [ "$exit_code" -ne 0 ] || fail "a missing digest fails the run"
 [ "$(constant "$pulsar_file" DEFAULT_PULSAR_DOCKER_IMAGE_VERSION)" = 5.0.2 ] || fail "a missing digest keeps the version"
 
+# The current tag without a digest keeps its pin, with a warning, and the run goes on to the other images.
+fresh; tags apachepulsar/pulsar "5.0.2|30|"; tags library/postgres "19|8|$newer"; run
+[ "$exit_code" -eq 0 ] || fail "a missing digest on the current tag: exit $exit_code: $output"
+[ "$(constant "$pulsar_file" DEFAULT_PULSAR_DOCKER_IMAGE_DIGEST)" = "$pinned" ] || fail "a missing digest on the current tag keeps the pin"
+case "$output" in *"pulsar: kept the pin of 5.0.2 (Docker Hub gave no valid digest for it)"*) ;; *) fail "a missing digest on the current tag is named: $output" ;; esac
+[ "$(constant "$postgres_file" defaultImageDigest)" = "$newer" ] || fail "a missing digest on one image doesn't stop the others"
+
 # A Kotlin file whose digest constant was renamed fails, rather than leaving the image unpinned.
 fresh; sed -i.bak 's/DEFAULT_IMAGE_DIGEST/IMAGE_DIGEST_RENAMED/' "$repo/modules/nats/test/utils/src/main/kotlin/sollecitom/libs/swissknife/nats/test/utils/NatsContainerAdapter.kt"; run
 [ "$exit_code" -ne 0 ] || fail "a renamed digest constant fails the run"

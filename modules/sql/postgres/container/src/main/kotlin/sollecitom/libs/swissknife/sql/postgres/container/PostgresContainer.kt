@@ -26,6 +26,9 @@ class PostgresDockerContainer(imageName: DockerImageName = DockerImageName.parse
 
     private val container: PostgreSQLContainer = PostgreSQLContainer(imageName.withVersion(imageVersion))
 
+    /** The image the container runs: the default version's is pinned by its digest. */
+    val dockerImageName: String get() = container.dockerImageName
+
     fun withDatabaseName(name: String): PostgresDockerContainer = also { container.withDatabaseName(name) }
 
     fun withUsername(value: String): PostgresDockerContainer = also { container.withUsername(value) }
