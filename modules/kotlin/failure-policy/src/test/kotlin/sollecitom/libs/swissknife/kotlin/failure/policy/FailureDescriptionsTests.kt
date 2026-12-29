@@ -9,7 +9,6 @@ import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.TestInstance
 import org.junit.jupiter.api.TestInstance.Lifecycle.PER_CLASS
 import java.util.concurrent.atomic.AtomicReference
-import kotlin.concurrent.thread
 
 @TestInstance(PER_CLASS)
 class FailureDescriptionsTests {
@@ -87,7 +86,7 @@ class FailureDescriptionsTests {
     private fun onASmallStack(read: () -> String): String {
 
         val text = AtomicReference<String>()
-        thread(stackSize = SMALL_STACK_SIZE) { text.set(read()) }.join()
+        Thread(null, { text.set(read()) }, "small-stack", SMALL_STACK_SIZE).apply { start() }.join()
         return text.get()
     }
 
