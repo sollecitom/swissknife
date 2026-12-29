@@ -27,7 +27,7 @@ class PostgresConnectionConfiguration(val root: String, private val unknownKeys:
     val responseTimeout = EnvironmentKey.duration().defaulted("$root.connection.response.timeout", defaultResponseTimeout)
 
     /**
-     * How long opening one connection may take in all: every host, TLS and authentication. A connection that opens slowly but steadily fails at this bound.
+     * How long opening one connection may take in all, in whole milliseconds: every host, TLS and authentication. A connection that opens slowly but steadily fails at this bound.
      * It's never derived from how long a caller waits for a pooled connection, since an opening serves the pool rather than one caller.
      */
     val loginTimeout = EnvironmentKey.duration().defaulted("$root.connection.login.timeout", defaultLoginTimeout)
@@ -46,9 +46,9 @@ class PostgresConnectionConfiguration(val root: String, private val unknownKeys:
 
         val problems = ConfigurationProblems()
         problems.addUnknownKeys(environment, root = root, settings = keys, unknownKeys = unknownKeys)
-        val connection = resolve(environment, applicationName, problems)
+        val resolved = resolve(environment, applicationName, problems)
         problems.reportAndRefuseIfAny()
-        return connection!!
+        return resolved!!
     }
 
     /**

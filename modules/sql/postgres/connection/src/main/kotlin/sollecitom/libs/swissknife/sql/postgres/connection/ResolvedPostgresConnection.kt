@@ -67,9 +67,9 @@ class ResolvedPostgresConnection internal constructor(private val options: SqlCo
         fun of(options: SqlConnectionOptions, settings: PostgresConnectionSettings = PostgresConnectionSettings(), applicationName: Name): ResolvedPostgresConnection {
 
             val problems = ConfigurationProblems()
-            val connection = problems.resolvedConnection(options, settings.connectionTimeout, settings.responseTimeout, settings.loginTimeout, applicationName, ConnectionSettingNames.documented())
+            val resolved = problems.resolvedConnection(options, settings.connectionTimeout, settings.responseTimeout, settings.loginTimeout, applicationName, ConnectionSettingNames.documented())
             problems.reportAndRefuseIfAny()
-            return connection!!
+            return resolved!!
         }
     }
 }
