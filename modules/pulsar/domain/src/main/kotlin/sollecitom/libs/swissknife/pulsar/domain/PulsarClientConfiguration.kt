@@ -46,7 +46,7 @@ class PulsarClientConfiguration(val root: String, private val unknownKeys: Unkno
 
         val problems = ConfigurationProblems()
         problems.addUnknownKeys(environment, root = root, settings = setOf(brokerUrl, connectionTimeout, operationTimeout, consumerHandOverLimit, messageSizeLimit), unknownKeys = unknownKeys)
-        val brokerUrl = problems.brokerUrl(environment)
+        val brokerUrl = problems.acceptedBrokerUrl(environment)
         val connectionTimeout = problems.within(connectionTimeout, environment, accepted = durationsInWholeMilliseconds)
         val operationTimeout = problems.within(operationTimeout, environment, accepted = durationsInWholeMilliseconds)
         val consumerHandOverLimit = problems.within(consumerHandOverLimit, environment, accepted = durationsInWholeMilliseconds)
@@ -55,7 +55,7 @@ class PulsarClientConfiguration(val root: String, private val unknownKeys: Unkno
         return PulsarClientSettings(brokerUrl!!, connectionTimeout!!, operationTimeout!!, consumerHandOverLimit!!, messageSizeLimit!!)
     }
 
-    private fun ConfigurationProblems.brokerUrl(environment: Environment): URI? = collecting { brokerUrl(environment) }?.let { url ->
+    private fun ConfigurationProblems.acceptedBrokerUrl(environment: Environment): URI? = collecting { brokerUrl(environment) }?.let { url ->
         when (url.scheme) {
             in acceptedBrokerSchemes -> url
             else -> null.also { add(OutOfRange(setting = brokerUrl.name, value = url.toString(), accepts = acceptedBrokerSchemes.joinToString(separator = " or ") { "`$it://`" })) }
