@@ -61,7 +61,7 @@ The client opens connections without TLS unless the URL asks for it, as the R2DB
 
 ## Pool
 
-The pool opens nothing at start. When an acquisition finds no idle connection and fewer than `max(minimum idle, initial size)` open, one background warm-up borrows and returns connections, a wave at a time, until the pool holds that many, a wave adds none, or the login timeout passes. HikariCP opens connections one at a time, so warming 10 takes about 10 logins in sequence. A connection idle over 0.5s is checked with a round trip before it's lent, which HikariCP can't turn off.
+The pool opens nothing at start. When an acquisition finds no idle connection and fewer than `max(minimum idle, initial size)` open, one background warm-up borrows the missing ones beside the caller's own, all at once, and returns them when every borrower has one or gave up after the acquire timeout; a caller arriving meanwhile gets a new connection below the pool's maximum, or waits about one login. HikariCP opens connections one at a time, so warming 10 takes about 10 logins in sequence. A connection idle over 0.5s is checked with a round trip before it's lent, which HikariCP can't turn off.
 
 ## Lifecycle
 

@@ -27,12 +27,12 @@ import sollecitom.libs.swissknife.sql.postgres.connection.ResolvedPostgresConnec
 import sollecitom.libs.swissknife.sql.postgres.connection.ResolvedPostgresConnection.NetworkTimeoutOnceOpen
 import java.sql.Connection
 import java.sql.SQLTransientConnectionException
+import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
 import kotlin.coroutines.AbstractCoroutineContextElement
 import kotlin.coroutines.CoroutineContext
 import kotlin.time.Duration.Companion.milliseconds
-import kotlin.time.TimeSource
 
 /*
  * The client: a HikariCP pool, its blocking calls run as tasks on the client's dispatcher, so a cancelled caller can reach them, and pool acquisition is never interrupted.
@@ -203,35 +203,33 @@ internal class PooledSqlClient private constructor(private val pool: HikariDataS
     private fun poolState(): String = pool.hikariPoolMXBean.let { "request timed out after ${settings.poolAcquireTimeout} (total=${it.totalConnections}, active=${it.activeConnections}, idle=${it.idleConnections}, waiting=${it.threadsAwaitingConnection})" }
 
     /*
-     * Today's warm-up rule: when an acquisition finds no idle connection and fewer than max(minimum idle, initial size) open, one background warm-up borrows and returns connections,
-     * a wave at a time, until the pool holds that many, a wave adds none, or the login timeout passes. Each borrower returns its connection at once, so no caller waits behind it.
+     * Today's warm-up rule: when an acquisition finds no idle connection and fewer than max(minimum idle, initial size) open, one background warm-up opens the missing ones.
+     * Beside the acquiring caller's own, it borrows as many as are missing, all at once, and keeps each until every borrower has one or gave up, then returns them all:
+     * a borrower returning its connection at once would lend it to the next borrower, and the pool would open none.
+     * A caller arriving meanwhile gets a new connection while the pool is below its maximum, or waits about one login for the warm-up to return its own.
      */
     private fun startWarmUpIfNeeded() {
 
         val target = maxOf(settings.poolMinimumIdle, settings.poolInitialSize)
         val state = pool.hikariPoolMXBean ?: return
         if (state.idleConnections > 0 || state.totalConnections >= target || !warmingUp.compareAndSet(false, true)) return
+        val missing = target - state.activeConnections - 1
         tasks.launch {
+            val borrowed = ConcurrentLinkedQueue<Connection>()
             try {
-                val deadline = TimeSource.Monotonic.markNow() + settings.connection.loginTimeout
-                while (!closed && deadline.hasNotPassedNow()) {
-                    val before = state.totalConnections
-                    if (before >= target) break
-                    coroutineScope { repeat(target - before) { launch { borrowAndReturn() } } }
-                    if (state.totalConnections <= before) break
-                }
+                coroutineScope { repeat(missing) { launch { borrow()?.let(borrowed::add) } } }
             } finally {
+                borrowed.forEach(Connection::close)
                 warmingUp.set(false)
             }
         }
     }
 
-    // A warm-up borrower that can't get a connection leaves the next wave, or the next caller, to try again.
-    private fun borrowAndReturn() {
-        try {
-            pool.connection.close()
-        } catch (_: java.sql.SQLException) {
-        }
+    // A warm-up borrower that can't get a connection within the pool's timeout gives up, leaving the next caller to try again.
+    private fun borrow(): Connection? = try {
+        pool.connection
+    } catch (_: java.sql.SQLException) {
+        null
     }
 
     private fun ensureOpen() {

@@ -89,7 +89,7 @@ class SqlCancellationTests {
             }
 
             awaitUntil(within = 10.seconds) { observer.sessionsOf(name) == 0L }
-            assertThat(client.update("SELECT 1")).isEqualTo(1L)
+            assertThat(client.query("SELECT 1 AS n", emptyList(), RowLimit.of(1)) { it.getValue<Int>("n") }.toList()).containsExactly(1)
         }
     }
 
