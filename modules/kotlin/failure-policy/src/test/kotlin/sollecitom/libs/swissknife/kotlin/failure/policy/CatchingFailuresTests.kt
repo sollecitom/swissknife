@@ -55,13 +55,13 @@ class CatchingFailuresTests {
     @Test
     fun `running a block that runs out of memory`() {
 
-        assertFailure { catchingFailures { throw OutOfMemoryError("no memory left") } }.isInstanceOf<OutOfMemoryError>()
+        assertFailure { val _ = catchingFailures { throw OutOfMemoryError("no memory left") } }.isInstanceOf<OutOfMemoryError>()
     }
 
     @Test
     fun `running a block that fails to link a class`() {
 
-        assertFailure { catchingFailures { throw NoClassDefFoundError("missing") } }.isInstanceOf<NoClassDefFoundError>()
+        assertFailure { val _ = catchingFailures { throw NoClassDefFoundError("missing") } }.isInstanceOf<NoClassDefFoundError>()
     }
 
     @Test

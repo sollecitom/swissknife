@@ -1,6 +1,6 @@
 package sollecitom.libs.swissknife.service.domain
 
-import sollecitom.libs.swissknife.kotlin.failure.policy.catchingFailures
+import sollecitom.libs.swissknife.kotlin.failure.policy.suspendCatchingFailures
 import assertk.assertThat
 import assertk.assertions.contains
 import assertk.assertions.containsExactly
@@ -62,7 +62,7 @@ class StartupReadinessTests {
         val environment = Environment.from(EnvironmentKey.startupReadinessTimeout.name to "0s")
         val adapters = setOf(readinessAware { ReadinessCheckResult.Passed })
 
-        val attempt = catchingFailures { adapters.checkStartupReadiness(environment) }
+        val attempt = suspendCatchingFailures { adapters.checkStartupReadiness(environment) }
 
         assertThat(attempt).failedThrowing<ConfigurationRefused>().prop(ConfigurationRefused::problems).containsExactly(OutOfRange(setting = "startup.readiness.timeout", value = "0s", accepts = ACCEPTED_TIMEOUTS))
     }
@@ -73,7 +73,7 @@ class StartupReadinessTests {
         val environment = Environment.from(EnvironmentKey.startupReadinessTimeout.name to UNBOUNDED)
         val adapters = setOf(readinessAware { ReadinessCheckResult.Passed })
 
-        val attempt = catchingFailures { adapters.checkStartupReadiness(environment) }
+        val attempt = suspendCatchingFailures { adapters.checkStartupReadiness(environment) }
 
         assertThat(attempt).failedThrowing<ConfigurationRefused>().prop(ConfigurationRefused::problems).containsExactly(OutOfRange(setting = "startup.readiness.timeout", value = UNBOUNDED, accepts = ACCEPTED_TIMEOUTS))
     }
