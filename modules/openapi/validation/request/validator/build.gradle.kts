@@ -10,4 +10,9 @@ dependencies {
     }
 
     implementation(projects.kotlinExtensions)
+
+    constraints {
+        // The validator's Swagger 2 converter reaches swagger-core 1.6, which asks for an older Guava than the catalog's; nothing else here uses Guava.
+        api(libs.guava)
+    }
 }
