@@ -66,7 +66,7 @@ class Topic private constructor(val kind: Kind, val namespace: Namespace, val na
         private val PATTERN = "$PROTOCOL_GROUP://$TENANT_GROUP/$NAMESPACE_GROUP/$NAME_GROUP"
         private val compiled by lazy { Pattern.compile(PATTERN) }
 
-        /** Parses a topic's full name, `<protocol>://<tenant>/<namespace>/<name>`. Refuses a protocol no known kind has, and anything else that doesn't match. */
+        /** Parses a topic's full name, `<protocol>://<tenant>/<namespace>/<name>`. Refuses a protocol no known kind has, a part containing `-:TOPIC:` or `-:ID:`, and anything else that doesn't match. */
         fun parse(rawTopic: String): Topic {
 
             require(rawTopic.count { it == SEPARATOR } < EXPECTED_PARTS_COUNT) { "Invalid topic. Maximum $EXPECTED_PARTS_COUNT parts are expected." }
@@ -80,13 +80,13 @@ class Topic private constructor(val kind: Kind, val namespace: Namespace, val na
             return of(kind, namespace, topicName)
         }
 
-        /** The topic of the kind whose protocol is [protocol]. Refuses a protocol no known kind has. */
+        /** The topic of the kind whose protocol is [protocol]. Refuses a protocol no known kind has, and a tenant, namespace or name containing `-:TOPIC:` or `-:ID:`. */
         fun of(protocol: Name, namespace: Namespace = Namespace.default, name: Name): Topic = of(Kind.withProtocol(protocol), namespace, name)
 
         /** Sequences no part of a topic's name may contain: the message ID format uses them as separators, so no reader of it ever has to guess where a topic ends. */
-        val reservedSequences: List<String> = listOf("-:TOPIC:", "-:ID:")
+        internal val reservedSequences: Set<String> = setOf("-:TOPIC:", "-:ID:")
 
-        /** The topic of [kind] in [namespace] named [name]. Refuses a tenant, namespace or name containing any of [reservedSequences], naming the sequence and the part. */
+        /** The topic of [kind] in [namespace] named [name]. Refuses a tenant, namespace or name containing a sequence the message ID format reserves (`-:TOPIC:` or `-:ID:`), naming the sequence and the part. */
         fun of(kind: Kind, namespace: Namespace = Namespace.default, name: Name): Topic {
 
             requireNoReservedSequence(part = "tenant", value = namespace.tenant)
@@ -95,7 +95,7 @@ class Topic private constructor(val kind: Kind, val namespace: Namespace, val na
             return Topic(kind, namespace, name)
         }
 
-        private fun requireNoReservedSequence(part: String, value: Name) {
+        internal fun requireNoReservedSequence(part: String, value: Name) {
 
             val reserved = reservedSequences.firstOrNull { it in value.value } ?: return
             throw IllegalArgumentException("A topic's $part can't contain '$reserved', which the message ID format uses as a separator: '${value.value}'")
@@ -103,13 +103,13 @@ class Topic private constructor(val kind: Kind, val namespace: Namespace, val na
 
         fun fullRawName(protocol: Name, namespace: Namespace, name: Name): Name = Name("${protocol.value}://${namespace.tenant.value}/${namespace.name.value}/${name.value}")
 
-        /** The persistent topic [name] in [namespace]. */
+        /** The persistent topic [name] in [namespace]. Refuses a tenant, namespace or name containing `-:TOPIC:` or `-:ID:`. */
         fun persistent(name: Name, namespace: Namespace = Namespace.default): Topic = of(Kind.Persistent, namespace, name)
 
-        /** The non-persistent topic [name] in [namespace]. */
+        /** The non-persistent topic [name] in [namespace]. Refuses a tenant, namespace or name containing `-:TOPIC:` or `-:ID:`. */
         fun nonPersistent(name: Name, namespace: Namespace = Namespace.default): Topic = of(Kind.NonPersistent, namespace, name)
 
-        /** The scalable topic [name] in [namespace]. */
+        /** The scalable topic [name] in [namespace]. Refuses a tenant, namespace or name containing `-:TOPIC:` or `-:ID:`. */
         fun scalable(name: Name, namespace: Namespace = Namespace.default): Topic = of(Kind.Scalable, namespace, name)
     }
 

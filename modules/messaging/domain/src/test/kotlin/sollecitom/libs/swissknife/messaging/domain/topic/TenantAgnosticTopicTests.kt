@@ -1,12 +1,15 @@
 package sollecitom.libs.swissknife.messaging.domain.topic
 
+import assertk.all
 import assertk.assertThat
+import assertk.assertions.contains
 import assertk.assertions.isEqualTo
 import assertk.assertions.isFailure
 import assertk.assertions.isInstanceOf
 import assertk.assertions.isNotEqualTo
 import assertk.assertions.isNotNull
 import sollecitom.libs.swissknife.core.domain.text.Name
+import sollecitom.libs.swissknife.kotlin.extensions.throwables.catchingFailures
 import org.junit.jupiter.api.Nested
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.TestInstance
@@ -150,6 +153,39 @@ class TenantAgnosticTopicTests {
         fun `parsing with too many parts`() {
 
             val result = runCatching { TenantAgnosticTopic.parse("persistent://a/b/c/d/e") }
+
+            assertThat(result).isFailure().isInstanceOf<IllegalArgumentException>()
+        }
+    }
+
+    @Nested
+    @TestInstance(PER_CLASS)
+    inner class ReservedSequences {
+
+        @Test
+        fun `neither a template's namespace nor its name may contain a sequence the message ID format reserves`() {
+
+            Topic.reservedSequences.forEach { reserved ->
+                val partsAndTemplates = mapOf(
+                    "namespace" to { TenantAgnosticTopic.persistent(Name("a${reserved}b"), Name("orders")) },
+                    "name" to { TenantAgnosticTopic.scalable(Name("namespace"), Name("a${reserved}b")) },
+                )
+                partsAndTemplates.forEach { (part, template) ->
+
+                    val result = catchingFailures { template() }
+
+                    assertThat(result).isFailure().isInstanceOf<IllegalArgumentException>().transform { it.message }.isNotNull().all {
+                        contains("topic's $part")
+                        contains(reserved)
+                    }
+                }
+            }
+        }
+
+        @Test
+        fun `binding a template to a tenant containing a reserved sequence is refused`() {
+
+            val result = catchingFailures { TenantAgnosticTopic.persistent(Name("namespace"), Name("orders")).withTenant(Name("a-:ID:b")) }
 
             assertThat(result).isFailure().isInstanceOf<IllegalArgumentException>()
         }

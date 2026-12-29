@@ -40,11 +40,16 @@ class TenantAgnosticTopic private constructor(val name: Name, val namespaceName:
             return of(kind, namespaceName, topicName)
         }
 
-        /** The template of the kind whose protocol is [protocol]. Refuses a protocol no known kind has. */
+        /** The template of the kind whose protocol is [protocol]. Refuses a protocol no known kind has, and a namespace or name containing `-:TOPIC:` or `-:ID:`. */
         fun of(protocol: Name, namespaceName: Name, name: Name): TenantAgnosticTopic = of(Topic.Kind.withProtocol(protocol), namespaceName, name)
 
-        /** The template of [kind] named [name] in the namespace [namespaceName]. */
-        fun of(kind: Topic.Kind, namespaceName: Name, name: Name): TenantAgnosticTopic = TenantAgnosticTopic(name, namespaceName, kind)
+        /** The template of [kind] named [name] in the namespace [namespaceName]. Refuses a namespace or name containing `-:TOPIC:` or `-:ID:`, as [Topic.of] does. */
+        fun of(kind: Topic.Kind, namespaceName: Name, name: Name): TenantAgnosticTopic {
+
+            Topic.requireNoReservedSequence(part = "namespace", value = namespaceName)
+            Topic.requireNoReservedSequence(part = "name", value = name)
+            return TenantAgnosticTopic(name, namespaceName, kind)
+        }
 
         fun fullRawName(protocol: Name, namespace: Name, name: Name): Name = buildString {
             append(protocol.value).append("://")
@@ -52,13 +57,13 @@ class TenantAgnosticTopic private constructor(val name: Name, val namespaceName:
             append(name.value)
         }.let(::Name)
 
-        /** The persistent template named [name] in the namespace [namespaceName]. */
+        /** The persistent template named [name] in the namespace [namespaceName]. Refuses a namespace or name containing `-:TOPIC:` or `-:ID:`. */
         fun persistent(namespaceName: Name, name: Name): TenantAgnosticTopic = of(Topic.Kind.Persistent, namespaceName, name)
 
-        /** The non-persistent template named [name] in the namespace [namespaceName]. */
+        /** The non-persistent template named [name] in the namespace [namespaceName]. Refuses a namespace or name containing `-:TOPIC:` or `-:ID:`. */
         fun nonPersistent(namespaceName: Name, name: Name): TenantAgnosticTopic = of(Topic.Kind.NonPersistent, namespaceName, name)
 
-        /** The scalable template named [name] in the namespace [namespaceName]. */
+        /** The scalable template named [name] in the namespace [namespaceName]. Refuses a namespace or name containing `-:TOPIC:` or `-:ID:`. */
         fun scalable(namespaceName: Name, name: Name): TenantAgnosticTopic = of(Topic.Kind.Scalable, namespaceName, name)
     }
 }
