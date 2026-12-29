@@ -89,7 +89,7 @@ class SegmentPositionCodecTests {
                 "${envelope}segment-position.1:${validPayload.uppercase()}",
                 "${envelope}segment-position.1:${validPayload.dropLast(1)}g",
                 "${envelope}",
-                "-:TOPIC:future://tenant/namespace/orders-:ID:segment-position.1:$validPayload",
+                "-:TOPIC:future://tenant/namespace/orders-:ID:segment-position.2:$validPayload",
             )
 
             values.forEach { value ->
@@ -104,9 +104,20 @@ class SegmentPositionCodecTests {
         @Test
         fun `a topic of an unknown kind keeps its protocol`() {
 
-            val reading = SegmentPositionCodec.read("-:TOPIC:future://tenant/namespace/orders-:ID:segment-position.1:$validPayload")
+            val reading = SegmentPositionCodec.read("-:TOPIC:future://tenant/namespace/orders-:ID:segment-position.2:$validPayload")
 
             assertThat(reading).isInstanceOf<MessageIdReading.Unrecognised>().prop(MessageIdReading.Unrecognised::id).prop(UnrecognisedMessageId::topic).prop(Topic::protocol).isEqualTo(Name("future"))
+        }
+
+        @Test
+        fun `a known marker on a topic of an unknown kind is still a recognised position, written back byte for byte`() {
+
+            val value = "-:TOPIC:future://tenant/namespace/orders-:ID:segment-position.1:$validPayload"
+
+            val reading = SegmentPositionCodec.read(value)
+
+            assertThat(reading).isInstanceOf<MessageIdReading.Recognised>().prop(MessageIdReading.Recognised::id).prop(PulsarMessageId::topic).prop(Topic::kind).isInstanceOf<Topic.Kind.Unrecognised>()
+            assertThat(SegmentPositionCodec.write((reading as MessageIdReading.Recognised).id)).isEqualTo(value)
         }
 
         @Test
