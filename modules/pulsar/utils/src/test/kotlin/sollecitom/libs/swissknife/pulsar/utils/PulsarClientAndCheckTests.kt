@@ -71,13 +71,13 @@ class PulsarClientAndCheckTests : LifecycleManager by LifecycleManager.standard 
     }
 
     @Test
-    fun `a closed client isn't ready once the readiness timeout is up`() = test {
+    fun `a closed client isn't ready, without waiting for the readiness timeout`() = test {
 
         val client = configuration.newClient(Environment.from(mapOf(configuration.brokerUrl to pulsar.pulsarBrokerUrl))).apply { close() }
 
-        val readiness = client.withReadinessCheck().checkReadiness(timeout = READINESS_TIMEOUT)
+        val readiness = client.withReadinessCheck().checkReadiness(timeout = LONG_ENOUGH)
 
-        assertThat(readiness).isEqualTo(ReadinessCheckResult.Failed("readiness check of 'Apache Pulsar' timed out after $READINESS_TIMEOUT"))
+        assertThat(readiness).isEqualTo(ReadinessCheckResult.Failed("failed to reach 'Apache Pulsar' as part of a readiness check"))
     }
 
     @AfterAll
@@ -97,8 +97,5 @@ class PulsarClientAndCheckTests : LifecycleManager by LifecycleManager.standard 
 
         // Longer than a check of a running broker takes, so only the check's own result decides.
         val LONG_ENOUGH = 10.seconds
-
-        // How long a check that never answers runs before it counts as failed: short, so the test is quick.
-        val READINESS_TIMEOUT = 1.seconds
     }
 }
