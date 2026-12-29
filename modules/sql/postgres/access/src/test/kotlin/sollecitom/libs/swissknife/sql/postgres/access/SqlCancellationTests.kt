@@ -5,6 +5,7 @@ import sollecitom.libs.swissknife.sql.postgres.access.SqlClientSettings.PoolInit
 import sollecitom.libs.swissknife.sql.postgres.access.SqlClientSettings.PoolMaximumSize
 import assertk.assertThat
 import assertk.assertions.containsExactly
+import assertk.assertions.doesNotContain
 import assertk.assertions.isEmpty
 import assertk.assertions.isEqualTo
 import assertk.assertions.isInstanceOf
@@ -30,6 +31,8 @@ import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withTimeoutOrNull
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.EnumSource
+import org.junit.jupiter.params.provider.ValueSource
+import kotlinx.coroutines.CancellationException
 import java.net.URI
 import java.util.concurrent.Executor
 import java.util.concurrent.Executors
@@ -317,6 +320,22 @@ class SqlCancellationTests {
         }
     }
 
+    // A parser's own cancellation fails its call, saying it came from the call's code: the caller's coroutine would swallow a cancellation, and the dispatcher ran the call.
+    @ParameterizedTest
+    @ValueSource(booleans = [false, true])
+    fun `reading with a parser that throws a cancellation`(insideATransaction: Boolean) = test {
+
+        postgres.newSqlClient(clientName()).use { client ->
+            val read: suspend SqlOperations.() -> List<Unit> = { query("SELECT 1", emptyList(), RowLimit.of(1)) { throw CancellationException(PARSERS_OWN) }.toList() }
+
+            val attempt = suspendCatchingFailures { if (insideATransaction) client.inTransaction { read() } else client.read() }
+
+            val failure = assertThat(attempt).failedThrowing<IllegalStateException>()
+            failure.transform { it.message.orEmpty() }.doesNotContain("dispatcher")
+            failure.transform { generateSequence(it, Throwable::cause).any { cause -> cause is CancellationException && cause.message == PARSERS_OWN } }.isEqualTo(true)
+        }
+    }
+
     // Which task the dispatcher refuses: each call refuses from its first task on, except the step, which refuses only once its scope holds a connection.
     enum class RefusedTask(val call: suspend (SqlClient, RefusableExecutor) -> Unit) {
         OneHop({ client, tasks -> tasks.refusing = true; client.update("SELECT 1") }),
@@ -424,6 +443,9 @@ class SqlCancellationTests {
     private companion object {
         // The most connections a container's client holds: its initial size is 1, so its maximum is derived, 10.
         const val CONTAINER_CLIENT_MAXIMUM = 10
+
+        // What a parser's cancellation says, so a test finds it beneath the failure it becomes.
+        const val PARSERS_OWN = "the parser's own cancellation"
 
         // What the client's own threads are named, in the test that checks where its cancel runs.
         const val CLIENT_THREAD = "sql-client-thread-"

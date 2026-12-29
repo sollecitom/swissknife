@@ -65,27 +65,45 @@ internal suspend fun <RESULT> CoroutineScope.cancellableStep(dispatcher: Corouti
 
     val statements = StatementRegistry()
     val claimed = AtomicBoolean(false)
-    val running = async {
+    val task = clientTask {
         if (!claimed.compareAndSet(false, true)) throw CancellationException("the caller left before the step started")
         work(statements)
     }
-    val outcome = CompletableDeferred<RESULT>()
-    running.invokeOnCompletion { cause -> if (cause == null) outcome.complete(running.getCompleted()) else outcome.completeExceptionally(cause.asCallerFailure()) }
     try {
-        return outcome.await()
+        return task.outcome.await()
     } catch (cancellation: CancellationException) {
         if (claimed.compareAndSet(false, true)) throw cancellation
-        withContext(NonCancellable + dispatcher) { running.cancellingUntilDone(statements) }
-        if (running.isCompleted && running.getCompletionExceptionOrNull() == null) abandoned(running.getCompleted())
+        withContext(NonCancellable + dispatcher) { task.running.cancellingUntilDone(statements) }
+        if (task.running.isCompleted && task.running.getCompletionExceptionOrNull() == null) abandoned(task.running.getCompleted())
         throw cancellation
     }
 }
 
-/**
- * What a task's failure is to its caller: the failure itself, or, for a task cancelled though its caller wasn't, a failure, since a cancellation would be taken by the caller's own coroutine as its own, and swallowed.
- * A refused dispatch is how that happens: the task never runs. A task whose caller already left also ends cancelled, but nobody reads its outcome.
+/** A task of the client's: the coroutine [running] the work, which a cancelled caller waits for, and its [outcome] as the caller sees it. */
+internal class ClientTask<RESULT>(val running: Deferred<RESULT>, val outcome: Deferred<RESULT>)
+
+/*
+ * Starts [work] as a task on this scope. Its outcome is what it returned or the failure it threw, except a cancellation, which the caller's own coroutine would take as its own and swallow, so it becomes a failure saying where it came from:
+ * a task that never started was refused by the dispatcher; one that started had its cancellation thrown by the work, such as a row parser, or by a lost claim, whose outcome nobody reads.
  */
-internal fun Throwable.asCallerFailure(): Throwable = if (this is CancellationException) IllegalStateException("the client's dispatcher didn't run the call", this) else this
+internal fun <RESULT> CoroutineScope.clientTask(work: () -> RESULT): ClientTask<RESULT> {
+
+    val started = AtomicBoolean(false)
+    val running = async {
+        started.set(true)
+        work()
+    }
+    val outcome = CompletableDeferred<RESULT>()
+    running.invokeOnCompletion { cause ->
+        when {
+            cause == null -> outcome.complete(running.getCompleted())
+            cause !is CancellationException -> outcome.completeExceptionally(cause)
+            started.get() -> outcome.completeExceptionally(IllegalStateException("the call's own code threw a cancellation, which isn't its caller's", cause))
+            else -> outcome.completeExceptionally(IllegalStateException("the client's dispatcher didn't run the call", cause))
+        }
+    }
+    return ClientTask(running, outcome)
+}
 
 /** Cancels [statements]' driver call, again every CANCEL_RETRY, until this step returns. */
 internal suspend fun Deferred<*>.cancellingUntilDone(statements: StatementRegistry) {
