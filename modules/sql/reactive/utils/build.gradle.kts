@@ -4,7 +4,8 @@ plugins {
 }
 
 dependencies {
-    // The R2DBC driver asks for an older reactor-netty than the reactor-core everything else resolves; Reactor's release train pairs them.
+    // Reactor's release train keeps its libraries on matching versions: reactor-pool under r2dbc-pool here, and reactor-netty
+    // under the Postgres driver that sql-postgres-utils declares on top of this module.
     api(platform(libs.reactor.bom))
     api(projects.sqlDomain)
     api(libs.r2dbc.spi)
