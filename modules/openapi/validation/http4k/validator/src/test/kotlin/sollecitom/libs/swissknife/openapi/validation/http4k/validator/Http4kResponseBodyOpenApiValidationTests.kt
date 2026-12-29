@@ -66,6 +66,11 @@ class Http4kResponseBodyOpenApiValidationTests {
                         properties:
                           message:
                             type: string
+          /nothing:
+            get:
+              responses:
+                "204":
+                  description: Nothing to say
           /outcomes:
             get:
               responses:
@@ -205,9 +210,9 @@ class Http4kResponseBodyOpenApiValidationTests {
     @Test
     fun `are confirmed valid when no body is sent without a content type`() {
 
-        val response = Response(Status.OK)
+        val response = Response(Status.NO_CONTENT)
 
-        val report = Http4kOpenApiValidator(openApi = openApi).validate(PATH, Method.GET, ContentType.APPLICATION_JSON, response)
+        val report = Http4kOpenApiValidator(openApi = openApi).validate(NOTHING_PATH, Method.GET, ContentType.APPLICATION_JSON, response)
 
         assertThat(report).hasNoErrors()
     }
@@ -225,5 +230,6 @@ class Http4kResponseBodyOpenApiValidationTests {
     private companion object {
         const val PATH = "/things"
         const val OUTCOMES_PATH = "/outcomes"
+        const val NOTHING_PATH = "/nothing"
     }
 }
