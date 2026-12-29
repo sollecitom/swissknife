@@ -30,8 +30,10 @@ import sollecitom.libs.swissknife.jwt.test.utils.newKeyPair
 import sollecitom.libs.swissknife.jwt.test.utils.newRSAJwtAudience
 import sollecitom.libs.swissknife.jwt.test.utils.newRandomMLDSAJwtIssuer
 import sollecitom.libs.swissknife.jwt.test.utils.newX25519JwtAudience
+import sollecitom.libs.swissknife.kotlin.extensions.throwables.catchingFailures
 import sollecitom.libs.swissknife.kotlin.extensions.time.truncatedToSeconds
 import sollecitom.libs.swissknife.test.utils.assertions.containsSameElementsAs
+import sollecitom.libs.swissknife.test.utils.assertions.failedThrowing
 import org.jose4j.jwe.KeyManagementAlgorithmIdentifiers
 import org.jose4j.jwk.OctetKeyPairJsonWebKey
 import org.jose4j.jws.AlgorithmIdentifiers
@@ -46,6 +48,7 @@ import org.junit.jupiter.api.TestInstance
 import org.junit.jupiter.api.TestInstance.Lifecycle.PER_CLASS
 import java.security.KeyPairGenerator
 import java.util.Base64
+import kotlin.time.Duration.Companion.hours
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 
@@ -78,7 +81,7 @@ class JwtExampleTests : Generators by Generators.testProvider {
         }
 
         val issuedJwt = issuer.issueJwt(claimsJson)
-        val processedJwt = processor.readAndVerify(issuedJwt)
+        val processedJwt = processor.readAndVerify(issuedJwt, time = now())
 
         assertThat(processedJwt.id).isEqualTo(jwtId)
         assertThat(processedJwt.subject).isEqualTo(subject)
@@ -100,7 +103,7 @@ class JwtExampleTests : Generators by Generators.testProvider {
         val subject = "subject"
         val issuedJwt = validClaims(issuer.id.value) { it.subject = subject }.let(issuer::issueJwt)
 
-        val processedJwt = processor.readAndVerify(issuedJwt)
+        val processedJwt = processor.readAndVerify(issuedJwt, time = now())
 
         assertThat(processedJwt.subject).isEqualTo(subject)
         assertThat(processedJwt.issuerId).isEqualTo(issuer.id)
@@ -114,7 +117,7 @@ class JwtExampleTests : Generators by Generators.testProvider {
         val processor = newJwtProcessor(issuer.id, issuer.publicKey)
         val issuedJwt = validClaims(issuer.id.value).let(impostor::issueJwt)
 
-        assertThrows<InvalidJwtException> { processor.readAndVerify(issuedJwt) }
+        assertThrows<InvalidJwtException> { processor.readAndVerify(issuedJwt, time = now()) }
     }
 
     @Test
@@ -125,7 +128,7 @@ class JwtExampleTests : Generators by Generators.testProvider {
         val processor = newJwtProcessor(issuer.id, otherParameterSetIssuer.publicKey)
         val issuedJwt = validClaims(issuer.id.value).let(issuer::issueJwt)
 
-        assertThrows<InvalidJwtException> { processor.readAndVerify(issuedJwt) }
+        assertThrows<InvalidJwtException> { processor.readAndVerify(issuedJwt, time = now()) }
     }
 
     @Test
@@ -163,7 +166,7 @@ class JwtExampleTests : Generators by Generators.testProvider {
         }
 
         val issuedEncryptedJwt = issuer.issueEncryptedJwt(claimsJson, audience, contentEncryptionAlgorithm = JwtContentEncryptionAlgorithm.AES_256_CBC_HMAC_SHA_512)
-        val processedJwt = processor.readAndVerify(issuedEncryptedJwt)
+        val processedJwt = processor.readAndVerify(issuedEncryptedJwt, time = now())
 
         assertThat(processedJwt.id).isEqualTo(jwtId)
         assertThat(processedJwt.subject).isEqualTo(subject)
@@ -184,7 +187,7 @@ class JwtExampleTests : Generators by Generators.testProvider {
         val processor = newAudienceSpecificJwtProcessor(audience, issuer.id, issuer.publicKey)
         val issuedEncryptedJwt = issuer.issueEncryptedJwt(validClaims(issuer.id.value) { it.setAudience(audience.id.value) }, audience, contentEncryptionAlgorithm = JwtContentEncryptionAlgorithm.AES_256_CBC_HMAC_SHA_512)
 
-        assertThrows<InvalidJwtException> { processor.readAndVerify(issuedEncryptedJwt) }
+        assertThrows<InvalidJwtException> { processor.readAndVerify(issuedEncryptedJwt, time = now()) }
     }
 
     @Test
@@ -196,7 +199,7 @@ class JwtExampleTests : Generators by Generators.testProvider {
         val subject = "subject"
         val issuedEncryptedJwt = issuer.issueEncryptedJwt(validClaims(issuer.id.value) { it.setAudience(audience.id.value); it.subject = subject }, audience, contentEncryptionAlgorithm = JwtContentEncryptionAlgorithm.AES_256_CBC_HMAC_SHA_512)
 
-        val processedJwt = processor.readAndVerify(issuedEncryptedJwt)
+        val processedJwt = processor.readAndVerify(issuedEncryptedJwt, time = now())
 
         assertThat(processedJwt.subject).isEqualTo(subject)
     }
@@ -213,7 +216,7 @@ class JwtExampleTests : Generators by Generators.testProvider {
             algorithmHeaderValue = AlgorithmIdentifiers.EDDSA
         }.compactSerialization
 
-        assertThrows<InvalidJwtException> { processor.readAndVerify(issuedJwt) }
+        assertThrows<InvalidJwtException> { processor.readAndVerify(issuedJwt, time = now()) }
     }
 
     @Test
@@ -254,7 +257,7 @@ class JwtExampleTests : Generators by Generators.testProvider {
             it.expiryTime = now() + 30.minutes
         })
 
-        val processedJwt = processor.readAndVerify(issuedJwt)
+        val processedJwt = processor.readAndVerify(issuedJwt, time = now())
 
         assertThat(processedJwt.subject).isEqualTo(subject)
         assertThat(processedJwt.issuerId).isEqualTo(issuer.id)
@@ -268,7 +271,49 @@ class JwtExampleTests : Generators by Generators.testProvider {
         val processor = newJwtProcessor(issuer.id, issuer.publicKey)
         val issuedJwt = validClaims(issuer.id.value) { it.expiryTime = now() - 5.minutes }.let(issuer::issueJwt)
 
-        assertThrows<InvalidJwtException> { processor.readAndVerify(issuedJwt) }
+        assertThrows<InvalidJwtException> { processor.readAndVerify(issuedJwt, time = now()) }
+    }
+
+    @Test
+    fun `verifying a token at a time before it expires, though the system clock has passed its expiry`() {
+
+        val issuer = newRandomRSAJwtIssuer(variant = RSA_256, keyId = "issuer key")
+        val processor = newJwtProcessor(issuer.id, issuer.publicKey)
+        val verificationTime = now() - 1.hours
+        val issuedJwt = validClaims(issuer.id.value) {
+            it.issuingTime = verificationTime - 1.minutes
+            it.expiryTime = verificationTime + 30.minutes
+        }.let(issuer::issueJwt)
+
+        val processedJwt = processor.readAndVerify(issuedJwt, time = verificationTime)
+
+        assertThat(processedJwt.issuerId).isEqualTo(issuer.id)
+    }
+
+    @Test
+    fun `verifying a token at a time after it expires, though the system clock has not reached its expiry`() {
+
+        val issuer = newRandomRSAJwtIssuer(variant = RSA_256, keyId = "issuer key")
+        val processor = newJwtProcessor(issuer.id, issuer.publicKey)
+        val issuedJwt = validClaims(issuer.id.value).let(issuer::issueJwt)
+
+        val attempt = catchingFailures { processor.readAndVerify(issuedJwt, time = now() + 1.hours) }
+
+        assertThat(attempt).failedThrowing<InvalidJwtException>()
+    }
+
+    @Test
+    fun `verifying an audience-specific token at a time after it expires, though the system clock has not reached its expiry`() {
+
+        val issuer = newRandomRSAJwtIssuer(variant = RSA_256, keyId = "issuer key")
+        val audience = newRSAJwtAudience("audience key")
+        val processor = newAudienceSpecificJwtProcessor(audience, issuer.id, issuer.publicKey)
+        val claims = validClaims(issuer.id.value) { it.setAudience(audience.id.value) }
+        val issuedEncryptedJwt = issuer.issueEncryptedJwt(claims, audience, contentEncryptionAlgorithm = JwtContentEncryptionAlgorithm.AES_256_CBC_HMAC_SHA_512)
+
+        val attempt = catchingFailures { processor.readAndVerify(issuedEncryptedJwt, time = now() + 1.hours) }
+
+        assertThat(attempt).failedThrowing<InvalidJwtException>()
     }
 
     @Test
@@ -279,7 +324,7 @@ class JwtExampleTests : Generators by Generators.testProvider {
         val processor = newJwtProcessor(issuer.id, issuer.publicKey)
         val issuedJwt = validClaims(issuer.id.value).let(impostor::issueJwt)
 
-        assertThrows<InvalidJwtException> { processor.readAndVerify(issuedJwt) }
+        assertThrows<InvalidJwtException> { processor.readAndVerify(issuedJwt, time = now()) }
     }
 
     @Test
@@ -289,7 +334,7 @@ class JwtExampleTests : Generators by Generators.testProvider {
         val processor = newJwtProcessor(issuer.id, issuer.publicKey)
         val issuedJwt = validClaims("another issuer").let(issuer::issueJwt)
 
-        assertThrows<InvalidJwtException> { processor.readAndVerify(issuedJwt) }
+        assertThrows<InvalidJwtException> { processor.readAndVerify(issuedJwt, time = now()) }
     }
 
     @Test
@@ -300,7 +345,7 @@ class JwtExampleTests : Generators by Generators.testProvider {
         val (header, _, signature) = validClaims(issuer.id.value).let(issuer::issueJwt).split(".")
         val forgedPayload = validClaims(issuer.id.value) { it.subject = "admin" }.toString().toByteArray().let(Base64.getUrlEncoder().withoutPadding()::encodeToString)
 
-        assertThrows<InvalidJwtException> { processor.readAndVerify("$header.$forgedPayload.$signature") }
+        assertThrows<InvalidJwtException> { processor.readAndVerify("$header.$forgedPayload.$signature", time = now()) }
     }
 
     private fun mldsaVariants() = MLDSA.variants.toList()
