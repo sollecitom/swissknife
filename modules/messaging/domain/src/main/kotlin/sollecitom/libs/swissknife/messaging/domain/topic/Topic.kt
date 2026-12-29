@@ -83,7 +83,23 @@ class Topic private constructor(val kind: Kind, val namespace: Namespace, val na
         /** The topic of the kind whose protocol is [protocol]. Refuses a protocol no known kind has. */
         fun of(protocol: Name, namespace: Namespace = Namespace.default, name: Name): Topic = of(Kind.withProtocol(protocol), namespace, name)
 
-        fun of(kind: Kind, namespace: Namespace = Namespace.default, name: Name): Topic = Topic(kind, namespace, name)
+        /** Sequences no part of a topic's name may contain: the message ID format uses them as separators, so no reader of it ever has to guess where a topic ends. */
+        val reservedSequences: List<String> = listOf("-:TOPIC:", "-:ID:")
+
+        /** The topic of [kind] in [namespace] named [name]. Refuses a tenant, namespace or name containing any of [reservedSequences], naming the sequence and the part. */
+        fun of(kind: Kind, namespace: Namespace = Namespace.default, name: Name): Topic {
+
+            requireNoReservedSequence(part = "tenant", value = namespace.tenant)
+            requireNoReservedSequence(part = "namespace", value = namespace.name)
+            requireNoReservedSequence(part = "name", value = name)
+            return Topic(kind, namespace, name)
+        }
+
+        private fun requireNoReservedSequence(part: String, value: Name) {
+
+            val reserved = reservedSequences.firstOrNull { it in value.value } ?: return
+            throw IllegalArgumentException("A topic's $part can't contain '$reserved', which the message ID format uses as a separator: '${value.value}'")
+        }
 
         fun fullRawName(protocol: Name, namespace: Namespace, name: Name): Name = Name("${protocol.value}://${namespace.tenant.value}/${namespace.name.value}/${name.value}")
 

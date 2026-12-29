@@ -236,6 +236,48 @@ class TopicTests {
 
     @Nested
     @TestInstance(PER_CLASS)
+    inner class ReservedSequences {
+
+        @Test
+        fun `no part of a topic's name may contain a sequence the message ID format reserves`() {
+
+            Topic.reservedSequences.forEach { reserved ->
+                val partsAndTopics = mapOf(
+                    "tenant" to { Topic.persistent(Name("orders"), Topic.Namespace(Name("a${reserved}b"), Name("namespace"))) },
+                    "namespace" to { Topic.persistent(Name("orders"), Topic.Namespace(Name("tenant"), Name("a${reserved}b"))) },
+                    "name" to { Topic.persistent(Name("a${reserved}b"), Topic.Namespace(Name("tenant"), Name("namespace"))) },
+                )
+                partsAndTopics.forEach { (part, topic) ->
+
+                    val result = catchingFailures { topic() }
+
+                    assertThat(result).isFailure().isInstanceOf<IllegalArgumentException>().transform { it.message }.isNotNull().all {
+                        contains("topic's $part")
+                        contains(reserved)
+                    }
+                }
+            }
+        }
+
+        @Test
+        fun `parsing a topic whose name contains a reserved sequence is refused`() {
+
+            val result = catchingFailures { Topic.parse("persistent://tenant/namespace/orders-:ID:01") }
+
+            assertThat(result).isFailure().isInstanceOf<IllegalArgumentException>()
+        }
+
+        @Test
+        fun `parts may contain the separators' characters on their own`() {
+
+            val topic = Topic.parse("persistent://tenant/name-space/orders:v1-TOPIC")
+
+            assertThat(topic.name).isEqualTo(Name("orders:v1-TOPIC"))
+        }
+    }
+
+    @Nested
+    @TestInstance(PER_CLASS)
     inner class Partition {
 
         @Test
