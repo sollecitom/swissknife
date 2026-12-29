@@ -45,7 +45,7 @@ private class PulsarMessageProducer<in VALUE>(override val name: Name, override 
     private suspend fun producer(): Producer<VALUE> = producer ?: creation.withLock {
         producer ?: run {
             if (stopped) throw stoppedFailure()
-            producerBuilder.producerName(name.value).topic(topic).createAsync().await().also { producer = it }
+            this@PulsarMessageProducer.producerBuilder.producerName(name.value).topic(topic).createAsync().await().also { this@PulsarMessageProducer.producer = it }
         }
     }
 
