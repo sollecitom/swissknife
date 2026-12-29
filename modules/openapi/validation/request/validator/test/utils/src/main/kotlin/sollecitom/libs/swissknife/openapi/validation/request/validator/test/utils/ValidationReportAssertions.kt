@@ -1,6 +1,7 @@
 package sollecitom.libs.swissknife.openapi.validation.request.validator.test.utils
 
 import assertk.Assert
+import assertk.assertions.containsExactlyInAnyOrder
 import assertk.assertions.hasSize
 import assertk.assertions.isEqualTo
 import assertk.assertions.isFalse
@@ -38,5 +39,11 @@ fun Assert<ValidationReport>.hasExactlyOneErrorWithKey(errorKey: String, printEr
 fun Assert<ValidationReport>.containsOnly(error: ValidationReportError, printErrors: Boolean = false) = given { report ->
 
     assertThat(report).hasExactlyOneErrorWithKey(error.key, printErrors)
+}
+
+fun Assert<ValidationReport>.containsExactlyInAnyOrder(vararg errors: ValidationReportError) = given { report ->
+
+    val keys = report.errors.map { it.key }
+    assertThat(keys).containsExactlyInAnyOrder(*errors.map(ValidationReportError::key).toTypedArray())
 }
 

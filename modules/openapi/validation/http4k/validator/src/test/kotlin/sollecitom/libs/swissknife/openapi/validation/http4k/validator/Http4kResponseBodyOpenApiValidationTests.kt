@@ -4,6 +4,7 @@ import assertk.assertThat
 import sollecitom.libs.swissknife.openapi.parser.OpenApiReader
 import sollecitom.libs.swissknife.openapi.validation.http4k.validator.implementation.invoke
 import sollecitom.libs.swissknife.openapi.validation.request.validator.ValidationReportError
+import sollecitom.libs.swissknife.openapi.validation.request.validator.test.utils.containsExactlyInAnyOrder
 import sollecitom.libs.swissknife.openapi.validation.request.validator.test.utils.containsOnly
 import sollecitom.libs.swissknife.openapi.validation.request.validator.test.utils.hasExactlyOneErrorWithKey
 import sollecitom.libs.swissknife.openapi.validation.request.validator.test.utils.hasNoErrors
@@ -168,7 +169,7 @@ class Http4kResponseBodyOpenApiValidationTests {
 
         val report = validator.validate(PATH, Method.GET, ContentType.APPLICATION_JSON, response)
 
-        assertThat(report).containsOnly(ValidationReportError.Response.Body.MissingRequiredField)
+        assertThat(report).containsExactlyInAnyOrder(ValidationReportError.Response.MissingContentType, ValidationReportError.Response.Body.MissingRequiredField)
     }
 
     @Test
@@ -178,15 +179,35 @@ class Http4kResponseBodyOpenApiValidationTests {
 
         val report = validator.validate(PATH, Method.GET, ContentType.APPLICATION_JSON, response)
 
-        assertThat(report).hasExactlyOneErrorWithKey(ValidationReportError.Response.InvalidJson.key)
+        assertThat(report).containsExactlyInAnyOrder(ValidationReportError.Response.MissingContentType, ValidationReportError.Response.InvalidJson)
     }
 
     @Test
-    fun `are confirmed valid when a body sent without a content type matches the schema of the accepted type`() {
+    fun `are rejected as invalid when a body matching the schema of the accepted type is sent without a content type`() {
 
         val response = Response(Status.OK).body("""{"name":"thing"}""")
 
         val report = validator.validate(PATH, Method.GET, ContentType.APPLICATION_JSON, response)
+
+        assertThat(report).containsOnly(ValidationReportError.Response.MissingContentType)
+    }
+
+    @Test
+    fun `are rejected as invalid when a body is sent without a content type even where unknown headers are allowed and the operation declares none`() {
+
+        val response = Response(Status.INTERNAL_SERVER_ERROR).body("""{"message":"boom"}""")
+
+        val report = validator.validate(PATH, Method.GET, ContentType.APPLICATION_JSON, response)
+
+        assertThat(report).containsOnly(ValidationReportError.Response.MissingContentType)
+    }
+
+    @Test
+    fun `are confirmed valid when no body is sent without a content type`() {
+
+        val response = Response(Status.OK)
+
+        val report = Http4kOpenApiValidator(openApi = openApi).validate(PATH, Method.GET, ContentType.APPLICATION_JSON, response)
 
         assertThat(report).hasNoErrors()
     }
