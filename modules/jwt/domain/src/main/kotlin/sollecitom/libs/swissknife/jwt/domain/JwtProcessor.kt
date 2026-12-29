@@ -1,10 +1,12 @@
 package sollecitom.libs.swissknife.jwt.domain
 
+import kotlin.time.Instant
+
 /** Reads and optionally verifies JWT tokens. */
 interface JwtProcessor {
 
-    /** Parses and verifies the signature and claims of the given JWT string. */
-    fun readAndVerify(jwt: String): JWT
+    /** Parses and verifies the signature and claims of the given JWT string, judging its expiry, not-before and issued-at times against [time], the caller's present. */
+    fun readAndVerify(jwt: String, time: Instant): JWT
 
     /** Parses the JWT string without verifying signature or claims. Use only when verification is handled elsewhere. */
     fun readWithoutVerifying(jwt: String): JWT
