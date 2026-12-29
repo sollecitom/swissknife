@@ -29,16 +29,19 @@ is_higher_version() {
 
 is_old_enough() {
     local pushed_epoch_seconds="$1"
-    [ "$pushed_epoch_seconds" != "unknown" ] && [ "$pushed_epoch_seconds" -le "$adoptable_until_epoch_seconds" ]
+    [[ "$pushed_epoch_seconds" =~ ^[0-9]+$ ]] && [ "$pushed_epoch_seconds" -le "$adoptable_until_epoch_seconds" ]
 }
 
-utc_time() {
-    date -u -r "$1" '+%Y-%m-%d %H:%M UTC'
-}
+# GNU date (Linux) and BSD date (macOS) spell the same conversion differently.
+if date --version >/dev/null 2>&1; then
+    utc_time() { date -u -d "@$1" '+%Y-%m-%d %H:%M UTC'; }
+else
+    utc_time() { date -u -r "$1" '+%Y-%m-%d %H:%M UTC'; }
+fi
 
 print_held_release() {
     local key="$1" tag="$2" pushed_epoch_seconds="$3"
-    if [ "$pushed_epoch_seconds" = "unknown" ]; then
+    if ! [[ "$pushed_epoch_seconds" =~ ^[0-9]+$ ]]; then
         echo "  $key: holding back $tag (Docker Hub gives no push time, so its age is unknown)"
     else
         echo "  $key: holding back $tag until $(utc_time $(( pushed_epoch_seconds + minimum_release_age_days * 24 * 60 * 60 ))) (pushed $(utc_time "$pushed_epoch_seconds"); minimum release age $minimum_release_age_days days)"
