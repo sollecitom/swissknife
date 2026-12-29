@@ -37,7 +37,7 @@ classgraph = "6.0.4"
 opentelemetry = "1.69.1"
 commons-codec = "1.23.0"
 # plugins
-sollecitom-gradle-plugins = "1.0.62"
+sollecitom-gradle-plugins = "1.0.63"
 palantir-git-plugin = "5.2.0"
 
 [libraries]
