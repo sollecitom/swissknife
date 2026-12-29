@@ -12,16 +12,6 @@ internal class ConnectionSettingNames(configuration: PostgresConnectionConfigura
     val connectionTimeout = configuration.connection.connectionTimeout.name
     val responseTimeout = configuration.responseTimeout.name
     val loginTimeout = configuration.loginTimeout.name
-    val poolMaximumSize = configuration.connection.poolMaximumSize.name
-    val poolAcquireTimeout = configuration.connection.poolAcquireTimeout.name
-    // The client's own keys, which refusals point to: sql-postgres-access declares them, and it builds on this module, so they can't be referred to here.
-    val poolInitialSize = "${configuration.root}.pool.initial.size"
-    val poolMinimumIdle = "${configuration.root}.pool.minimum.idle"
-    val poolIdleTimeout = "${configuration.root}.pool.idle.timeout"
-    val poolMaximumLifetime = "${configuration.root}.pool.maximum.lifetime"
-    val statementTimeout = "${configuration.root}.statement.timeout"
-    val transactionIdleTimeout = "${configuration.root}.transaction.idle.timeout"
-    val fetchSize = "${configuration.root}.fetch.size"
 
     /** The name of the URL's query option [option]. */
     fun urlOption(option: String) = "$url?$option"

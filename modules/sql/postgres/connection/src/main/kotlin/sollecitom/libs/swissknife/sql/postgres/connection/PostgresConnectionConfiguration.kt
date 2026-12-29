@@ -12,7 +12,7 @@ import kotlin.time.Duration.Companion.seconds
 
 /**
  * Where the configuration of a connection to Postgres sits in the environment, under [root]: where and as whom it connects, the URL's query options, and how long opening a connection may take.
- * The URL's query options are the Postgres JDBC driver's, matched by exact name; each one is accepted with a check of its value, or refused naming why and what replaces it.
+ * The URL's query options are the Postgres JDBC driver's, which it reads as they are, except the few that would break the timeouts here or point the connection elsewhere, refused naming why.
  * A key under [root] that names no setting here, or in [connection], is treated as [unknownKeys] says, by default reported, as [SqlConnectionConfiguration] explains.
  */
 class PostgresConnectionConfiguration(val root: String, private val unknownKeys: UnknownKeys = UnknownKeys.Report) {
@@ -39,14 +39,15 @@ class PostgresConnectionConfiguration(val root: String, private val unknownKeys:
 
     /**
      * The connection configured in [environment], checked, and named [applicationName] in the server's sessions and logs unless the URL's `ApplicationName` names it.
-     * Refuses, naming every problem at once, a missing or invalid setting, a URL query option the driver doesn't accept or a value it refuses, timeouts that contradict each other,
+     * [defaultSslMode] is the TLS mode when the URL asks for none, neither `sslmode` nor `ssl=true`: whoever uses the connection decides it.
+     * Refuses, naming every problem at once, a missing or invalid setting, a URL query option that's refused, user information in the URL, timeouts that contradict each other,
      * and a key under [root] that names no setting here if [unknownKeys] refuses them.
      */
-    fun resolve(environment: Environment, applicationName: Name): ResolvedPostgresConnection {
+    fun resolve(environment: Environment, applicationName: Name, defaultSslMode: PostgresSslMode): ResolvedPostgresConnection {
 
         val problems = ConfigurationProblems()
         problems.addUnknownKeys(environment, root = root, settings = keys, unknownKeys = unknownKeys)
-        val resolved = resolve(environment, applicationName, problems)
+        val resolved = resolve(environment, applicationName, defaultSslMode, problems)
         problems.reportAndRefuseIfAny()
         return resolved!!
     }
@@ -55,13 +56,13 @@ class PostgresConnectionConfiguration(val root: String, private val unknownKeys:
      * The connection configured in [environment], as [resolve] gives it, or nothing if it can't be resolved, recording each problem in [problems].
      * For a configuration composing this one: it leaves the keys under [root] that name no setting to the composer, which judges them against [keys] and its own.
      */
-    fun resolve(environment: Environment, applicationName: Name, problems: ConfigurationProblems): ResolvedPostgresConnection? {
+    fun resolve(environment: Environment, applicationName: Name, defaultSslMode: PostgresSslMode, problems: ConfigurationProblems): ResolvedPostgresConnection? {
 
         val options = connection.options(environment, problems)
         val connectionTimeout = problems.collecting { connection.connectionTimeout(environment) }
         val responseTimeout = problems.collecting { responseTimeout(environment) }
         val loginTimeout = problems.collecting { loginTimeout(environment) }
-        return problems.resolvedConnection(options, connectionTimeout, responseTimeout, loginTimeout, applicationName, settingNames)
+        return problems.resolvedConnection(options, connectionTimeout, responseTimeout, loginTimeout, applicationName, defaultSslMode, settingNames)
     }
 
     companion object {

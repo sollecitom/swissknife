@@ -46,17 +46,43 @@ class ResolvedPostgresConnectionTests {
     inner class Tls {
 
         @Test
-        fun `connecting with no TLS option to a server that offers TLS`() {
+        fun `connecting with no TLS option to a server that offers TLS, preferring TLS by default`() {
 
-            val usesTls = connect().use { it.usesTls() }
+            val usesTls = connect(defaultSslMode = PostgresSslMode.Prefer).use { it.usesTls() }
+
+            assertThat(usesTls).isTrue()
+        }
+
+        @Test
+        fun `connecting with no TLS option to a server that offers TLS, without TLS by default`() {
+
+            val usesTls = connect(defaultSslMode = PostgresSslMode.Disable).use { it.usesTls() }
 
             assertThat(usesTls).isFalse()
         }
 
+        // As the driver reads it, ssl=false asks for no TLS mode, so the default applies.
         @Test
-        fun `connecting with TLS turned off`() {
+        fun `connecting with ssl=false, preferring TLS by default`() {
 
-            val usesTls = connect(query = "ssl=false").use { it.usesTls() }
+            val usesTls = connect(query = "ssl=false", defaultSslMode = PostgresSslMode.Prefer).use { it.usesTls() }
+
+            assertThat(usesTls).isTrue()
+        }
+
+        // The driver refuses to connect with an ssl it can't read, rather than fall back to a default.
+        @Test
+        fun `connecting with an ssl the driver can't read, preferring TLS by default`() {
+
+            val attempt = runCatching { connect(query = "ssl=yes", defaultSslMode = PostgresSslMode.Prefer).close() }
+
+            assertThat(attempt).failedThrowing<PSQLException>().messageContains("ssl")
+        }
+
+        @Test
+        fun `connecting with ssl=false, without TLS by default`() {
+
+            val usesTls = connect(query = "ssl=false", defaultSslMode = PostgresSslMode.Disable).use { it.usesTls() }
 
             assertThat(usesTls).isFalse()
         }
@@ -64,7 +90,7 @@ class ResolvedPostgresConnectionTests {
         @Test
         fun `connecting with TLS required`() {
 
-            val usesTls = connect(query = "ssl=true&sslmode=require").use { it.usesTls() }
+            val usesTls = connect(query = "ssl=true&sslmode=require", defaultSslMode = PostgresSslMode.Disable).use { it.usesTls() }
 
             assertThat(usesTls).isTrue()
         }
@@ -99,6 +125,7 @@ class ResolvedPostgresConnectionTests {
         assertThat(searchPath).isEqualTo("orders")
     }
 
+    // Resolving a connection leaves the driver's default for the server's detail line: whoever uses the connection decides whether its messages carry it.
     @Test
     fun `breaking a unique constraint`() {
 
@@ -110,8 +137,7 @@ class ResolvedPostgresConnectionTests {
 
         val failure = assertThat(attempt).failedThrowing<PSQLException>()
         failure.messageContains("duplicate key")
-        failure.transform { it.message.orEmpty() }.doesNotContain(ROW_VALUE)
-        failure.transform { it.serverErrorMessage?.detail.orEmpty() }.contains(ROW_VALUE)
+        failure.transform { it.message.orEmpty() }.contains(ROW_VALUE)
     }
 
     @Nested
@@ -145,7 +171,7 @@ class ResolvedPostgresConnectionTests {
         fun `connecting past a silent host`() {
 
             SilentServer().use { silent ->
-                val dataSource = postgres.resolvedConnection(APPLICATION_NAME, options = optionsWithHosts(silent.address, postgres.address)).dataSource(NetworkTimeoutOnceOpen.None)
+                val dataSource = postgres.resolvedConnection(APPLICATION_NAME, defaultSslMode = PostgresSslMode.Prefer, options = optionsWithHosts(silent.address, postgres.address)).dataSource(NetworkTimeoutOnceOpen.None)
 
                 val (attempt, took) = measureTimedValue { runCatching { dataSource.connection.use { } } }
 
@@ -158,7 +184,7 @@ class ResolvedPostgresConnectionTests {
         fun `connecting past a silent host with a TLS mode that tries each host twice`() {
 
             SilentServer().use { silent ->
-                val dataSource = postgres.resolvedConnection(APPLICATION_NAME, options = optionsWithHosts(silent.address, postgres.address, query = "sslmode=prefer")).dataSource(NetworkTimeoutOnceOpen.None)
+                val dataSource = postgres.resolvedConnection(APPLICATION_NAME, defaultSslMode = PostgresSslMode.Prefer, options = optionsWithHosts(silent.address, postgres.address, query = "sslmode=prefer")).dataSource(NetworkTimeoutOnceOpen.None)
 
                 val (attempt, took) = measureTimedValue { runCatching { dataSource.connection.use { } } }
 
@@ -173,7 +199,7 @@ class ResolvedPostgresConnectionTests {
 
             postgres.relay().use { relay ->
                 relay.answering = LoopbackRelay.Answering.FirstBytesAfter(1500.milliseconds)
-                val dataSource = postgres.resolvedConnection(APPLICATION_NAME, options = optionsWithHosts(relay.address)).dataSource(NetworkTimeoutOnceOpen.None)
+                val dataSource = postgres.resolvedConnection(APPLICATION_NAME, defaultSslMode = PostgresSslMode.Prefer, options = optionsWithHosts(relay.address)).dataSource(NetworkTimeoutOnceOpen.None)
                 dataSource.loginTimeout = 1
 
                 val attempt = runCatching { dataSource.connection.use { } }
@@ -188,7 +214,7 @@ class ResolvedPostgresConnectionTests {
             postgres.relay().use { relay ->
                 relay.answering = LoopbackRelay.Answering.Trickling(interval = 200.milliseconds)
                 val settings = PostgresConnectionSettings(connectionTimeout = 1.seconds, responseTimeout = 2.seconds, loginTimeout = 4.seconds)
-                val dataSource = postgres.resolvedConnection(APPLICATION_NAME, options = optionsWithHosts(relay.address), settings = settings).dataSource(NetworkTimeoutOnceOpen.None)
+                val dataSource = postgres.resolvedConnection(APPLICATION_NAME, defaultSslMode = PostgresSslMode.Prefer, options = optionsWithHosts(relay.address), settings = settings).dataSource(NetworkTimeoutOnceOpen.None)
 
                 val (attempt, took) = measureTimedValue { runCatching { dataSource.connection.use { } } }
                 val attemptClosedItsConnection = runCatching { awaitUntil(within = 2.seconds) { relay.openConnections == 0 } }
@@ -208,7 +234,7 @@ class ResolvedPostgresConnectionTests {
     @AfterAll
     fun stopPostgres() = postgres.stop()
 
-    private fun connect(query: String? = null, networkTimeoutOnceOpen: NetworkTimeoutOnceOpen = NetworkTimeoutOnceOpen.None): Connection = postgres.resolvedConnection(APPLICATION_NAME, options = optionsWithHosts(postgres.address, query = query)).dataSource(networkTimeoutOnceOpen).connection
+    private fun connect(query: String? = null, networkTimeoutOnceOpen: NetworkTimeoutOnceOpen = NetworkTimeoutOnceOpen.None, defaultSslMode: PostgresSslMode = PostgresSslMode.Prefer): Connection = postgres.resolvedConnection(APPLICATION_NAME, defaultSslMode = defaultSslMode, options = optionsWithHosts(postgres.address, query = query)).dataSource(networkTimeoutOnceOpen).connection
 
     private fun optionsWithHosts(vararg addresses: String, query: String? = null): SqlConnectionOptions = postgres.connectionOptions().let { options ->
         options.copy(schemeLessURI = URI.create("postgresql://${addresses.joinToString(separator = ",")}${options.schemeLessURI.rawPath}${query?.let { "?$it" }.orEmpty()}"))

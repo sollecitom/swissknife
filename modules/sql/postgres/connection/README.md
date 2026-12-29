@@ -1,6 +1,6 @@
 # SQL Postgres Connection
 
-How to connect to Postgres, resolved and checked before anything connects: `PostgresConnectionConfiguration(root).resolve(environment, applicationName)` reads it from the environment, and `ResolvedPostgresConnection.of(options, settings, applicationName)` builds it from values in code. Both refuse every problem at once as a `ConfigurationRefused`. A `ResolvedPostgresConnection` makes the Postgres JDBC driver's data source with `dataSource(networkTimeoutOnceOpen)`, for a client or a migrator, and prints where it connects and its timeouts, never its credentials or the URL's query.
+How to connect to Postgres, resolved and checked before anything connects: `PostgresConnectionConfiguration(root).resolve(environment, applicationName, defaultSslMode)` reads it from the environment, and `ResolvedPostgresConnection.of(options, settings, applicationName, defaultSslMode)` builds it from values in code. `defaultSslMode` is the TLS mode when the URL asks for none: whoever uses the connection decides it, a migrator keeping the driver's own `Prefer`. Both refuse every problem at once as a `ConfigurationRefused`. A `ResolvedPostgresConnection` makes the Postgres JDBC driver's data source with `dataSource(networkTimeoutOnceOpen)`, for a client or a migrator, and prints where it connects and its timeouts, never its credentials or the URL's query.
 
 ## Settings
 
@@ -12,7 +12,7 @@ Under `<root>`, beside `<root>.connection.url` and the credentials, which `SqlCo
 | `<root>.connection.response.timeout` | `2s` | how long each read may stay silent while a host's connection opens (TLS, start-up, authentication), in whole seconds; when it passes, the attempt moves to the next host. It ends where the connection is open |
 | `<root>.connection.login.timeout` | `15s` | the whole opening of one connection: every host, TLS and authentication, in whole milliseconds. A server that answers each read in time but never finishes opening fails here. It's never derived from how long a caller waits for a pooled connection, since an opening serves the pool |
 
-With `n` the hosts in the URL, and `k` the response timeouts a silent host can spend (2 when `sslmode` is `prefer` or `allow`, which try a host again in the other TLS mode from the same budget, and 1 otherwise), start-up refuses:
+With `n` the hosts in the URL, and `k` the response timeouts a silent host can spend (2 when the TLS mode that applies, the URL's or the default, is `prefer` or `allow`, which try a host again in the other TLS mode from the same budget, and 1 otherwise), start-up refuses:
 
 1. a connection timeout of at most (n − 1) × k response timeouts, since the last host would be left the driver's floor of 1ms for its TCP connect, which fails on any real network;
 2. a login timeout of at most the connection timeout plus n × k response timeouts, the worst case before the last host's own handshake starts.
@@ -25,21 +25,19 @@ The driver opens each connection on a virtual thread (`VirtualThreadConnectExecu
 
 ## URL query options
 
-The URL's query options are the Postgres JDBC driver's, matched by exact name. Every option the driver has is classified once, and a test fails when the driver gains one nobody classified. An option is accepted only when nothing downstream overrides it, and its value is checked at start-up:
+The URL's query options are the Postgres JDBC driver's, and it reads them as they are, checking them as it connects; a name it doesn't know, R2DBC's included, it ignores. Only an option that would break what resolving a connection promises is refused, naming why:
 
-1. `sslmode`, `sslNegotiation`, `channelBinding` and `targetServerType`: one of the driver's choices, exactly;
-2. `ssl`, `loadBalanceHosts`, `tcpKeepAlive` and `tcpNoDelay`: `true` or `false`;
-3. `hostRecheckSeconds`, `preparedStatementCacheQueries` and `preparedStatementCacheSizeMiB`: a whole number of at least 0;
-4. `sslrootcert`, `sslcert` and `sslkey`: a file this process can read; `sslpassword` and `currentSchema`: not empty;
-5. `ApplicationName`: not blank, and at most 63 bytes;
-6. `options`: server settings as `-c name=value` pairs. A setting the driver or the client overrides, or that does nothing at start-up, is refused naming what to set instead: `TimeZone`, `application_name`, `DateStyle` and `client_encoding` (the driver's start-up parameters win), `search_path` (use `currentSchema`), `statement_timeout` and `idle_in_transaction_session_timeout` (the client sets them on each connection), `transaction_isolation`, `transaction_read_only` and `transaction_deferrable` (use their `default_transaction_…` forms), and `extra_float_digits`.
+1. `connectTimeout`, `socketTimeout` and `loginTimeout`, set from the timeouts above;
+2. `connectExecutor` and `connectExecutorArg`, set so connections open on virtual threads;
+3. `PGHOST`, `PGPORT` and `PGDBNAME`, and `host`, `port` and `dbname` however spelt, which would override the URL's hosts and database, which the timeouts are checked against and logs show.
 
-Every other option is refused, naming why: one the client sets or the pool overrides names the setting that replaces it (`connectTimeout` names `<root>.connection.timeout`, `readOnly` a read-only transaction); one that would point the connection elsewhere or carry credentials, load a class named in configuration, or change how values are encoded is refused for that; and the rest aren't supported yet. R2DBC's names are refused naming the driver's name or the setting that replaces them (`sslMode` names `sslmode`, `maxSize` names `<root>.pool.maximum.size`), and so is R2DBC's `options` form, `name=value;name=value`, showing its `-c` rewrite. Any other name is refused suggesting the nearest accepted one, and so is an option given twice.
+User information in the URL is refused too: the driver would read it as part of the host, so a password there could reach a connection failure's message. Whoever uses the connection refuses what its own use overrides, in its own words.
+
+Some options behave as the driver makes them: the configured credentials win over `user` and `password` in the query; the driver's start-up parameters override `TimeZone`, `DateStyle`, `client_encoding` and `application_name` in `options`, and `currentSchema` overrides its `search_path`; Postgres keeps the first 63 bytes of `ApplicationName`.
 
 ## Pinned defaults
 
-The client sets beside the URL's options:
+Resolving a connection sets beside the URL's options:
 
-1. `sslmode=disable` when the URL gives neither `sslmode` nor `ssl=true`, as R2DBC did, where the driver alone would try TLS first;
-2. `ApplicationName` from the caller's name, unless the URL gives one, so operators see which service holds a session;
-3. `logServerErrorDetail=false`, so the server's detail line, which can carry row values, stays out of exception messages; `PSQLException.serverErrorMessage` still has it.
+1. `sslmode` to the default TLS mode when the URL asks for none: no `sslmode`, and no `ssl` or `ssl=false`, which the driver reads as asking for none;
+2. `ApplicationName` from the caller's name, unless the URL gives one, so operators see which service holds a session.

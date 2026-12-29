@@ -62,12 +62,13 @@ class ResolvedPostgresConnection internal constructor(private val options: SqlCo
 
         /**
          * The connection at [options], whose opening is bounded by [settings], named [applicationName] in the server's sessions and logs unless the URL's `ApplicationName` names it.
-         * Refuses, naming every problem at once as a `ConfigurationRefused`, a URL query option the driver doesn't accept or a value it refuses, and timeouts that contradict each other, each named as `<root>.…`.
+         * [defaultSslMode] is the TLS mode when the URL asks for none, neither `sslmode` nor `ssl=true`: whoever uses the connection decides it.
+         * Refuses, naming every problem at once as a `ConfigurationRefused`, a URL query option that's refused, user information in the URL, and timeouts that contradict each other, each named as `<root>.…`.
          */
-        fun of(options: SqlConnectionOptions, settings: PostgresConnectionSettings = PostgresConnectionSettings(), applicationName: Name): ResolvedPostgresConnection {
+        fun of(options: SqlConnectionOptions, settings: PostgresConnectionSettings = PostgresConnectionSettings(), applicationName: Name, defaultSslMode: PostgresSslMode): ResolvedPostgresConnection {
 
             val problems = ConfigurationProblems()
-            val resolved = problems.resolvedConnection(options, settings.connectionTimeout, settings.responseTimeout, settings.loginTimeout, applicationName, ConnectionSettingNames.documented())
+            val resolved = problems.resolvedConnection(options, settings.connectionTimeout, settings.responseTimeout, settings.loginTimeout, applicationName, defaultSslMode, ConnectionSettingNames.documented())
             problems.reportAndRefuseIfAny()
             return resolved!!
         }

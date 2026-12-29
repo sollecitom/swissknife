@@ -15,6 +15,7 @@ import org.junit.jupiter.api.TestInstance.Lifecycle.PER_CLASS
 import sollecitom.libs.swissknife.core.domain.text.Name
 import sollecitom.libs.swissknife.sql.domain.SqlConnectionOptions
 import sollecitom.libs.swissknife.sql.migrator.domain.SqlDatabaseMigrator
+import sollecitom.libs.swissknife.sql.postgres.connection.PostgresSslMode
 import sollecitom.libs.swissknife.sql.postgres.container.PORT
 import sollecitom.libs.swissknife.sql.postgres.container.PostgresDockerContainer
 import sollecitom.libs.swissknife.sql.postgres.container.newPostgresContainer
@@ -42,7 +43,7 @@ class FlywayDatabaseMigratorTests {
     @Test
     fun `attempting to create a migrator with no locations`() {
 
-        val attempt = runCatching { SqlDatabaseMigrator.flyway(FlywayDatabase.postgres(postgres.resolvedConnection(MIGRATOR)), locations = emptySet()) }
+        val attempt = runCatching { SqlDatabaseMigrator.flyway(FlywayDatabase.postgres(postgres.resolvedConnection(MIGRATOR, defaultSslMode = PostgresSslMode.Prefer)), locations = emptySet()) }
 
         assertThat(attempt).failedThrowing<IllegalArgumentException>()
     }
@@ -112,7 +113,7 @@ class FlywayDatabaseMigratorTests {
 
     private fun migrator(database: SqlConnectionOptions, applicationName: String, lockWait: Duration) = FlywayDatabaseMigrator(database.migrated(Name(applicationName)), setOf(GATED_MIGRATIONS), lockWait)
 
-    private fun SqlConnectionOptions.migrated(applicationName: Name) = FlywayDatabase.postgres(postgres.resolvedConnection(applicationName, options = this))
+    private fun SqlConnectionOptions.migrated(applicationName: Name) = FlywayDatabase.postgres(postgres.resolvedConnection(applicationName, defaultSslMode = PostgresSslMode.Prefer, options = this))
 
     private fun isWaitingAtTheGate(database: SqlConnectionOptions, applicationName: String): Boolean = connect(database).use { connection ->
         connection.createStatement().use { statement ->

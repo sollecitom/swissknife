@@ -25,6 +25,7 @@ import sollecitom.libs.swissknife.sql.migrator.flyway.FlywayDatabase
 import sollecitom.libs.swissknife.sql.migrator.flyway.applyFlywayMigrations
 import sollecitom.libs.swissknife.sql.migrator.flyway.flyway
 import sollecitom.libs.swissknife.sql.postgres.connection.PostgresConnectionConfiguration
+import sollecitom.libs.swissknife.sql.postgres.connection.PostgresSslMode
 import sollecitom.libs.swissknife.sql.postgres.connection.ResolvedPostgresConnection
 import sollecitom.libs.swissknife.sql.postgres.container.PORT
 import sollecitom.libs.swissknife.sql.postgres.container.PostgresDockerContainer
@@ -65,7 +66,7 @@ class PostgresFlywayMigratorTests {
     fun `stopping a migrator that never ran`() = test {
 
         val unreachable = SqlConnectionOptions(URI.create("postgresql://localhost:1/nowhere"), Name("user"), Password("password"))
-        val migrator = SqlDatabaseMigrator.flyway(FlywayDatabase.postgres(ResolvedPostgresConnection.of(unreachable, applicationName = Name(FIRST_MIGRATOR))))
+        val migrator = SqlDatabaseMigrator.flyway(FlywayDatabase.postgres(ResolvedPostgresConnection.of(unreachable, applicationName = Name(FIRST_MIGRATOR), defaultSslMode = PostgresSslMode.Prefer)))
 
         val result = runCatching { migrator.stop() }
 
@@ -248,7 +249,7 @@ class PostgresFlywayMigratorTests {
 
     private fun SqlConnectionOptions.inDatabase(name: String) = copy(schemeLessURI = URI.create("postgresql://${postgres.host}:${postgres.getMappedPort(PostgresDockerContainer.PORT)}/$name"))
 
-    private fun SqlConnectionOptions.migrated(applicationName: String = FIRST_MIGRATOR) = FlywayDatabase.postgres(postgres.resolvedConnection(Name(applicationName), options = this))
+    private fun SqlConnectionOptions.migrated(applicationName: String = FIRST_MIGRATOR) = FlywayDatabase.postgres(postgres.resolvedConnection(Name(applicationName), defaultSslMode = PostgresSslMode.Prefer, options = this))
 
     private suspend fun SqlConnectionOptions.applyMigrations(location: String, applicationName: String) = SqlDatabaseMigrator.applyFlywayMigrations(migrated(applicationName), locations = setOf(location))
 

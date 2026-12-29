@@ -4,6 +4,7 @@ import sollecitom.libs.swissknife.core.domain.security.Password
 import sollecitom.libs.swissknife.core.domain.text.Name
 import sollecitom.libs.swissknife.sql.domain.SqlConnectionOptions
 import sollecitom.libs.swissknife.sql.postgres.connection.PostgresConnectionSettings
+import sollecitom.libs.swissknife.sql.postgres.connection.PostgresSslMode
 import sollecitom.libs.swissknife.sql.postgres.connection.ResolvedPostgresConnection
 import sollecitom.libs.swissknife.sql.postgres.container.PostgresDockerContainer.Companion.defaultImageVersion
 import org.testcontainers.containers.Network
@@ -27,6 +28,7 @@ fun newPostgresContainer(databaseName: String = "db", username: String = "user",
 class PostgresDockerContainer(imageName: DockerImageName = DockerImageName.parse(defaultImageName), imageVersion: String = defaultImageVersion) : AutoCloseable {
 
     private val container: PostgreSQLContainer = PostgreSQLContainer(imageName.withTag(imageVersion))
+    private val serverSettings = mutableListOf<Pair<String, String>>()
 
     fun withDatabaseName(name: String): PostgresDockerContainer = also { container.withDatabaseName(name) }
 
@@ -38,8 +40,11 @@ class PostgresDockerContainer(imageName: DockerImageName = DockerImageName.parse
 
     fun withNetworkAliases(vararg aliases: String): PostgresDockerContainer = also { container.withNetworkAliases(*aliases) }
 
-    /** Starts the server with [settings], each a server setting's name and its value, such as `"ssl" to "on"`; called before [start]. */
-    fun withServerSettings(vararg settings: Pair<String, String>): PostgresDockerContainer = also { container.withCommand(*serverCommand(settings.toList()).toTypedArray()) }
+    /** Starts the server with [settings] added to those given before, each a server setting's name and its value, such as `"ssl" to "on"`; called before [start]. */
+    fun withServerSettings(vararg settings: Pair<String, String>): PostgresDockerContainer = also {
+        serverSettings += settings
+        container.withCommand(*serverCommand(serverSettings).toTypedArray())
+    }
 
     fun start() = container.start()
 
@@ -82,8 +87,11 @@ class PostgresDockerContainer(imageName: DockerImageName = DockerImageName.parse
         return SqlConnectionOptions(schemeLessURI, username, password)
     }
 
-    /** A connection to the database at [options], this container's own by default, named [applicationName] in the server's sessions, and opened within [settings]' timeouts. */
-    fun resolvedConnection(applicationName: Name, options: SqlConnectionOptions = connectionOptions(), settings: PostgresConnectionSettings = PostgresConnectionSettings()): ResolvedPostgresConnection = ResolvedPostgresConnection.of(options, settings, applicationName)
+    /**
+     * A connection to the database at [options], this container's own by default, named [applicationName] in the server's sessions, and opened within [settings]' timeouts,
+     * in [defaultSslMode] when the URL asks for no TLS mode.
+     */
+    fun resolvedConnection(applicationName: Name, defaultSslMode: PostgresSslMode, options: SqlConnectionOptions = connectionOptions(), settings: PostgresConnectionSettings = PostgresConnectionSettings()): ResolvedPostgresConnection = ResolvedPostgresConnection.of(options, settings, applicationName, defaultSslMode)
 
     // The image's server with Testcontainers' own setting, which skips flushing to disk, then [settings].
     private fun serverCommand(settings: List<Pair<String, String>>) = listOf("postgres", "-c", "fsync=off") + settings.flatMap { (name, value) -> listOf("-c", "$name=$value") }

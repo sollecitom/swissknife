@@ -5,6 +5,7 @@ import sollecitom.libs.swissknife.sql.migrator.domain.SqlDatabaseMigrator
 import sollecitom.libs.swissknife.sql.migrator.flyway.FlywayDatabase
 import sollecitom.libs.swissknife.sql.migrator.flyway.applyFlywayMigrations
 import sollecitom.libs.swissknife.sql.migrator.flyway.flywayDefaultLocations
+import sollecitom.libs.swissknife.sql.postgres.connection.PostgresSslMode
 import sollecitom.libs.swissknife.sql.postgres.container.PostgresDockerContainer
 import sollecitom.libs.swissknife.sql.postgres.migrator.flyway.postgres
 import kotlinx.coroutines.runBlocking
@@ -13,7 +14,8 @@ import kotlinx.coroutines.runBlocking
 suspend fun PostgresDockerContainer.startAndApplyMigrations(locations: Set<String> = SqlDatabaseMigrator.flywayDefaultLocations, applicationName: Name = MIGRATOR_NAME) {
 
     start()
-    SqlDatabaseMigrator.applyFlywayMigrations(database = FlywayDatabase.postgres(resolvedConnection(applicationName)), locations = locations)
+    // The driver's own default TLS mode, which a migrator handing its URL to the driver had.
+    SqlDatabaseMigrator.applyFlywayMigrations(database = FlywayDatabase.postgres(resolvedConnection(applicationName, defaultSslMode = PostgresSslMode.Prefer)), locations = locations)
 }
 
 /** Starts this container, then applies the migrations found at [locations], blocking the calling thread until they're applied. */

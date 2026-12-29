@@ -35,7 +35,7 @@ class PostgresConnectionConfigurationTests {
     @Test
     fun `resolving a connection from an environment that sets only where and as whom it connects`() {
 
-        val connection = configuration.resolve(environment(), APPLICATION_NAME)
+        val connection = configuration.resolve(environment(), APPLICATION_NAME, DEFAULT_SSL_MODE)
 
         assertThat(connection.settings.connectionTimeout).isEqualTo(SqlConnectionConfiguration.defaultConnectionTimeout)
         assertThat(connection.settings.responseTimeout).isEqualTo(PostgresConnectionConfiguration.defaultResponseTimeout)
@@ -47,7 +47,7 @@ class PostgresConnectionConfigurationTests {
 
         val environment = environment(configuration.connection.connectionTimeout.environmentName to "3s", configuration.responseTimeout.environmentName to "1s", configuration.loginTimeout.environmentName to "4500ms")
 
-        val connection = configuration.resolve(environment, APPLICATION_NAME)
+        val connection = configuration.resolve(environment, APPLICATION_NAME, DEFAULT_SSL_MODE)
 
         assertThat(connection.settings.connectionTimeout).isEqualTo(3.seconds)
         assertThat(connection.settings.responseTimeout).isEqualTo(1.seconds)
@@ -59,7 +59,7 @@ class PostgresConnectionConfigurationTests {
 
         val environment = environment(configuration.connection.connectionTimeout.environmentName to "1500ms", configuration.responseTimeout.environmentName to "0s", configuration.loginTimeout.environmentName to "1500us")
 
-        val attempt = runCatching { configuration.resolve(environment, APPLICATION_NAME) }
+        val attempt = runCatching { configuration.resolve(environment, APPLICATION_NAME, DEFAULT_SSL_MODE) }
 
         assertThat(attempt).failedThrowing<ConfigurationRefused>().prop(ConfigurationRefused::problems).containsExactlyInAnyOrder(
             OutOfRange(setting = "postgres.connection.timeout", value = "1.5s", accepts = WHOLE_SECONDS),
@@ -77,7 +77,7 @@ class PostgresConnectionConfigurationTests {
 
             val environment = environment(configuration.responseTimeout.environmentName to "3s", connectionUrl = "postgresql://one:5432,two:5432,three:5432/database")
 
-            val attempt = runCatching { configuration.resolve(environment, APPLICATION_NAME) }
+            val attempt = runCatching { configuration.resolve(environment, APPLICATION_NAME, DEFAULT_SSL_MODE) }
 
             val refusal = assertThat(attempt).failedThrowing<ConfigurationRefused>().prop(ConfigurationRefused::problems).single().isInstanceOf<OutOfRange>()
             refusal.prop(OutOfRange::setting).isEqualTo("postgres.connection.timeout")
@@ -90,11 +90,23 @@ class PostgresConnectionConfigurationTests {
 
             val environment = environment(configuration.responseTimeout.environmentName to "3s", configuration.loginTimeout.environmentName to "30s", connectionUrl = "postgresql://one:5432,two:5432/database?sslmode=prefer")
 
-            val attempt = runCatching { configuration.resolve(environment, APPLICATION_NAME) }
+            val attempt = runCatching { configuration.resolve(environment, APPLICATION_NAME, DEFAULT_SSL_MODE) }
 
             val refusal = assertThat(attempt).failedThrowing<ConfigurationRefused>().prop(ConfigurationRefused::problems).single().isInstanceOf<OutOfRange>()
             refusal.prop(OutOfRange::setting).isEqualTo("postgres.connection.timeout")
-            refusal.prop(OutOfRange::accepts).contains("sslmode=prefer")
+            refusal.prop(OutOfRange::accepts).contains("TLS mode prefer")
+        }
+
+        @Test
+        fun `attempting to resolve a connection to two hosts with no TLS mode in the URL, preferring TLS by default`() {
+
+            val environment = environment(configuration.responseTimeout.environmentName to "3s", configuration.loginTimeout.environmentName to "30s", connectionUrl = "postgresql://one:5432,two:5432/database")
+
+            val attempt = runCatching { configuration.resolve(environment, APPLICATION_NAME, defaultSslMode = PostgresSslMode.Prefer) }
+
+            val refusal = assertThat(attempt).failedThrowing<ConfigurationRefused>().prop(ConfigurationRefused::problems).single().isInstanceOf<OutOfRange>()
+            refusal.prop(OutOfRange::setting).isEqualTo("postgres.connection.timeout")
+            refusal.prop(OutOfRange::accepts).contains("TLS mode prefer")
         }
 
         @Test
@@ -102,7 +114,7 @@ class PostgresConnectionConfigurationTests {
 
             val environment = environment(configuration.responseTimeout.environmentName to "3s", connectionUrl = "postgresql://one:5432,two:5432/database?sslmode=require")
 
-            val attempt = runCatching { configuration.resolve(environment, APPLICATION_NAME) }
+            val attempt = runCatching { configuration.resolve(environment, APPLICATION_NAME, DEFAULT_SSL_MODE) }
 
             assertThat(attempt).isSuccess()
         }
@@ -112,7 +124,7 @@ class PostgresConnectionConfigurationTests {
 
             val environment = environment(configuration.loginTimeout.environmentName to "7s")
 
-            val attempt = runCatching { configuration.resolve(environment, APPLICATION_NAME) }
+            val attempt = runCatching { configuration.resolve(environment, APPLICATION_NAME, DEFAULT_SSL_MODE) }
 
             val refusal = assertThat(attempt).failedThrowing<ConfigurationRefused>().prop(ConfigurationRefused::problems).single().isInstanceOf<OutOfRange>()
             refusal.prop(OutOfRange::setting).isEqualTo("postgres.connection.login.timeout")
@@ -124,7 +136,7 @@ class PostgresConnectionConfigurationTests {
 
             val environment = environment(configuration.loginTimeout.environmentName to "7001ms")
 
-            val attempt = runCatching { configuration.resolve(environment, APPLICATION_NAME) }
+            val attempt = runCatching { configuration.resolve(environment, APPLICATION_NAME, DEFAULT_SSL_MODE) }
 
             assertThat(attempt).isSuccess()
         }
@@ -141,7 +153,7 @@ class PostgresConnectionConfigurationTests {
 
             val environment = environment(strict.connection.connectionTimeout.environmentName to "5s", strict.responseTimeout.environmentName to "2s", strict.loginTimeout.environmentName to "15s", "POSTGRES_CONNECTION_TIMOUT" to "5s")
 
-            val attempt = runCatching { strict.resolve(environment, APPLICATION_NAME) }
+            val attempt = runCatching { strict.resolve(environment, APPLICATION_NAME, DEFAULT_SSL_MODE) }
 
             assertThat(attempt).failedThrowing<ConfigurationRefused>().prop(ConfigurationRefused::problems).containsExactly(UnknownSetting(key = "postgres-connection-timout", root = "postgres"))
         }
@@ -152,7 +164,7 @@ class PostgresConnectionConfigurationTests {
             val problems = ConfigurationProblems()
             val environment = environment("POSTGRES_POOL_INITIAL_SIZE" to "4")
 
-            val connection = strict.resolve(environment, APPLICATION_NAME, problems)
+            val connection = strict.resolve(environment, APPLICATION_NAME, DEFAULT_SSL_MODE, problems)
             val outcome = runCatching { problems.reportAndRefuseIfAny() }
 
             assertThat(connection).isNotNull()
@@ -171,7 +183,7 @@ class PostgresConnectionConfigurationTests {
     @Test
     fun `printing a resolved connection`() {
 
-        val connection = configuration.resolve(environment(connectionUrl = "$CONNECTION_URL?sslpassword=$PASSWORD"), APPLICATION_NAME)
+        val connection = configuration.resolve(environment(connectionUrl = "$CONNECTION_URL?sslpassword=$PASSWORD"), APPLICATION_NAME, DEFAULT_SSL_MODE)
 
         val printed = connection.toString()
 
@@ -195,7 +207,9 @@ class PostgresConnectionConfigurationTests {
         val APPLICATION_NAME = Name("connection-tests")
 
         // The ranges the timeouts accept, as a refusal states them.
-        const val WHOLE_SECONDS = "a whole number of seconds, at least 1s and at most 24855d 3h 14m 7s"
+        const val WHOLE_SECONDS = "a whole number of seconds, at least 1s and at most 2147483647s, the most the driver takes"
+        // Each user of a connection decides its default TLS mode; one that tries each host once keeps the timeout arithmetic here simple.
+        val DEFAULT_SSL_MODE = PostgresSslMode.Disable
         const val WHOLE_MILLISECONDS = "a whole number of milliseconds, at least 1ms and at most 24d 20h 31m 23.647s"
     }
 }
