@@ -202,7 +202,7 @@ internal class PooledSqlClient private constructor(private val pool: HikariDataS
     private fun poolState(): String = pool.hikariPoolMXBean.let { "request timed out after ${settings.poolAcquireTimeout} (total=${it.totalConnections}, active=${it.activeConnections}, idle=${it.idleConnections}, waiting=${it.threadsAwaitingConnection})" }
 
     /*
-     * Today's warm-up rule: when an acquisition finds no idle connection and fewer than max(minimum idle, initial size) open, one background warm-up opens the missing ones.
+     * Today's warm-up rule: when an acquisition finds no idle connection, and the one it opens leaves fewer than max(minimum idle, initial size) open, one background warm-up opens the missing ones.
      * It borrows one connection at a time, keeping each, until the pool holds that many, a borrow fails, or it has borrowed the pool's maximum; then it returns them all.
      * Keeping them is what makes the pool open new ones: the pool lends an idle connection before opening one, so a connection returned at once would only be lent again.
      * A caller arriving meanwhile gets a new connection while the pool is below its maximum, or waits for the warm-up to finish, about one login per missing connection.
@@ -211,7 +211,7 @@ internal class PooledSqlClient private constructor(private val pool: HikariDataS
 
         val target = maxOf(settings.poolMinimumIdle, settings.poolInitialSize)
         val state = pool.hikariPoolMXBean ?: return
-        if (state.idleConnections > 0 || state.totalConnections >= target || !warmingUp.compareAndSet(false, true)) return
+        if (state.idleConnections > 0 || state.totalConnections + 1 >= target || !warmingUp.compareAndSet(false, true)) return
         tasks.launch {
             val borrowed = mutableListOf<Connection>()
             try {
