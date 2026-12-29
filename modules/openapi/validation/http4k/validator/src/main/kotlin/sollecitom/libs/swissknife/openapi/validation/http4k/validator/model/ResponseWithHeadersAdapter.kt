@@ -5,7 +5,7 @@ import com.atlassian.oai.validator.model.SimpleResponse
 import sollecitom.libs.swissknife.openapi.validation.http4k.validator.utils.toMultiMap
 import org.http4k.core.Headers
 
-internal class ResponseWithHeadersAdapter(private val delegate: SimpleResponse, http4kHeaders: Headers) : Response by delegate, ResponseWithHeaders {
+internal class ResponseWithHeadersAdapter(private val delegate: SimpleResponse, http4kHeaders: Headers, override val hasBody: Boolean) : Response by delegate, ResponseWithHeaders {
 
     override val headers = http4kHeaders.toMultiMap()
 

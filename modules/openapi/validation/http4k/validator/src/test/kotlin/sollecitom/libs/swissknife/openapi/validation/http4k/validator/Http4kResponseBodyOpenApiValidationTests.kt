@@ -13,6 +13,7 @@ import org.http4k.core.Method
 import org.http4k.core.Response
 import org.http4k.core.Status
 import org.junit.jupiter.api.Test
+import java.io.ByteArrayInputStream
 import org.junit.jupiter.api.TestInstance
 import org.junit.jupiter.api.TestInstance.Lifecycle.PER_CLASS
 
@@ -198,13 +199,23 @@ class Http4kResponseBodyOpenApiValidationTests {
     }
 
     @Test
-    fun `are rejected as invalid when a body is sent without a content type even where unknown headers are allowed and the operation declares none`() {
+    fun `are rejected as invalid when a body is sent without a content type to a validator that allows unknown response headers`() {
 
         val response = Response(Status.INTERNAL_SERVER_ERROR).body("""{"message":"boom"}""")
 
         val report = validator.validate(PATH, Method.GET, ContentType.APPLICATION_JSON, response)
 
         assertThat(report).containsOnly(ValidationReportError.Response.MissingContentType)
+    }
+
+    @Test
+    fun `are confirmed valid when an empty streamed body is sent without a content type`() {
+
+        val response = Response(Status.NO_CONTENT).body(ByteArrayInputStream(ByteArray(0)))
+
+        val report = Http4kOpenApiValidator(openApi = openApi).validate(NOTHING_PATH, Method.GET, ContentType.APPLICATION_JSON, response)
+
+        assertThat(report).hasNoErrors()
     }
 
     @Test
