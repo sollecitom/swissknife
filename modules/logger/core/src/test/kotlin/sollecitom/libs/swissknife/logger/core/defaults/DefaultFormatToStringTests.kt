@@ -67,6 +67,27 @@ class DefaultFormatToStringTests {
     }
 
     @Test
+    fun `bidirectional marks in a message are escaped`() {
+
+        val formatted = DefaultFormatToString(entry(message = "refused \u200e \u200f \u061c"))
+
+        assertThat(formatted).contains("refused \\u200e \\u200f \\u061c")
+    }
+
+    @Test
+    fun `characters that rewrite a line or a terminal in the thread and logger names are escaped`() {
+
+        val forged = "worker\u001b[2J\rforged"
+        val entry = LogEntry(loggerName = forged, message = "message", threadName = forged, timestamp = Instant.fromEpochSeconds(0), error = null, level = LoggingLevel.INFO, context = LoggingContext.Empty)
+
+        val formatted = DefaultFormatToString(entry)
+
+        assertThat(formatted).doesNotContain("\u001b")
+        assertThat(formatted).doesNotContain("\r")
+        assertThat(formatted).contains("(worker\\u001b[2J\\u000dforged) - worker\\u001b[2J\\u000dforged:")
+    }
+
+    @Test
     fun `a stack trace printed with CRLF line endings`() {
 
         val formatted = DefaultFormatToString(entry(message = "failed", error = PrintedWithCrlf()))

@@ -1,20 +1,26 @@
 package sollecitom.libs.swissknife.core.domain.lifecycle
 
+import assertk.assertFailure
 import assertk.assertThat
+import assertk.assertions.containsExactly
 import assertk.assertions.isEqualTo
 import assertk.assertions.isFalse
+import assertk.assertions.isInstanceOf
 import assertk.assertions.isNotEqualTo
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.TestInstance
 import org.junit.jupiter.api.TestInstance.Lifecycle.PER_CLASS
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.MethodSource
+import sollecitom.libs.swissknife.kotlin.failure.policy.catchingFailures
 import sollecitom.libs.swissknife.test.utils.params.TestArgument
 import sollecitom.libs.swissknife.test.utils.params.parameterizedTestArguments
 import sollecitom.libs.swissknife.test.utils.assertions.failedThrowing
 import java.util.concurrent.CompletableFuture
+import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit.SECONDS
+import kotlin.concurrent.thread
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.microseconds
 import kotlin.time.Duration.Companion.milliseconds
@@ -100,6 +106,56 @@ class ProcessHalterTests {
 
         assertThat(forced.isDone).isFalse()
     }
+
+    @Test
+    fun `halting when logging the reason fails`() {
+
+        val exitStatus = CompletableFuture<Int>()
+        val forcedStatus = CompletableFuture<Int>()
+        val halter = ProcessHalter(exit = { exitStatus.complete(it) }, forceHalt = { forcedStatus.complete(it) }, shutdownGracePeriod = 1.milliseconds, logHalt = { throw IllegalStateException("the log sink is broken") }, startThread = ::platformThread)
+
+        val attempt = catchingFailures { halter.halt(IllegalStateException("Corrupted data")) }
+
+        assertThat(attempt).failedThrowing<IllegalStateException>()
+        assertThat(exitStatus.get(5, SECONDS)).isEqualTo(1)
+        assertThat(forcedStatus.get(5, SECONDS)).isEqualTo(1)
+    }
+
+    @Test
+    fun `the deadline starts before the reason is logged`() {
+
+        val steps = ConcurrentLinkedQueue<String>()
+        val halter = ProcessHalter(exit = {}, forceHalt = {}, shutdownGracePeriod = 1.minutes, logHalt = { steps.add("log") }, startThread = { name, _, _ -> steps.add(name) })
+
+        halter.halt(IllegalStateException("Corrupted data"))
+
+        assertThat(steps.toList()).containsExactly(ProcessHalter.DEADLINE_THREAD_NAME, "log", ProcessHalter.EXIT_THREAD_NAME)
+    }
+
+    @Test
+    fun `halting when the deadline thread can't start`() {
+
+        var forcedStatus: Int? = null
+        val halter = ProcessHalter(exit = {}, forceHalt = { forcedStatus = it }, shutdownGracePeriod = 1.minutes, logHalt = {}, startThread = { _, _, _ -> throw OutOfMemoryError("unable to create native thread") })
+
+        assertFailure { halter.halt(IllegalStateException("Corrupted data")) }.isInstanceOf<OutOfMemoryError>()
+        assertThat(forcedStatus).isEqualTo(1)
+    }
+
+    @Test
+    fun `an interrupted deadline still forces the halt`() {
+
+        val deadline = CompletableFuture<Thread>()
+        val forcedStatus = CompletableFuture<Int>()
+        val halter = ProcessHalter(exit = {}, forceHalt = { forcedStatus.complete(it) }, shutdownGracePeriod = 1.minutes, logHalt = {}, startThread = { name, isDaemon, body -> platformThread(name, isDaemon, body).also { if (name == ProcessHalter.DEADLINE_THREAD_NAME) deadline.complete(it) } })
+
+        halter.halt(IllegalStateException("Corrupted data"))
+        deadline.get(5, SECONDS).interrupt()
+
+        assertThat(forcedStatus.get(5, SECONDS)).isEqualTo(1)
+    }
+
+    private fun platformThread(name: String, isDaemon: Boolean, body: () -> Unit): Thread = thread(name = name, isDaemon = isDaemon, block = body)
 
     private class UnreadableMessage : RuntimeException() {
 

@@ -12,7 +12,7 @@ object DefaultFormatToString : FormatLogEntry<String> {
 
     override fun invoke(entry: LogEntry): String {
         val errorStackTrace = entry.error?.stackTraceText()?.withUnixLineEndings()
-        return "[${entry.level.formatted()}] ${entry.timestamp} (${entry.threadName}) - ${entry.loggerName}: ${entry.message.withinOneEntry()} ${entry.context.formatted()}${errorStackTrace?.let { "\n${it.escaped().prependIndent()}" } ?: ""}"
+        return "[${entry.level.formatted()}] ${entry.timestamp} (${entry.threadName.escaped()}) - ${entry.loggerName.escaped()}: ${entry.message.withinOneEntry()} ${entry.context.formatted()}${errorStackTrace?.let { "\n${it.escaped().prependIndent()}" } ?: ""}"
     }
 
     // A message can carry untrusted text: later lines are indented so none can pass for a new entry, and characters that rewrite a terminal or a line are escaped first.
@@ -24,8 +24,8 @@ object DefaultFormatToString : FormatLogEntry<String> {
     // A failure's text can carry untrusted content too, such as what a parser refused, so it's escaped the same way.
     private fun String.escaped(): String = replace(rewritingCharacters) { "\\u%04x".format(it.value[0].code) }
 
-    // Control characters (C0 and C1) other than a line break or a tab, the line and paragraph separators, and the bidirectional overrides and isolates.
-    private val rewritingCharacters = Regex("[\\p{Cc}\\p{Zl}\\p{Zp}\\u202A-\\u202E\\u2066-\\u2069&&[^\\n\\t]]")
+    // Control characters (C0 and C1) other than a line break or a tab, the line and paragraph separators, the bidirectional marks, and the bidirectional overrides and isolates.
+    private val rewritingCharacters = Regex("[\\p{Cc}\\p{Zl}\\p{Zp}\\u200E\\u200F\\u061C\\u202A-\\u202E\\u2066-\\u2069&&[^\\n\\t]]")
 
     private fun LoggingContext.formatted(): String {
 

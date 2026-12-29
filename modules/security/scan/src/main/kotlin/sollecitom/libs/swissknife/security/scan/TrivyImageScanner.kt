@@ -206,7 +206,8 @@ object TrivyImageScanner {
         !output.contains("unable to find the specified image") &&
             !output.contains("tarball must contain only a single image")
 
-    private fun failureSummary(failed: Attempt.Failed) = failed.output.lastMeaningfulLine() ?: "no Trivy output; ${failed.cause.javaClass.simpleName}: ${failed.cause.description().take(200)}"
+    // A cause without a message reads as its class alone, as description() falls back to the class name.
+    private fun failureSummary(failed: Attempt.Failed) = failed.output.lastMeaningfulLine() ?: "no Trivy output; ${failed.cause.javaClass.simpleName}" + (failed.cause.description().takeUnless { it == failed.cause.javaClass.name }?.let { ": ${it.take(200)}" } ?: "")
 
     private fun String.lastMeaningfulLine() = lineSequence().map(String::trim).filter(String::isNotEmpty).let { lines -> lines.lastOrNull { "FATAL" in it } ?: lines.lastOrNull() }?.take(200)
 
