@@ -16,11 +16,13 @@ dependencies {
     api(projects.readinessDomain)
     api(projects.serviceReadinessHttp4k)
     api(projects.webApiDomain)
+    api(projects.webApiJsonSerialization)
 
     implementation(libs.http4k.server.jetty)
     implementation(libs.prometheus.metrics.exposition.textformats)
     implementation(projects.kotlinExtensions)
     implementation(projects.lensCorrelationExtensions)
+    implementation(projects.kotlinFailurePolicy)
 
     testImplementation(projects.testUtils)
     testImplementation(projects.loggerTestUtils)

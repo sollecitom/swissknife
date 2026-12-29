@@ -14,6 +14,13 @@ import org.http4k.server.asServer
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.TestInstance
 import org.junit.jupiter.api.TestInstance.Lifecycle.PER_CLASS
+import org.json.JSONObject
+import sollecitom.libs.swissknife.web.api.domain.failure.http.ServerFailed
+import sollecitom.libs.swissknife.web.api.json.serialization.jsonSerde
+import sollecitom.libs.swissknife.web.api.domain.failure.HttpFailure
+import sollecitom.libs.swissknife.web.api.utils.APPLICATION_PROBLEM_JSON
+import sollecitom.libs.swissknife.web.api.utils.receivedFailure
+import org.http4k.core.ContentType
 import sollecitom.libs.swissknife.logger.core.LogEntry
 import sollecitom.libs.swissknife.logger.test.utils.hasMessagesContaining
 import sollecitom.libs.swissknife.logger.test.utils.withCapturedLogsOf
@@ -46,19 +53,20 @@ class CatchAndLogErrorsRequestFilterTests {
     }
 
     @Test
-    fun `a handler failing with a plain error gets the fixed answer`() {
+    fun `a handler failing with a plain error gets the server failure, which may have applied`() {
 
         val handler = ServerFilters.catchAndLogErrors.then { throw AssertionError("a broken invariant") }
 
         val (response, logs) = withCapturedLogsOf(CatchAndLogErrorsRequestFilter) { handler(Request(POST, "/things/42")) }
 
         assertThat(response.status).isEqualTo(Status.INTERNAL_SERVER_ERROR)
-        assertThat(response.bodyString()).isEqualTo("Something went wrong on the server.")
+        assertThat(response.header("Content-Type")).isEqualTo(ContentType.APPLICATION_PROBLEM_JSON.toHeaderValue())
+        assertThat(response.receivedFailure(HttpFailure.jsonSerde).failure).isEqualTo(ServerFailed)
         assertThat(logs).hasMessagesContaining("POST /things/42")
     }
 
     @Test
-    fun `a handler interrupted while serving a request over Jetty gets the fixed answer`() {
+    fun `a handler interrupted while serving a request over Jetty gets the server failure`() {
 
         val server = ServerFilters.catchAndLogErrors.then { throw InterruptedException("interrupted while handling") }.asServer(Jetty(0)).start()
 
@@ -67,7 +75,7 @@ class CatchAndLogErrorsRequestFilterTests {
         }
 
         assertThat(response.statusCode()).isEqualTo(500)
-        assertThat(response.body()).isEqualTo("Something went wrong on the server.")
+        assertThat(HttpFailure.jsonSerde.deserialize(JSONObject(response.body()))).isEqualTo(ServerFailed)
     }
 }
 

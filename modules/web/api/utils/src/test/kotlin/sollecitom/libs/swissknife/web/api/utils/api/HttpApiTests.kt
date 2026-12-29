@@ -20,6 +20,12 @@ import sollecitom.libs.swissknife.http4k.utils.bytes
 import sollecitom.libs.swissknife.test.utils.params.TestArgument
 import sollecitom.libs.swissknife.test.utils.params.parameterizedTestArguments
 import sollecitom.libs.swissknife.web.api.utils.filters.catchAndLogErrors
+import sollecitom.libs.swissknife.web.api.domain.failure.HttpFailure
+import sollecitom.libs.swissknife.web.api.domain.failure.http.RequestBodyTimedOut
+import sollecitom.libs.swissknife.web.api.domain.failure.http.RequestBodyUnreadable
+import sollecitom.libs.swissknife.web.api.json.serialization.jsonSerde
+import sollecitom.libs.swissknife.web.api.utils.APPLICATION_PROBLEM_JSON
+import sollecitom.libs.swissknife.web.api.utils.receivedFailure
 import java.io.BufferedReader
 import java.io.IOException
 import java.io.InputStream
@@ -132,6 +138,7 @@ class HttpApiTests {
             val response = send(headers = "Content-Length: ${maximumSize + 1}", body = ByteArray(0))
 
             assertThat(response.status).isEqualTo(413)
+            assertThat(response.contentType).isEqualTo(ContentType.APPLICATION_PROBLEM_JSON.toHeaderValue())
             assertThat(statusesSeenByResponseFilter.toList()).containsExactly(Status.REQUEST_ENTITY_TOO_LARGE)
             assertThat(bodiesSeenByFilter).isEmpty()
             assertThat(receivedBodies).isEmpty()
@@ -156,7 +163,7 @@ class HttpApiTests {
             val response = send(headers = "Content-Length: 100", body = ByteArray(10) { 'a'.code.toByte() })
 
             assertThat(response.status).isEqualTo(400)
-            assertThat(response.contentType).isEqualTo(ContentType.TEXT_PLAIN.toHeaderValue())
+            assertThat(response.contentType).isEqualTo(ContentType.APPLICATION_PROBLEM_JSON.toHeaderValue())
             assertThat(receivedBodies).isEmpty()
         }
 
@@ -169,7 +176,8 @@ class HttpApiTests {
 
             assertThat(response.status).isEqualTo(Status.BAD_REQUEST)
             assertThat(statusesSeenByResponseFilter.toList()).containsExactly(Status.BAD_REQUEST)
-            assertThat(response.header("Content-Type")).isEqualTo(ContentType.TEXT_PLAIN.toHeaderValue())
+            assertThat(response.header("Content-Type")).isEqualTo(ContentType.APPLICATION_PROBLEM_JSON.toHeaderValue())
+            assertThat(response.receivedFailure(HttpFailure.jsonSerde).failure).isEqualTo(RequestBodyUnreadable)
             assertThat(receivedBodies).isEmpty()
         }
 
@@ -181,6 +189,7 @@ class HttpApiTests {
             val response = api(request)
 
             assertThat(response.status).isEqualTo(Status.REQUEST_TIMEOUT)
+            assertThat(response.receivedFailure(HttpFailure.jsonSerde).failure).isEqualTo(RequestBodyTimedOut)
             assertThat(receivedBodies).isEmpty()
         }
 
