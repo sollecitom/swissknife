@@ -1,13 +1,13 @@
 package sollecitom.libs.swissknife.messaging.domain.topic
 
+import assertk.all
 import assertk.assertThat
+import assertk.assertions.contains
 import assertk.assertions.isEqualTo
-import assertk.assertions.isFalse
 import assertk.assertions.isFailure
 import assertk.assertions.isInstanceOf
 import assertk.assertions.isNotEqualTo
 import assertk.assertions.isNotNull
-import assertk.assertions.isTrue
 import sollecitom.libs.swissknife.core.domain.text.Name
 import sollecitom.libs.swissknife.kotlin.extensions.throwables.catchingFailures
 import org.junit.jupiter.api.Nested
@@ -28,7 +28,7 @@ class TopicTests {
             val name = Name("orders")
             val topic = Topic.persistent(name)
 
-            assertThat(topic.persistent).isTrue()
+            assertThat(topic.kind).isEqualTo(Topic.Kind.Persistent)
             assertThat(topic.name).isEqualTo(name)
             assertThat(topic.namespace).isEqualTo(Topic.Namespace.default)
         }
@@ -40,7 +40,7 @@ class TopicTests {
             val namespace = Topic.Namespace(Name("my-tenant"), Name("my-namespace"))
             val topic = Topic.persistent(name, namespace)
 
-            assertThat(topic.persistent).isTrue()
+            assertThat(topic.kind).isEqualTo(Topic.Kind.Persistent)
             assertThat(topic.namespace).isEqualTo(namespace)
         }
 
@@ -82,7 +82,7 @@ class TopicTests {
             val name = Name("events")
             val topic = Topic.nonPersistent(name)
 
-            assertThat(topic.persistent).isFalse()
+            assertThat(topic.kind).isEqualTo(Topic.Kind.NonPersistent)
             assertThat(topic.name).isEqualTo(name)
         }
 
@@ -106,7 +106,7 @@ class TopicTests {
 
             val topic = Topic.parse(rawTopic)
 
-            assertThat(topic.persistent).isTrue()
+            assertThat(topic.kind).isEqualTo(Topic.Kind.Persistent)
             assertThat(topic.name).isEqualTo(Name("my-topic"))
             assertThat(topic.namespace).isNotNull()
             assertThat(topic.namespace.tenant).isEqualTo(Name("my-tenant"))
@@ -120,8 +120,36 @@ class TopicTests {
 
             val topic = Topic.parse(rawTopic)
 
-            assertThat(topic.persistent).isFalse()
+            assertThat(topic.kind).isEqualTo(Topic.Kind.NonPersistent)
             assertThat(topic.name).isEqualTo(Name("my-topic"))
+        }
+
+        @Test
+        fun `parsing a scalable topic`() {
+
+            val topic = Topic.parse("topic://my-tenant/my-namespace/my-topic")
+
+            assertThat(topic).isEqualTo(Topic.scalable(Name("my-topic"), Topic.Namespace(Name("my-tenant"), Name("my-namespace"))))
+            assertThat(topic.kind).isEqualTo(Topic.Kind.Scalable)
+            assertThat(topic.fullName).isEqualTo(Name("topic://my-tenant/my-namespace/my-topic"))
+        }
+
+        @Test
+        fun `a topic of an unknown kind is refused, naming the known protocols`() {
+
+            val result = catchingFailures { Topic.of(Name("unknown"), name = Name("test")) }
+
+            assertThat(result).isFailure().isInstanceOf<IllegalStateException>().transform { it.message }.isNotNull().all {
+                contains("'persistent'")
+                contains("'non-persistent'")
+                contains("'topic'")
+            }
+        }
+
+        @Test
+        fun `topics of different kinds with the same namespace and name differ`() {
+
+            assertThat(Topic.scalable(Name("orders"))).isNotEqualTo(Topic.persistent(Name("orders")))
         }
 
         @Test
@@ -184,17 +212,17 @@ class TopicTests {
         @Test
         fun `creating a topic with persistent protocol name`() {
 
-            val topic = Topic.of(Topic.Persistent.protocol, name = Name("test"))
+            val topic = Topic.of(Topic.Kind.Persistent.protocol, name = Name("test"))
 
-            assertThat(topic.persistent).isTrue()
+            assertThat(topic.kind).isEqualTo(Topic.Kind.Persistent)
         }
 
         @Test
         fun `creating a topic with non-persistent protocol name`() {
 
-            val topic = Topic.of(Topic.NonPersistent.protocol, name = Name("test"))
+            val topic = Topic.of(Topic.Kind.NonPersistent.protocol, name = Name("test"))
 
-            assertThat(topic.persistent).isFalse()
+            assertThat(topic.kind).isEqualTo(Topic.Kind.NonPersistent)
         }
 
         @Test

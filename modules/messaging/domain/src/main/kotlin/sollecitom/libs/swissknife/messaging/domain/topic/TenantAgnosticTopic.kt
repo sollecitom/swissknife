@@ -3,26 +3,30 @@ package sollecitom.libs.swissknife.messaging.domain.topic
 import sollecitom.libs.swissknife.core.domain.text.Name
 import java.util.regex.Pattern
 
-/** A topic template without a tenant. Use [withTenant] to bind it to a specific tenant. */
-data class TenantAgnosticTopic(val name: Name, val namespaceName: Name, val persistent: Boolean) {
+/** A topic template without a tenant. Use [withTenant] to bind it to a specific tenant. Equal when its name, namespace name and kind are. */
+class TenantAgnosticTopic(val name: Name, val namespaceName: Name, val kind: Topic.Kind) {
 
-    val protocol: Name get() = if (persistent) Topic.Persistent.protocol else Topic.NonPersistent.protocol
+    val protocol: Name get() = kind.protocol
     val fullName: Name = fullRawName(protocol, namespaceName, name)
 
-    fun withTenant(tenant: Name): Topic = when (persistent) {
-        true -> Topic.Persistent(Topic.Namespace(tenant, namespaceName), name)
-        false -> Topic.NonPersistent(Topic.Namespace(tenant, namespaceName), name)
-    }
+    fun withTenant(tenant: Name): Topic = Topic.of(kind, Topic.Namespace(tenant, namespaceName), name)
+
+    override fun equals(other: Any?) = this === other || other is TenantAgnosticTopic && name == other.name && namespaceName == other.namespaceName && kind == other.kind
+
+    override fun hashCode() = 31 * (31 * name.hashCode() + namespaceName.hashCode()) + kind.hashCode()
+
+    override fun toString() = fullName.value
 
     companion object {
 
         private const val EXPECTED_PARTS_COUNT = 4
-        private const val PROTOCOL_GROUP = "(persistent|non-persistent)"
+        private val PROTOCOL_GROUP = Topic.Kind.known.joinToString(separator = "|", prefix = "(", postfix = ")") { it.protocol.value }
         private const val NAMESPACE_GROUP = "([\\w.=:\\-]+)"
         private const val NAME_GROUP = "([\\w.=:\\-]+)"
-        private const val PATTERN = "$PROTOCOL_GROUP://$NAMESPACE_GROUP/$NAME_GROUP"
+        private val PATTERN = "$PROTOCOL_GROUP://$NAMESPACE_GROUP/$NAME_GROUP"
         private val compiled by lazy { Pattern.compile(PATTERN) }
 
+        /** Parses `<protocol>://<namespace>/<name>`. Refuses a protocol no known kind has, and anything else that doesn't match. */
         fun parse(rawTopic: String): TenantAgnosticTopic {
 
             require(rawTopic.split(Topic.SEPARATOR).size <= EXPECTED_PARTS_COUNT) { "Invalid topic. Maximum $EXPECTED_PARTS_COUNT parts are expected." }
@@ -30,22 +34,14 @@ data class TenantAgnosticTopic(val name: Name, val namespaceName: Name, val pers
             if (!matcher.matches()) {
                 error("Topic format '$rawTopic' does not match the expected pattern $PATTERN")
             }
-            val protocol = matcher.group(1)?.let(::Name) ?: Topic.Persistent.protocol
+            val kind = Topic.Kind.withProtocol(matcher.group(1).let(::Name))
             val namespaceName = matcher.group(2).let(::Name)
             val topicName = matcher.group(3).let(::Name)
-            return of(protocol, namespaceName, topicName)
+            return TenantAgnosticTopic(topicName, namespaceName, kind)
         }
 
-        fun of(protocol: Name, namespaceName: Name, name: Name): TenantAgnosticTopic = when (protocol) {
-            Topic.Persistent.protocol -> of(true, namespaceName, name)
-            Topic.NonPersistent.protocol -> of(false, namespaceName, name)
-            else -> error("Unknown topic protocol ${protocol.value}")
-        }
-
-        fun of(persistent: Boolean, namespaceName: Name, name: Name): TenantAgnosticTopic = when (persistent) {
-            true -> persistent(namespaceName, name)
-            false -> nonPersistent(namespaceName, name)
-        }
+        /** The template of the kind whose protocol is [protocol]. Refuses a protocol no known kind has. */
+        fun of(protocol: Name, namespaceName: Name, name: Name): TenantAgnosticTopic = TenantAgnosticTopic(name, namespaceName, Topic.Kind.withProtocol(protocol))
 
         fun fullRawName(protocol: Name, namespace: Name, name: Name): Name = buildString {
             append(protocol.value).append("://")
@@ -53,8 +49,10 @@ data class TenantAgnosticTopic(val name: Name, val namespaceName: Name, val pers
             append(name.value)
         }.let(::Name)
 
-        fun persistent(namespaceName: Name, name: Name): TenantAgnosticTopic = TenantAgnosticTopic(name, namespaceName, true)
+        fun persistent(namespaceName: Name, name: Name): TenantAgnosticTopic = TenantAgnosticTopic(name, namespaceName, Topic.Kind.Persistent)
 
-        fun nonPersistent(namespaceName: Name, name: Name): TenantAgnosticTopic = TenantAgnosticTopic(name, namespaceName, false)
+        fun nonPersistent(namespaceName: Name, name: Name): TenantAgnosticTopic = TenantAgnosticTopic(name, namespaceName, Topic.Kind.NonPersistent)
+
+        fun scalable(namespaceName: Name, name: Name): TenantAgnosticTopic = TenantAgnosticTopic(name, namespaceName, Topic.Kind.Scalable)
     }
 }

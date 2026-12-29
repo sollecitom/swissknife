@@ -2,11 +2,9 @@ package sollecitom.libs.swissknife.messaging.domain.topic
 
 import assertk.assertThat
 import assertk.assertions.isEqualTo
-import assertk.assertions.isFalse
 import assertk.assertions.isFailure
 import assertk.assertions.isInstanceOf
 import assertk.assertions.isNotNull
-import assertk.assertions.isTrue
 import sollecitom.libs.swissknife.core.domain.text.Name
 import org.junit.jupiter.api.Nested
 import org.junit.jupiter.api.Test
@@ -25,7 +23,7 @@ class TenantAgnosticTopicTests {
 
             val topic = TenantAgnosticTopic.persistent(Name("my-namespace"), Name("my-topic"))
 
-            assertThat(topic.persistent).isTrue()
+            assertThat(topic.kind).isEqualTo(Topic.Kind.Persistent)
             assertThat(topic.name).isEqualTo(Name("my-topic"))
             assertThat(topic.namespaceName).isEqualTo(Name("my-namespace"))
         }
@@ -35,7 +33,7 @@ class TenantAgnosticTopicTests {
 
             val topic = TenantAgnosticTopic.nonPersistent(Name("my-namespace"), Name("my-topic"))
 
-            assertThat(topic.persistent).isFalse()
+            assertThat(topic.kind).isEqualTo(Topic.Kind.NonPersistent)
         }
 
         @Test
@@ -67,7 +65,7 @@ class TenantAgnosticTopicTests {
 
             val topic = agnosticTopic.withTenant(tenant)
 
-            assertThat(topic.persistent).isTrue()
+            assertThat(topic.kind).isEqualTo(Topic.Kind.Persistent)
             assertThat(topic.name).isEqualTo(Name("orders"))
             assertThat(topic.namespace).isNotNull()
             assertThat(topic.namespace.tenant).isEqualTo(tenant)
@@ -82,7 +80,23 @@ class TenantAgnosticTopicTests {
 
             val topic = agnosticTopic.withTenant(tenant)
 
-            assertThat(topic.persistent).isFalse()
+            assertThat(topic.kind).isEqualTo(Topic.Kind.NonPersistent)
+        }
+
+        @Test
+        fun `adding a tenant to a scalable topic`() {
+
+            val topic = TenantAgnosticTopic.scalable(Name("ns1"), Name("orders")).withTenant(Name("tenant-c"))
+
+            assertThat(topic).isEqualTo(Topic.scalable(Name("orders"), Topic.Namespace(Name("tenant-c"), Name("ns1"))))
+        }
+
+        @Test
+        fun `parsing a scalable tenant-agnostic topic`() {
+
+            val topic = TenantAgnosticTopic.parse("topic://ns1/orders")
+
+            assertThat(topic).isEqualTo(TenantAgnosticTopic.scalable(Name("ns1"), Name("orders")))
         }
     }
 
@@ -97,7 +111,7 @@ class TenantAgnosticTopicTests {
 
             val topic = TenantAgnosticTopic.parse(rawTopic)
 
-            assertThat(topic.persistent).isTrue()
+            assertThat(topic.kind).isEqualTo(Topic.Kind.Persistent)
             assertThat(topic.namespaceName).isEqualTo(Name("my-namespace"))
             assertThat(topic.name).isEqualTo(Name("my-topic"))
         }
@@ -109,7 +123,7 @@ class TenantAgnosticTopicTests {
 
             val topic = TenantAgnosticTopic.parse(rawTopic)
 
-            assertThat(topic.persistent).isFalse()
+            assertThat(topic.kind).isEqualTo(Topic.Kind.NonPersistent)
         }
 
         @Test
