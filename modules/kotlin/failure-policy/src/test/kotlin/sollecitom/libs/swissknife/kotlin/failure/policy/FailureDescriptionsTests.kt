@@ -42,18 +42,30 @@ class FailureDescriptionsTests {
     fun `describing a failure whose message reading is interrupted`() {
 
         val description = InterruptedMessage().description()
+        val interruptFlagSet = Thread.interrupted()
 
         assertThat(description).isEqualTo(InterruptedMessage::class.java.name)
-        assertThat(Thread.interrupted()).isTrue()
+        assertThat(interruptFlagSet).isTrue()
     }
 
     @Test
     fun `the stack trace of a failure whose text reading is interrupted`() {
 
         val text = InterruptedMessage().stackTraceText()
+        val interruptFlagSet = Thread.interrupted()
 
         assertThat(text).startsWith(InterruptedMessage::class.java.name)
-        assertThat(Thread.interrupted()).isTrue()
+        assertThat(interruptFlagSet).isTrue()
+    }
+
+    @Test
+    fun `the stack trace of a failure whose frames reading is interrupted`() {
+
+        val text = InterruptedFrames().stackTraceText()
+        val interruptFlagSet = Thread.interrupted()
+
+        assertThat(text).isEqualTo(InterruptedFrames::class.java.name)
+        assertThat(interruptFlagSet).isTrue()
     }
 
     @Test
@@ -130,6 +142,14 @@ class FailureDescriptionsTests {
     private class UnreadableMessage : RuntimeException() {
 
         override val message: String get() = error("can't read the message")
+    }
+
+    // Its text can't be printed, and reading its frames is interrupted.
+    private class InterruptedFrames : RuntimeException() {
+
+        override val message: String get() = error("can't read the message")
+
+        override fun getStackTrace(): Array<StackTraceElement> = throw InterruptedException("interrupted while reading the frames")
     }
 
     private class UnreadableEverything : RuntimeException() {
