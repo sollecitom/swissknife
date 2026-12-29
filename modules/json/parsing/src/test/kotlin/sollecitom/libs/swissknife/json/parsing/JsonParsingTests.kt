@@ -232,7 +232,45 @@ class JsonParsingTests {
 
             val outcome = JSONArray.attemptToParse("""{"a":"b"}""")
 
-            assertThat(outcome).isInstanceOf<JsonParsing.Malformed>()
+            assertThat(outcome).isInstanceOf<JsonParsing.Malformed>().prop(JsonParsing.Malformed::kind).isEqualTo(JsonParsing.Malformed.Kind.NotAnArray)
+        }
+
+        @Test
+        fun `attempting to parse bytes that are a JSON object`() {
+
+            val outcome = JSONObject.attemptToParse("""{"a":"b"}""".encodeToByteArray())
+
+            assertThat(outcome).isInstanceOf<JsonParsing.Parsed<JSONObject>>().prop(JsonParsing.Parsed<JSONObject>::value).transform { it.getString("a") }.isEqualTo("b")
+        }
+
+        @Test
+        fun `each way of falling short has its kind`() {
+
+            val bytesAndKinds = listOf(
+                byteArrayOf(0x7b, 0xc3.toByte(), 0x28, 0x7d) to JsonParsing.Malformed.Kind.NotUtf8,
+                "plain text".encodeToByteArray() to JsonParsing.Malformed.Kind.NotJson,
+                """{"a":"b"} trailing""".encodeToByteArray() to JsonParsing.Malformed.Kind.NotJson,
+                """{"a":"b",}""".encodeToByteArray() to JsonParsing.Malformed.Kind.NotJson,
+                """{"a":"b"""".encodeToByteArray() to JsonParsing.Malformed.Kind.NotJson,
+                "".encodeToByteArray() to JsonParsing.Malformed.Kind.NotJson,
+                nestedObject(JsonParsing.MAX_NESTING_DEPTH + 1).encodeToByteArray() to JsonParsing.Malformed.Kind.LimitExceeded,
+                """{"a":${"1".repeat(JsonParsing.MAX_NUMBER_LENGTH + 1)}}""".encodeToByteArray() to JsonParsing.Malformed.Kind.LimitExceeded,
+                """{"a":1e${JsonParsing.MAX_EXPONENT_MAGNITUDE + 1}}""".encodeToByteArray() to JsonParsing.Malformed.Kind.LimitExceeded,
+                """{"a":1,"a":2}""".encodeToByteArray() to JsonParsing.Malformed.Kind.RefusedByPolicy,
+                """{"a":"\ud800"}""".encodeToByteArray() to JsonParsing.Malformed.Kind.RefusedByPolicy,
+                """["a"]""".encodeToByteArray() to JsonParsing.Malformed.Kind.NotAnObject,
+                "42".encodeToByteArray() to JsonParsing.Malformed.Kind.NotAnObject,
+            )
+
+            bytesAndKinds.forEach { (bytes, kind) -> assertThat(JSONObject.attemptToParse(bytes)).isInstanceOf<JsonParsing.Malformed>().prop(JsonParsing.Malformed::kind).isEqualTo(kind) }
+        }
+
+        @Test
+        fun `a string over the limit is a limit exceeded`() {
+
+            val outcome = JSONObject.attemptToParse("""{"a":"${"x".repeat(JsonParsing.MAX_STRING_LENGTH + 1)}"}""")
+
+            assertThat(outcome).isInstanceOf<JsonParsing.Malformed>().prop(JsonParsing.Malformed::kind).isEqualTo(JsonParsing.Malformed.Kind.LimitExceeded)
         }
     }
 

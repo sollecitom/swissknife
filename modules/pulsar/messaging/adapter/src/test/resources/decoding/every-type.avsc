@@ -1,0 +1,24 @@
+{
+  "type": "record",
+  "name": "EveryType",
+  "namespace": "sollecitom.decoding.test",
+  "fields": [
+    {"name": "flag", "type": "boolean"},
+    {"name": "count", "type": "int"},
+    {"name": "total", "type": "long"},
+    {"name": "ratio", "type": "float"},
+    {"name": "precise", "type": "double"},
+    {"name": "payload", "type": "bytes"},
+    {"name": "name", "type": "string"},
+    {"name": "colour", "type": {"type": "enum", "name": "Colour", "symbols": ["RED", "GREEN", "BLUE"]}},
+    {"name": "digest", "type": {"type": "fixed", "name": "Digest", "size": 4}},
+    {"name": "numbers", "type": {"type": "array", "items": "int"}},
+    {"name": "labels", "type": {"type": "map", "values": "string"}},
+    {"name": "choice", "type": ["null", "string", "long"]},
+    {"name": "nothing", "type": "null"},
+    {"name": "nested", "type": {"type": "record", "name": "Nested", "fields": [{"name": "id", "type": "string"}, {"name": "at", "type": {"type": "long", "logicalType": "timestamp-millis"}}]}},
+    {"name": "children", "type": {"type": "array", "items": "Nested"}},
+    {"name": "amount", "type": {"type": "bytes", "logicalType": "decimal", "precision": 12, "scale": 2}},
+    {"name": "day", "type": {"type": "int", "logicalType": "date"}}
+  ]
+}

@@ -253,6 +253,8 @@ class SegmentPositionCodecTests {
                     is MessageIdReading.Unrecognised -> assertThat(SegmentPositionCodec.write(reading.id)).isEqualTo(input)
                     is MessageIdReading.Refused -> {
                         assertThat(reading.reason.none(Char::isISOControl)).isTrue()
+                        assertThat(reading.reason.none { Character.getType(it) == Character.FORMAT.toInt() }).isTrue()
+                        assertThat(reading.reason.none(Char::isSurrogate)).isTrue()
                         assertThat(reading.reason.length).isLessThanOrEqualTo(longestSafeReason(input))
                     }
                 }
@@ -284,6 +286,8 @@ class SegmentPositionCodecTests {
         private fun reportingSeedOnFailure(test: () -> Unit) = try {
             test()
         } catch (failure: AssertionError) {
+            throw AssertionError("Fuzzing failed with seed $seed; rerun it with -D$FUZZ_SEED_PROPERTY=$seed", failure)
+        } catch (failure: Exception) {
             throw AssertionError("Fuzzing failed with seed $seed; rerun it with -D$FUZZ_SEED_PROPERTY=$seed", failure)
         }
 

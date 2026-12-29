@@ -1,3 +1,3 @@
 # Pulsar Avro Serialization
 
-Pulsar Avro schema integration: `AvroReader`, `AvroWriter`, `GenericAvroReader`, `GenericAvroWriter`, and multi-version generic reader support for schema evolution in Pulsar.
+Pulsar schemas for an `AvroSerde`. `asPulsarSchema()` gives the Pulsar client schema in use today, which reads each message with the schema version it was written with, resolved against the serde's schema. The `v5` package holds the schemas for Pulsar's v5 client, which the messaging adapter moves to: `v5.asPulsarSchema()` is what a producer writes with (the serde's schema as Avro, with no properties), and `v5.valueResolution()` reads a value's bytes with its writer's schema resolved against the serde's, as a consumer does once Pulsar has decoded the message under `autoConsume()`.

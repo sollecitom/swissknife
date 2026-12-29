@@ -26,10 +26,32 @@ sealed interface JsonParsing<out VALUE : Any> {
     /** The text was standard JSON of the expected kind. */
     class Parsed<out VALUE : Any>(val value: VALUE) : JsonParsing<VALUE>
 
-    /** The text wasn't standard JSON of the expected kind, for the [reason] given. */
-    class Malformed(val reason: String) : JsonParsing<Nothing> {
+    /** The text wasn't standard JSON of the expected kind: [kind] says how, for code that branches on it, and [reason] describes it, never repeating the text. */
+    class Malformed(val kind: Kind, val reason: String) : JsonParsing<Nothing> {
 
         override fun toString() = reason
+
+        /** How the text fell short. A later version may add kinds: a `when` over them without an `else` then stops compiling, which is the signal to decide what the new kind means. */
+        sealed interface Kind {
+
+            /** The bytes aren't UTF-8. */
+            data object NotUtf8 : Kind
+
+            /** The text breaks the JSON grammar: content after the value, comments, single quotes, unquoted names or values, trailing commas, numbers in other notations, raw control characters, undefined escapes, or no value at all. */
+            data object NotJson : Kind
+
+            /** The text is JSON, but over a limit: nesting, a string's or a number's length, or an exponent. */
+            data object LimitExceeded : Kind
+
+            /** The text is JSON this parser refuses on policy: a repeated name or a lone surrogate. */
+            data object RefusedByPolicy : Kind
+
+            /** The text is JSON, but its value isn't an object. */
+            data object NotAnObject : Kind
+
+            /** The text is JSON, but its value isn't an array. */
+            data object NotAnArray : Kind
+        }
     }
 
     companion object {
@@ -66,6 +88,9 @@ companion fun JSONObject.parseLeadingValue(text: String): JSONObject = text.stan
 /** Parses [text] as one JSON object, as [JSONObject.parse] does, telling whether it was one. */
 companion fun JSONObject.attemptToParse(text: String): JsonParsing<JSONObject> = parsing { JSONObject.parse(text) }
 
+/** Parses [bytes] as one JSON object in UTF-8, as [JSONObject.parse] does for bytes, telling whether they were one. */
+companion fun JSONObject.attemptToParse(bytes: ByteArray): JsonParsing<JSONObject> = parsing { JSONObject.parse(bytes) }
+
 /** Parses [text] as one JSON array, as [JSONArray.parse] does, telling whether it was one. */
 @JvmName("attemptToParseArray")
 companion fun JSONArray.attemptToParse(text: String): JsonParsing<JSONArray> = parsing { JSONArray.parse(text) }
@@ -73,17 +98,20 @@ companion fun JSONArray.attemptToParse(text: String): JsonParsing<JSONArray> = p
 private val strictly = JSONParserConfiguration().withStrictMode()
 private val maxExponentMagnitude = JsonParsing.MAX_EXPONENT_MAGNITUDE.toBigInteger()
 
+/* A refusal that knows its kind. It's still a JSONException, so the throwing factories' callers see no change. */
+private class MalformedJson(val kind: JsonParsing.Malformed.Kind, message: String, cause: Throwable? = null) : JSONException(message, cause)
+
 // The text is standard JSON by now, so org.json can only find the wrong kind of value; its own message is replaced, as some of its messages repeat the text.
 private fun String.asJsonObject(): JSONObject = try {
     JSONObject(this, strictly)
 } catch (_: JSONException) {
-    throw JSONException("not standard JSON of the expected kind: the value isn't an object")
+    throw MalformedJson(JsonParsing.Malformed.Kind.NotAnObject, "not standard JSON of the expected kind: the value isn't an object")
 }
 
 private fun String.asJsonArray(): JSONArray = try {
     JSONArray(this, strictly)
 } catch (_: JSONException) {
-    throw JSONException("not standard JSON of the expected kind: the value isn't an array")
+    throw MalformedJson(JsonParsing.Malformed.Kind.NotAnArray, "not standard JSON of the expected kind: the value isn't an array")
 }
 
 // Jackson checks the text against the standard, since org.json's strict mode still accepts Java's number notations, raw control characters and unbounded nesting.
@@ -97,8 +125,10 @@ private fun standardJsonConstraints() = StreamReadConstraints.builder().maxNesti
 
 private inline fun <VALUE : Any> parsing(parse: () -> VALUE): JsonParsing<VALUE> = try {
     JsonParsing.Parsed(parse())
+} catch (malformed: MalformedJson) {
+    JsonParsing.Malformed(malformed.kind, malformed.message ?: "not standard JSON")
 } catch (malformed: JSONException) {
-    JsonParsing.Malformed(malformed.message ?: "not standard JSON")
+    JsonParsing.Malformed(JsonParsing.Malformed.Kind.NotJson, malformed.message ?: "not standard JSON")
 }
 
 /* The text of the JSON value this text starts with, once checked against the standard. With [wholeText], nothing but whitespace may follow it. */
@@ -112,7 +142,7 @@ private fun String.checkedValueText(parser: JsonParser, wholeText: Boolean): Str
 
     parser.checkValue()
     val end = parser.currentLocation().charOffset.toInt()
-    if (wholeText && parser.nextToken() != null) { throw notStandardJson("content follows the JSON value", parser) }
+    if (wholeText && parser.nextToken() != null) { throw notStandardJson(JsonParsing.Malformed.Kind.NotJson, "content follows the JSON value", parser) }
     return if (wholeText) this else substring(0, end)
 }
 
@@ -120,7 +150,7 @@ private fun JsonParser.checkValue() {
 
     var depth = 0
     do {
-        val token = nextToken() ?: throw notStandardJson("the text holds no JSON value", this)
+        val token = nextToken() ?: throw notStandardJson(JsonParsing.Malformed.Kind.NotJson, "the text holds no JSON value", this)
         when {
             token.isStructStart -> depth++
             token.isStructEnd -> depth--
@@ -133,13 +163,13 @@ private fun JsonParser.checkValue() {
 private fun JsonParser.checkNoLoneSurrogates() {
 
     val text = string
-    if (text.indices.any(text::hasLoneSurrogateAt)) { throw notStandardJson("a string holds a lone surrogate", this) }
+    if (text.indices.any(text::hasLoneSurrogateAt)) { throw notStandardJson(JsonParsing.Malformed.Kind.RefusedByPolicy, "a string holds a lone surrogate", this) }
 }
 
 private fun JsonParser.checkExponentWithinBounds() {
 
     val exponentMagnitude = string.lowercase().substringAfter('e', missingDelimiterValue = "0").toBigInteger().abs()
-    if (exponentMagnitude > maxExponentMagnitude) { throw notStandardJson("a number's exponent is beyond ${JsonParsing.MAX_EXPONENT_MAGNITUDE}", this) }
+    if (exponentMagnitude > maxExponentMagnitude) { throw notStandardJson(JsonParsing.Malformed.Kind.LimitExceeded, "a number's exponent is beyond ${JsonParsing.MAX_EXPONENT_MAGNITUDE}", this) }
 }
 
 private fun String.hasLoneSurrogateAt(index: Int): Boolean {
@@ -155,21 +185,26 @@ private fun String.hasLoneSurrogateAt(index: Int): Boolean {
 private fun ByteArray.decodedAsUtf8(): String = try {
     decodeToString(throwOnInvalidSequence = true)
 } catch (invalid: CharacterCodingException) {
-    throw JSONException("not standard JSON: the bytes aren't UTF-8", invalid)
+    throw MalformedJson(JsonParsing.Malformed.Kind.NotUtf8, "not standard JSON: the bytes aren't UTF-8", invalid)
 }
 
 // Jackson's own message can repeat the text (a token, a duplicate name), so only the kind of refusal and its position are kept, and Jackson's exception isn't attached as a cause.
-private fun notStandardJson(refused: JacksonException) = JSONException("not standard JSON: ${refused.kindDescription()} ${refused.location.positionDescription()}")
+private fun notStandardJson(refused: JacksonException): MalformedJson {
 
-private fun JacksonException.kindDescription() = when (this) {
-    is UnexpectedEndOfInputException -> "the text ends inside a JSON value"
-    is StreamConstraintsException -> "a number, string, name or nesting is over its limit"
-    else -> if (isDuplicateName()) "an object repeats a name" else "the text breaks the JSON grammar"
+    val (kind, description) = refused.kindAndDescription()
+    return MalformedJson(kind, "not standard JSON: $description ${refused.location.positionDescription()}")
+}
+
+private fun JacksonException.kindAndDescription(): Pair<JsonParsing.Malformed.Kind, String> = when {
+    this is UnexpectedEndOfInputException -> JsonParsing.Malformed.Kind.NotJson to "the text ends inside a JSON value"
+    this is StreamConstraintsException -> JsonParsing.Malformed.Kind.LimitExceeded to "a number, string, name or nesting is over its limit"
+    isDuplicateName() -> JsonParsing.Malformed.Kind.RefusedByPolicy to "an object repeats a name"
+    else -> JsonParsing.Malformed.Kind.NotJson to "the text breaks the JSON grammar"
 }
 
 // Jackson reports a duplicate name with no exception type of its own, only this fixed start of its message, which the tests pin.
 private fun JacksonException.isDuplicateName() = originalMessage.orEmpty().startsWith("Duplicate Object property")
 
-private fun notStandardJson(reason: String, parser: JsonParser) = JSONException("not standard JSON: $reason ${parser.currentLocation().positionDescription()}")
+private fun notStandardJson(kind: JsonParsing.Malformed.Kind, reason: String, parser: JsonParser) = MalformedJson(kind, "not standard JSON: $reason ${parser.currentLocation().positionDescription()}")
 
 private fun TokenStreamLocation?.positionDescription() = this?.let { "at line $lineNr, column $columnNr" } ?: "at an unknown position"

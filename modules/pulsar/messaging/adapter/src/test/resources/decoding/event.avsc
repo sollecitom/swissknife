@@ -1,0 +1,14 @@
+{
+  "type": "record",
+  "name": "AccountEvent",
+  "namespace": "sollecitom.decoding.test",
+  "fields": [
+    {"name": "id", "type": "string"},
+    {"name": "timestamp", "type": {"type": "long", "logicalType": "timestamp-millis"}},
+    {"name": "data", "type": [
+      {"type": "record", "name": "Opened", "fields": [{"name": "owner", "type": "string"}, {"name": "currency", "type": "string", "default": "EUR"}]},
+      {"type": "record", "name": "Credited", "fields": [{"name": "amount", "type": "long"}, {"name": "note", "type": ["null", "string"], "default": null}]}
+    ]},
+    {"name": "context", "type": {"type": "map", "values": "string"}, "default": {}}
+  ]
+}

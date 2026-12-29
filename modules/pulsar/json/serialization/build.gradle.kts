@@ -10,4 +10,6 @@ dependencies {
     implementation(projects.loggerCore)
 
     testImplementation(projects.coreTestUtils)
+    testImplementation(projects.kotlinFailurePolicy)
+    testImplementation(libs.pulsar.client.v5)
 }

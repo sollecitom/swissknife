@@ -11,4 +11,5 @@ dependencies {
 
     testImplementation(projects.coreTestUtils)
     testImplementation(projects.pulsarTestUtils)
+    testImplementation(libs.pulsar.client.v5)
 }
