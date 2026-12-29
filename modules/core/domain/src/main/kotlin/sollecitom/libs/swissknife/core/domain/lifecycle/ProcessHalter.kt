@@ -1,5 +1,6 @@
 package sollecitom.libs.swissknife.core.domain.lifecycle
 
+import sollecitom.libs.swissknife.kotlin.failure.policy.description
 import sollecitom.libs.swissknife.logger.core.loggable.Loggable
 import kotlin.concurrent.thread
 import kotlin.system.exitProcess
@@ -18,13 +19,14 @@ class ProcessHalter(
         require(shutdownGracePeriod in acceptedShutdownGracePeriods) { "the shutdown grace period must be at least ${acceptedShutdownGracePeriods.start} and at most ${acceptedShutdownGracePeriods.endInclusive} but was $shutdownGracePeriod" }
     }
 
+    // The deadline starts before anything else, so the forced stop comes even if logging the reason fails.
     fun halt(reason: Throwable) {
 
-        logger.error(error = reason) { "Halting the process: ${reason.message}" }
         thread(name = "process-halter-deadline", isDaemon = true) {
             Thread.sleep(shutdownGracePeriod.inWholeMilliseconds)
             forceHalt(HALTED_STATUS)
         }
+        logger.error(error = reason) { "Halting the process: ${reason.description()}" }
         thread(name = "process-halter") { exit(HALTED_STATUS) }
     }
 

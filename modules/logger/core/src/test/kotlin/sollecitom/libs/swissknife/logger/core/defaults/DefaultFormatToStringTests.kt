@@ -39,6 +39,41 @@ class DefaultFormatToStringTests {
     }
 
     @Test
+    fun `C1 controls and bidirectional overrides in a message are escaped`() {
+
+        val formatted = DefaultFormatToString(entry(message = "refused \u0085 \u009b \u202e \u2066"))
+
+        assertThat(formatted).doesNotContain("\u0085")
+        assertThat(formatted).doesNotContain("\u009b")
+        assertThat(formatted).doesNotContain("\u202e")
+        assertThat(formatted).doesNotContain("\u2066")
+        assertThat(formatted).contains("refused \\u0085 \\u009b \\u202e \\u2066")
+    }
+
+    @Test
+    fun `characters that rewrite a line or a terminal in a failure's text are escaped`() {
+
+        val failure = IllegalStateException("refused\rforged \u001b[2J \u0085 \u202e \u2028")
+
+        val formatted = DefaultFormatToString(entry(message = "failed", error = failure))
+
+        assertThat(formatted).doesNotContain("\r")
+        assertThat(formatted).doesNotContain("\u001b")
+        assertThat(formatted).doesNotContain("\u0085")
+        assertThat(formatted).doesNotContain("\u202e")
+        assertThat(formatted).doesNotContain("\u2028")
+        assertThat(formatted).contains("refused\\u000dforged \\u001b[2J \\u0085 \\u202e \\u2028")
+    }
+
+    @Test
+    fun `a failure whose text can't be printed`() {
+
+        val formatted = DefaultFormatToString(entry(message = "failed", error = UnprintableFailure()))
+
+        assertThat(formatted).contains(UnprintableFailure::class.java.name)
+    }
+
+    @Test
     fun `an ordinary message is unchanged`() {
 
         val formatted = DefaultFormatToString(entry(message = "Started on port 8080\twith 4 workers"))
@@ -46,5 +81,10 @@ class DefaultFormatToStringTests {
         assertThat(formatted).contains(": Started on port 8080\twith 4 workers ")
     }
 
-    private fun entry(message: String) = LogEntry(loggerName = "test", message = message, threadName = "main", timestamp = Instant.fromEpochSeconds(0), error = null, level = LoggingLevel.INFO, context = LoggingContext.Empty)
+    private fun entry(message: String, error: Throwable? = null) = LogEntry(loggerName = "test", message = message, threadName = "main", timestamp = Instant.fromEpochSeconds(0), error = error, level = LoggingLevel.INFO, context = LoggingContext.Empty)
+
+    private class UnprintableFailure : RuntimeException() {
+
+        override fun toString(): String = error("can't print")
+    }
 }

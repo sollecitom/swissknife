@@ -10,6 +10,7 @@ dependencies {
 
     implementation(libs.org.json)
     implementation(projects.jsonParsing)
+    implementation(projects.kotlinFailurePolicy)
 
     testImplementation(projects.testUtils)
 

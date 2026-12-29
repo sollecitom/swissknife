@@ -19,6 +19,7 @@ import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
+import sollecitom.libs.swissknife.kotlin.failure.policy.description
 import sollecitom.libs.swissknife.kotlin.failure.policy.suspendCatchingFailures
 import sollecitom.libs.swissknife.logger.core.loggable.Loggable
 import java.util.concurrent.atomic.AtomicReference
@@ -124,7 +125,7 @@ class ReadinessProbes internal constructor(components: Iterable<ReadinessAware>,
             val previous = lastThrown
             lastThrown = error::class
             when (previous) {
-                error::class -> logger.warn { "readiness check of '$name' threw ${error::class.qualifiedName} again: ${error.message}" }
+                error::class -> logger.warn { "readiness check of '$name' threw ${error::class.qualifiedName} again: ${error.description()}" }
                 else -> logger.warn(error) { "readiness check of '$name' threw" }
             }
         }

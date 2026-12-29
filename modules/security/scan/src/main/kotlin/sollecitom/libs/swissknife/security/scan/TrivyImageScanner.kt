@@ -14,6 +14,7 @@ import sollecitom.libs.swissknife.configuration.domain.ConfigurationProblems
 import sollecitom.libs.swissknife.configuration.domain.Environment
 import sollecitom.libs.swissknife.configuration.domain.EnvironmentKey
 import sollecitom.libs.swissknife.json.parsing.parseLeadingValue
+import sollecitom.libs.swissknife.kotlin.failure.policy.description
 import java.io.File
 import java.time.Duration
 
@@ -205,9 +206,7 @@ object TrivyImageScanner {
         !output.contains("unable to find the specified image") &&
             !output.contains("tarball must contain only a single image")
 
-    private fun failureSummary(failed: Attempt.Failed) = failed.output.lastMeaningfulLine()
-        ?: failed.cause.message?.let { "no Trivy output; ${failed.cause.javaClass.simpleName}: ${it.take(200)}" }
-        ?: "no Trivy output; ${failed.cause.javaClass.simpleName}"
+    private fun failureSummary(failed: Attempt.Failed) = failed.output.lastMeaningfulLine() ?: "no Trivy output; ${failed.cause.javaClass.simpleName}: ${failed.cause.description().take(200)}"
 
     private fun String.lastMeaningfulLine() = lineSequence().map(String::trim).filter(String::isNotEmpty).let { lines -> lines.lastOrNull { "FATAL" in it } ?: lines.lastOrNull() }?.take(200)
 

@@ -53,6 +53,17 @@ class ProcessHalterTests {
     }
 
     @Test
+    fun `halting for a reason whose message can't be read`() {
+
+        val exitStatus = CompletableFuture<Int>()
+        val halter = ProcessHalter(exit = { exitStatus.complete(it) }, forceHalt = {}, shutdownGracePeriod = 1.minutes)
+
+        halter.halt(UnreadableMessage())
+
+        assertThat(exitStatus.get(5, SECONDS)).isEqualTo(1)
+    }
+
+    @Test
     fun `halting exits from a thread other than the caller's`() {
 
         val exitingThread = CompletableFuture<Thread>()
@@ -88,5 +99,10 @@ class ProcessHalterTests {
         exited.get(5, SECONDS)
 
         assertThat(forced.isDone).isFalse()
+    }
+
+    private class UnreadableMessage : RuntimeException() {
+
+        override val message: String get() = error("can't read the message")
     }
 }

@@ -5,6 +5,8 @@ import sollecitom.libs.swissknife.logger.core.LogEntry
 import sollecitom.libs.swissknife.logger.core.LoggingContext
 import org.json.JSONObject
 import sollecitom.libs.swissknife.logger.core.defaults.asJsonObjectOrText
+import sollecitom.libs.swissknife.kotlin.failure.policy.description
+import sollecitom.libs.swissknife.kotlin.failure.policy.stackTraceText
 
 object DefaultFormatToJson : FormatLogEntry<String> {
 
@@ -27,8 +29,8 @@ object DefaultFormatToJson : FormatLogEntry<String> {
     private fun LoggingContext.toJson(): JSONObject = asMap().entries.fold(JSONObject()) { json, entry -> json.put(entry.key, entry.value.asJsonObjectOrText()) }
 
     private fun Throwable.toJson(): JSONObject = JSONObject().apply {
-        put(Fields.errorMessage, message ?: "")
-        put(Fields.errorStackTrace, stackTraceToString())
+        put(Fields.errorMessage, description())
+        put(Fields.errorStackTrace, stackTraceText())
     }
 
     object Fields {

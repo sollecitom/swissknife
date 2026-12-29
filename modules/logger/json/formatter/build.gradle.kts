@@ -7,6 +7,7 @@ dependencies {
     api(projects.loggerCore)
     implementation(projects.jsonUtils)
     implementation(projects.resourceUtils)
+    implementation(projects.kotlinFailurePolicy)
 
     testImplementation(projects.testUtils)
     testImplementation(projects.jsonTestUtils)

@@ -1,6 +1,8 @@
 package sollecitom.libs.swissknife.logger.json.formatter
 
 import assertk.assertThat
+import assertk.assertions.contains
+import assertk.assertions.isEqualTo
 import sollecitom.libs.swissknife.json.test.utils.compliesWith
 import sollecitom.libs.swissknife.json.test.utils.containsSameEntriesAs
 import sollecitom.libs.swissknife.json.utils.getRequiredJSONObject
@@ -46,6 +48,18 @@ private class JsonFormattingTest {
     }
 
     @Test
+    fun `an error whose text can't be read is still logged`() = runBlocking {
+
+        val entry = LogEntry("my-logger", "something urgent", "whatever-thread-1", Clock.System.now(), UnreadableFailure(), sollecitom.libs.swissknife.logger.core.LoggingLevel.ERROR, LoggingContext.withEntries(emptyMap()))
+
+        val entryAsJsonObject = JSONObject(DefaultFormatToJson(entry))
+
+        assertThat(entryAsJsonObject).compliesWith(LogEntry.jsonSchema)
+        assertThat(entryAsJsonObject.getRequiredJSONObject("error").getString("message")).isEqualTo(UnreadableFailure::class.java.name)
+        assertThat(entryAsJsonObject.getRequiredJSONObject("error").getString("stack-trace")).contains(UnreadableFailure::class.java.name)
+    }
+
+    @Test
     fun `the context can contain JSON objects`() = runBlocking {
 
         val loggerName = "my-logger"
@@ -71,5 +85,11 @@ private class JsonFormattingTest {
         assertThat(jsonKeyValue).containsSameEntriesAs(jsonContextValue)
         assertThat(entryAsJsonObject).compliesWith(LogEntry.jsonSchema)
     }
-}
 
+    private class UnreadableFailure : RuntimeException() {
+
+        override val message: String get() = error("can't read the message")
+
+        override fun toString(): String = error("can't print")
+    }
+}
