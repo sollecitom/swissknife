@@ -35,6 +35,6 @@ class ExceptionsOnlyTests {
 
         val thrown = NotImplementedError("not yet")
 
-        assertFailure { Result.failure<String>(thrown).exceptionsOnly() }.isSameInstanceAs(thrown)
+        assertFailure { val _ = Result.failure<String>(thrown).exceptionsOnly() }.isSameInstanceAs(thrown)
     }
 }

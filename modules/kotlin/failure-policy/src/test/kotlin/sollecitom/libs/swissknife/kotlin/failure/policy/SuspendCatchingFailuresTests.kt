@@ -164,13 +164,13 @@ class SuspendCatchingFailuresTests {
     @Test
     fun `a block that runs out of memory`() = runTest {
 
-        assertFailure { suspendCatchingFailures { throw OutOfMemoryError("no memory left") } }.isInstanceOf<OutOfMemoryError>()
+        assertFailure { val _ = suspendCatchingFailures { throw OutOfMemoryError("no memory left") } }.isInstanceOf<OutOfMemoryError>()
     }
 
     @Test
     fun `a block that fails to link a class`() = runTest {
 
-        assertFailure { suspendCatchingFailures { throw NoClassDefFoundError("missing") } }.isInstanceOf<NoClassDefFoundError>()
+        assertFailure { val _ = suspendCatchingFailures { throw NoClassDefFoundError("missing") } }.isInstanceOf<NoClassDefFoundError>()
     }
 
     @Test
@@ -178,7 +178,7 @@ class SuspendCatchingFailuresTests {
 
         var rethrown = false
         val caller = launch {
-            assertFailure { suspendCatchingFailures { runningOutOfMemoryWhenCancelled() } }.isInstanceOf<OutOfMemoryError>()
+            assertFailure { val _ = suspendCatchingFailures { runningOutOfMemoryWhenCancelled() } }.isInstanceOf<OutOfMemoryError>()
             rethrown = true
         }
         runCurrent()
