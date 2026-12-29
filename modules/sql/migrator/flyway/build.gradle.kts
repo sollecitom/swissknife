@@ -28,7 +28,7 @@ val databaseSpecificComponents = listOf("compileClasspath", "runtimeClasspath").
         while (toVisit.isNotEmpty()) {
             toVisit.removeFirst().dependencies.filterIsInstance<ResolvedDependencyResult>().filterNot { it.isConstraint }.map { it.selected }.filter(reached::add).forEach(toVisit::add)
         }
-        reached.map { it.id.displayName }.filter { it.startsWith("org.postgresql:") || ":sql-postgres-" in it }.map { "$it on the $classpath" }
+        reached.map { it.id.displayName }.filter { it.startsWith("org.postgresql:") || it.startsWith("org.flywaydb:flyway-database-postgresql:") || ":sql-postgres-" in it }.map { "$it on the $classpath" }
     }
 }
 

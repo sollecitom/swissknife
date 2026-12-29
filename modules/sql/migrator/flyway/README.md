@@ -7,4 +7,4 @@ Flyway-based implementation of `SqlDatabaseMigrator`: `SqlDatabaseMigrator.flywa
 3. Placeholders are off: a migration's text runs as written, `${` included.
 4. A migrator waits for the migrations lock for up to 5 minutes each time it needs it. Flyway counts the wait in tries a second apart and keeps the count in a process-wide static, which each run sets. A migrator holding the lock takes it again within milliseconds of finishing each migration, so in practice a waiting migrator's 5 minutes usually has to cover the holder's whole remaining run.
 5. A failed run throws Flyway's `FlywayException`, naming what failed.
-6. This module holds no database's driver or modules, so a migrator brings only the database it migrates: the build fails if the Postgres driver or a `sql-postgres-*` module reaches its compile or runtime classpath (`verifyNoDatabaseSpecificDependencies`).
+6. This module holds no database's driver or modules, so a migrator brings only the database it migrates: the build fails if the Postgres driver, Flyway's Postgres support or a `sql-postgres-*` module reaches its compile or runtime classpath (`verifyNoDatabaseSpecificDependencies`).
