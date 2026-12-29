@@ -6,6 +6,8 @@ plugins {
 dependencies {
     api(projects.pulsarUtils)
     api(projects.coreDomain)
+    implementation(projects.pulsarMessagingInternals)
+    implementation(projects.kotlinFailurePolicy)
     implementation(projects.loggerCore)
     implementation(projects.kotlinExtensions)
     testImplementation(projects.coreTestUtils)

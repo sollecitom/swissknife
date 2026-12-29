@@ -1,6 +1,7 @@
 package sollecitom.libs.swissknife.pulsar.messaging.adapter.protocol
 
 import sollecitom.libs.swissknife.messaging.domain.message.Message
+import sollecitom.libs.swissknife.pulsar.messaging.adapter.protocol.ids.SegmentPositionCodec
 
 internal object MessageContextPropertiesSerde {
 
@@ -10,10 +11,10 @@ internal object MessageContextPropertiesSerde {
     fun serialize(context: Message.Context): Map<String, String> = buildMap {
 
         context.parentMessageId?.let {
-            put(parentMessageIdProperty, MessageIdStringSerde.serialize(it))
+            put(parentMessageIdProperty, SegmentPositionCodec.write(it))
         }
         context.originatingMessageId?.let {
-            put(originatingMessageIdProperty, MessageIdStringSerde.serialize(it))
+            put(originatingMessageIdProperty, SegmentPositionCodec.write(it))
         }
     }
 

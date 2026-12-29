@@ -85,6 +85,7 @@ pulsar-client-v5 = { module = "org.apache.pulsar:pulsar-client-v5", version.ref 
 acme-avro-element-example = { module = "sollecitom.acme-schema-catalogue:avro-element-example", version.ref = "acme-schema-catalogue" }
 acme-avro-modulith-example = { module = "sollecitom.acme-schema-catalogue:avro-modulith-example", version.ref = "acme-schema-catalogue" }
 pulsar-client-original = { module = "org.apache.pulsar:pulsar-client-original", version.ref = "pulsar" }
+pulsar-client-api = { module = "org.apache.pulsar:pulsar-client-api", version.ref = "pulsar" }
 apache-avro-core = { module = "org.apache.avro:avro", version.ref = "avro" }
 yet-another-user-agent-analyzer = { module = "nl.basjes.parse.useragent:yauaa", version.ref = "yauaa" }
 log4j-to-slf4j = { module = "org.apache.logging.log4j:log4j-to-slf4j", version.ref = "log4j" }

@@ -1,5 +1,6 @@
 package sollecitom.libs.swissknife.pulsar.messaging.adapter
 
+import org.apache.pulsar.client.api.v5.PulsarClientException
 import sollecitom.libs.swissknife.kotlin.extensions.throwables.causes
 import sollecitom.libs.swissknife.messaging.domain.message.producer.MessagePublishingFailed
 import sollecitom.libs.swissknife.messaging.domain.message.producer.MessagePublishingFailed.Effect.MayHaveBeenPublished
@@ -7,13 +8,12 @@ import sollecitom.libs.swissknife.messaging.domain.message.producer.MessagePubli
 import sollecitom.libs.swissknife.messaging.domain.message.producer.MessagePublishingFailed.Problem.Refused
 import sollecitom.libs.swissknife.messaging.domain.message.producer.MessagePublishingFailed.Problem.Unavailable
 import sollecitom.libs.swissknife.messaging.domain.topic.Topic
-import org.apache.pulsar.client.api.PulsarClientException
-import org.apache.pulsar.client.api.SchemaSerializationException
+import sollecitom.libs.swissknife.pulsar.utils.ValueEncodingFailed
 
-/** How a Pulsar client failure maps onto [MessagePublishingFailed]. */
+/** How a failure producing with Pulsar's v5 client maps onto [MessagePublishingFailed]. */
 internal object PulsarPublishingFailures {
 
-    /** A failure creating the producer: nothing was sent yet, so it's never published. */
+    /** A failure creating the producer: nothing was sent yet, so it's never published. A client already closed refuses for good. */
     fun ofCreation(topic: Topic, failure: Exception): MessagePublishingFailed {
 
         val refusal = refusalOf(failure) ?: Refused.ProducerClosed.takeIf { failure is PulsarClientException.AlreadyClosedException }
@@ -33,19 +33,28 @@ internal object PulsarPublishingFailures {
         return MessagePublishingFailed.unavailable(topic, unavailability, effect, failure)
     }
 
-    private fun refusalOf(failure: Exception): Refused? = when {
-        failure is SchemaSerializationException || failure.causes.any { it is SchemaSerializationException } -> Refused.NotEncodable
-        failure is PulsarClientException.InvalidMessageException -> Refused.TooLarge
-        failure is PulsarClientException.TopicDoesNotExistException || failure is PulsarClientException.NotFoundException -> Refused.MissingTopic
-        failure is PulsarClientException.IncompatibleSchemaException -> Refused.IncompatibleSchema
-        else -> null
+    // Our own refusals are found anywhere in the chain, whatever Pulsar wraps them in. Pulsar's refusal of a size after compression is v4's InvalidMessageException, which v5's
+    // exception mapping doesn't list, so it arrives wrapped, and the v4 API isn't on this module's classpath: it's matched by name.
+    private fun refusalOf(failure: Exception): Refused? {
+
+        val chain = sequenceOf(failure) + failure.causes
+        return when {
+            chain.any { it is ValueTooLarge } -> Refused.TooLarge
+            chain.any { it is ValueEncodingFailed } -> Refused.NotEncodable
+            chain.any { it.javaClass.name == V4_INVALID_MESSAGE } -> Refused.TooLarge
+            failure is PulsarClientException.NotFoundException -> Refused.MissingTopic
+            failure is PulsarClientException.IncompatibleSchemaException -> Refused.IncompatibleSchema
+            else -> null
+        }
     }
 
     private fun unavailabilityOf(failure: Exception): Unavailable = when (failure) {
-        is PulsarClientException.MemoryBufferIsFullError, is PulsarClientException.ProducerQueueIsFullError -> Unavailable.MemoryLimitFull
+        is PulsarClientException.MemoryBufferIsFullException, is PulsarClientException.ProducerQueueIsFullException -> Unavailable.MemoryLimitFull
         is PulsarClientException.TimeoutException -> Unavailable.Timeout
-        is PulsarClientException.ConnectException, is PulsarClientException.LookupException -> Unavailable.Connection
+        is PulsarClientException.ConnectException, is PulsarClientException.NotConnectedException -> Unavailable.Connection
         is PulsarClientException.AlreadyClosedException -> Unavailable.ClosedWhileSending
         else -> Unavailable.Other
     }
+
+    private const val V4_INVALID_MESSAGE = "org.apache.pulsar.client.api.PulsarClientException\$InvalidMessageException"
 }
