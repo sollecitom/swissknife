@@ -50,16 +50,20 @@ private val Actor.idempotencyNamespace: Name get() = IdempotencyContext.combined
 @Suppress("UNCHECKED_CAST")
 fun InvocationContext<Access>.authenticatedOrNull(): InvocationContext<Access.Authenticated>? = access.authenticatedOrNull()?.let { copy(access = it) as InvocationContext<Access.Authenticated> }
 
-fun InvocationContext<Access>.authenticatedOrThrow() = authenticatedOrNull() ?: error("Invocation context is unauthenticated")
+fun InvocationContext<Access>.authenticatedOrThrow() = authenticatedOrNull() ?: throw unauthenticatedContext()
 
-fun InvocationContext<Access>.authenticatedOrFailure(): Result<InvocationContext<Access.Authenticated>> = runCatching { authenticatedOrThrow() }
+fun InvocationContext<Access>.authenticatedOrFailure(): Result<InvocationContext<Access.Authenticated>> = authenticatedOrNull()?.let { Result.success(it) } ?: Result.failure(unauthenticatedContext())
 
 @Suppress("UNCHECKED_CAST")
 fun InvocationContext<Access>.unauthenticatedOrNull(): InvocationContext<Access.Unauthenticated>? = access.unauthenticatedOrNull()?.let { copy(access = it) as InvocationContext<Access.Unauthenticated> }
 
-fun InvocationContext<Access>.unauthenticatedOrThrow() = unauthenticatedOrNull() ?: error("Invocation context is authenticated")
+fun InvocationContext<Access>.unauthenticatedOrThrow() = unauthenticatedOrNull() ?: throw authenticatedContext()
 
-fun InvocationContext<Access>.unauthenticatedOrFailure(): Result<InvocationContext<Access.Unauthenticated>> = runCatching { unauthenticatedOrThrow() }
+fun InvocationContext<Access>.unauthenticatedOrFailure(): Result<InvocationContext<Access.Unauthenticated>> = unauthenticatedOrNull()?.let { Result.success(it) } ?: Result.failure(authenticatedContext())
+
+private fun unauthenticatedContext() = IllegalStateException("Invocation context is unauthenticated")
+
+private fun authenticatedContext() = IllegalStateException("Invocation context is authenticated")
 
 val InvocationContext<*>.localeOrNull: Locale? get() = specifiedLocale ?: authenticatedOrNull()?.access?.localeOrNull
 

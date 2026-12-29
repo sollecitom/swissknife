@@ -24,18 +24,25 @@ object ResourceLoader {
 
     fun readAsText(resourceName: String): String = resolve(resourceName).readText()
 
-    fun resolve(resourceName: String): URL = try {
+    fun resolve(resourceName: String): URL = requireNotNull(resolveOrNull(resourceName)) { "resource $resourceName not found." }
+
+    /**
+     * The URL of [resourceName], or null when it isn't on the classpath.
+     *
+     * A name in URL form is returned as its URL without checking that anything is there, as [resolve] does, so null always means “not on the classpath”.
+     */
+    fun resolveOrNull(resourceName: String): URL? = try {
         URI.create(resourceName).toURL()
-    } catch (error: IllegalArgumentException) {
-        classpathResource(resourceName)
-    } catch (error: MalformedURLException) {
-        classpathResource(resourceName)
+    } catch (_: IllegalArgumentException) {
+        classpathResourceOrNull(resourceName)
+    } catch (_: MalformedURLException) {
+        classpathResourceOrNull(resourceName)
     }
 
     // The thread's context class loader comes first, so the running application's resources are found wherever this library was loaded from.
-    private fun classpathResource(resourceName: String): URL {
+    private fun classpathResourceOrNull(resourceName: String): URL? {
 
         val classLoader = Thread.currentThread().contextClassLoader ?: ResourceLoader::class.java.classLoader
-        return requireNotNull(classLoader.getResource(resourceName)) { "resource $resourceName not found." }
+        return classLoader.getResource(resourceName)
     }
 }

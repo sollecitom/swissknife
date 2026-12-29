@@ -5,6 +5,7 @@ import sollecitom.libs.swissknife.test.utils.assertions.failedThrowing
 import assertk.assertions.hasMessage
 import assertk.assertions.isEqualTo
 import assertk.assertions.isFailure
+import assertk.assertions.isNull
 import assertk.assertions.isSuccess
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.TestInstance
@@ -49,6 +50,22 @@ private class ResourceLoaderTest {
         val result = runCatching { ResourceLoader.openAsStream("FileThatDoesNotExist") }
 
         assertThat(result).isFailure().hasMessage("resource FileThatDoesNotExist not found.")
+    }
+
+    @Test
+    fun `a resource that doesn't exist resolves to nothing`() {
+
+        val url = ResourceLoader.resolveOrNull("FileThatDoesNotExist")
+
+        assertThat(url).isNull()
+    }
+
+    @Test
+    fun `an existing resource resolves to its location`() {
+
+        val url = ResourceLoader.resolveOrNull(fileName)
+
+        assertThat(url).isEqualTo(ResourceLoader.resolve(fileName))
     }
 
     @Test
