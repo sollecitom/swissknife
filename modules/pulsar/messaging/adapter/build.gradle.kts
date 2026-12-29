@@ -15,11 +15,12 @@ dependencies {
     testImplementation(projects.messagingTestUtils)
     testImplementation(projects.testUtils)
     // The v5 client implementation, for the decoding tests' real decode stack and broker; production code sees only the v5 API until the swap.
-    testImplementation(libs.pulsar.client.v5)
+    // netty-tcnative is on its own 2.0.x line, which the workspace's floor for every io.netty artifact (4.2.18.Final) would force to a version that doesn't exist; these tests use no TLS.
+    testImplementation(libs.pulsar.client.v5) { exclude(group = "io.netty", module = "netty-tcnative-boringssl-static") }
     // Pulsar's own decode stack, which the decoding tests drive directly, and its version.
-    testImplementation(libs.pulsar.client.original)
+    testImplementation(libs.pulsar.client.original) { exclude(group = "io.netty", module = "netty-tcnative-boringssl-static") }
 }
-// Lets a fuzzing failure be rerun with its seed: `-Dcodec.fuzz.seed=<seed>` on the Gradle command line reaches the test JVM.
+// Lets a fuzzing failure be rerun with its seed: `-Dcodec.fuzz.seed=<seed>` or `-Ddecoding.fuzz.seed=<seed>` on the Gradle command line reaches the test JVM.
 tasks.withType<Test>().configureEach {
-    providers.systemProperty("codec.fuzz.seed").orNull?.let { systemProperty("codec.fuzz.seed", it) }
+    listOf("codec.fuzz.seed", "decoding.fuzz.seed").forEach { property -> providers.systemProperty(property).orNull?.let { systemProperty(property, it) } }
 }
