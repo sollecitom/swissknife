@@ -11,6 +11,7 @@ import org.junit.jupiter.api.TestInstance.Lifecycle.PER_CLASS
 import sollecitom.libs.swissknife.logger.core.LogEntry
 import sollecitom.libs.swissknife.logger.core.LoggingContext
 import sollecitom.libs.swissknife.logger.core.LoggingLevel
+import java.io.PrintWriter
 import kotlin.time.Instant
 
 @TestInstance(PER_CLASS)
@@ -66,6 +67,16 @@ class DefaultFormatToStringTests {
     }
 
     @Test
+    fun `a stack trace printed with CRLF line endings`() {
+
+        val formatted = DefaultFormatToString(entry(message = "failed", error = PrintedWithCrlf()))
+
+        assertThat(formatted).doesNotContain("\r")
+        assertThat(formatted).doesNotContain("\\u000d")
+        assertThat(formatted).contains("${PrintedWithCrlf::class.java.name}: printed on a CRLF platform\n    \tat some.Frame.call(Frame.kt:1)")
+    }
+
+    @Test
     fun `a failure whose text can't be printed`() {
 
         val formatted = DefaultFormatToString(entry(message = "failed", error = UnprintableFailure()))
@@ -82,6 +93,11 @@ class DefaultFormatToStringTests {
     }
 
     private fun entry(message: String, error: Throwable? = null) = LogEntry(loggerName = "test", message = message, threadName = "main", timestamp = Instant.fromEpochSeconds(0), error = error, level = LoggingLevel.INFO, context = LoggingContext.Empty)
+
+    private class PrintedWithCrlf : RuntimeException("printed on a CRLF platform") {
+
+        override fun printStackTrace(s: PrintWriter) = s.print("$this\r\n\tat some.Frame.call(Frame.kt:1)\r\n")
+    }
 
     private class UnprintableFailure : RuntimeException() {
 

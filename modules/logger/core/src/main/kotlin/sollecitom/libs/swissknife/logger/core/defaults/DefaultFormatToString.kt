@@ -11,12 +11,15 @@ object DefaultFormatToString : FormatLogEntry<String> {
     private val longestLoggingLevelNameLength = sollecitom.libs.swissknife.logger.core.LoggingLevel.entries.maxByOrNull { it.name.length }!!.name.length
 
     override fun invoke(entry: LogEntry): String {
-        val errorStackTrace = entry.error?.stackTraceText()
+        val errorStackTrace = entry.error?.stackTraceText()?.withUnixLineEndings()
         return "[${entry.level.formatted()}] ${entry.timestamp} (${entry.threadName}) - ${entry.loggerName}: ${entry.message.withinOneEntry()} ${entry.context.formatted()}${errorStackTrace?.let { "\n${it.escaped().prependIndent()}" } ?: ""}"
     }
 
     // A message can carry untrusted text: later lines are indented so none can pass for a new entry, and characters that rewrite a terminal or a line are escaped first.
     private fun String.withinOneEntry(): String = escaped().replace("\n", "\n    ")
+
+    // A stack trace ends its lines with the platform's separator; on a CRLF platform the carriage returns are line endings, not content to escape.
+    private fun String.withUnixLineEndings(): String = replace("\r\n", "\n")
 
     // A failure's text can carry untrusted content too, such as what a parser refused, so it's escaped the same way.
     private fun String.escaped(): String = replace(rewritingCharacters) { "\\u%04x".format(it.value[0].code) }
