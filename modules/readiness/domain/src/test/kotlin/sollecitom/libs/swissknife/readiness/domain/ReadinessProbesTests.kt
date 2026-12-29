@@ -12,7 +12,6 @@ import assertk.assertions.isTrue
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -36,7 +35,6 @@ import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
 
 /* Each test runs its probes on a dispatcher of its own scheduler, in virtual time, except the race, which needs real threads. */
-@OptIn(ExperimentalCoroutinesApi::class)
 @TestInstance(PER_CLASS)
 class ReadinessProbesTests {
 
