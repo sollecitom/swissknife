@@ -3,6 +3,7 @@ package sollecitom.libs.swissknife.pulsar.messaging.adapter.protocol.ids
 import assertk.assertThat
 import assertk.assertions.isEqualTo
 import assertk.assertions.isInstanceOf
+import assertk.assertions.isNotNull
 import assertk.assertions.isNull
 import assertk.assertions.prop
 import org.junit.jupiter.api.Test
@@ -43,7 +44,7 @@ class LineageReadingTests {
 
         val reading = LineageReading.of(parent = later, originating = originating)
 
-        assertThat(reading).isInstanceOf<LineageReading.Readable>().prop(LineageReading.Readable::context).transform { it.parentMessageId }.isInstanceOf<UnrecognisedMessageId>().prop(UnrecognisedMessageId::text).isEqualTo(later)
+        assertThat(reading).isInstanceOf<LineageReading.Readable>().prop(LineageReading.Readable::context).transform { it.parentMessageId }.isNotNull().isInstanceOf<UnrecognisedMessageId>().prop(UnrecognisedMessageId::text).isEqualTo(later)
         assertThat((reading as LineageReading.Readable).context.parentMessageId?.partition).isNull()
     }
 }
