@@ -336,6 +336,98 @@ class SqlCancellationTests {
         }
     }
 
+    // A call's last steps run to their end even once the client's executor has shut down, on kotlinx's fallback threads: a commit still commits.
+    @Test
+    fun `committing after the client's executor shut down`() = test(timeout = 30.seconds) {
+
+        val table = table()
+        val executor = Executors.newVirtualThreadPerTaskExecutor()
+        SqlClient.of(postgres.connectionOptions(), SqlClientSettings(poolInitialSize = PoolInitialSize.Configured(1)), clientName(), executor.asCoroutineDispatcher()).use { client ->
+            val attempt = suspendCatchingFailures {
+                client.inTransaction {
+                    update("INSERT INTO $table VALUES (1)")
+                    executor.shutdown()
+                }
+            }
+
+            assertThat(attempt).isSuccess()
+        }
+        assertThat(rowsOf(table)).containsExactly(1)
+    }
+
+    // A rollback still rolls back, so no session is left idle in its transaction, holding what it wrote.
+    @Test
+    fun `rolling back after the client's executor shut down`() = test(timeout = 30.seconds) {
+
+        val table = table()
+        val name = clientName()
+        val executor = Executors.newVirtualThreadPerTaskExecutor()
+        SqlClient.of(postgres.connectionOptions(), SqlClientSettings(poolInitialSize = PoolInitialSize.Configured(1)), name, executor.asCoroutineDispatcher()).use { client ->
+            val attempt = suspendCatchingFailures {
+                client.inTransaction {
+                    update("INSERT INTO $table VALUES (1)")
+                    executor.shutdown()
+                    throw IllegalStateException("the action fails")
+                }
+            }
+
+            assertThat(attempt).failedThrowing<IllegalStateException>()
+            assertThat(observer.sessionsOf(name, states = setOf("idle in transaction", "idle in transaction (aborted)"))).isEqualTo(0L)
+        }
+        assertThat(rowsOf(table)).containsExactly()
+    }
+
+    // Releasing a scope's connection, and closing a stream's cursor, still happen, rather than failing as a cancellation.
+    @Test
+    fun `ending a scope and a stream after the client's executor shut down`() = test(timeout = 30.seconds) {
+
+        val executor = Executors.newVirtualThreadPerTaskExecutor()
+        SqlClient.of(postgres.connectionOptions(), SqlClientSettings(poolInitialSize = PoolInitialSize.Configured(1), fetchSize = 2), clientName(), executor.asCoroutineDispatcher()).use { client ->
+            val attempt = suspendCatchingFailures {
+                client.withConnection {
+                    client.inTransaction { stream("SELECT n FROM generate_series(1, 10) AS n", emptyList()) { it.getValue<Int>("n") }.first { executor.shutdown(); true } }
+                }
+            }
+
+            assertThat(attempt).isSuccess()
+        }
+    }
+
+    // A caller cancelled once the executor has shut down still cancels its statement and waits for it, rather than leaving it running.
+    @Test
+    fun `cancelling a statement after the client's executor shut down`() = test(timeout = 30.seconds) {
+
+        val name = clientName()
+        val executor = Executors.newVirtualThreadPerTaskExecutor()
+        SqlClient.of(postgres.connectionOptions(), SqlClientSettings(poolInitialSize = PoolInitialSize.Configured(1)), name, executor.asCoroutineDispatcher()).use { client ->
+            val call = launch { client.update("SELECT pg_sleep(30)") }
+            delay(300.milliseconds)
+            executor.shutdown()
+
+            val took = measureTime { call.cancelAndJoin() }
+
+            assertThat(took).isLessThan(2.seconds)
+            awaitUntil(within = 2.seconds) { observer.sessionsOf(name) == 0L }
+        }
+    }
+
+    // The warm-up starts atomically, so with the executor shut down it still puts the minimum idle back, and the pool doesn't go on opening connections for nobody.
+    @Test
+    fun `warming the pool after the client's executor shut down`() = test(timeout = 30.seconds) {
+
+        val name = clientName()
+        val executor = Executors.newVirtualThreadPerTaskExecutor()
+        SqlClient.of(postgres.connectionOptions(), SqlClientSettings(poolInitialSize = PoolInitialSize.Configured(10)), name, executor.asCoroutineDispatcher()).use { client ->
+            executor.shutdown()
+
+            val attempt = suspendCatchingFailures { client.update("SELECT 1") }
+            delay(2.seconds)
+
+            assertThat(attempt).failedThrowing<IllegalStateException>()
+            assertThat(observer.sessionsOf(name, states = setOf("idle", "active"))).isLessThan(3L)
+        }
+    }
+
     // Which task the dispatcher refuses: each call refuses from its first task on, except the step, which refuses only once its scope holds a connection.
     enum class RefusedTask(val call: suspend (SqlClient, RefusableExecutor) -> Unit) {
         OneHop({ client, tasks -> tasks.refusing = true; client.update("SELECT 1") }),

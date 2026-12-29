@@ -7,8 +7,8 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Deferred
-import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
@@ -45,6 +45,8 @@ import kotlin.time.TimeSource
 internal class PooledSqlClient private constructor(private val pool: HikariDataSource, private val settings: SqlClientSettings, private val dispatcher: CoroutineDispatcher, private val description: String) : SqlClient {
 
     private val tasks = CoroutineScope(SupervisorJob() + dispatcher)
+    // Where a call's last steps run: the client's threads, or Dispatchers.IO once they refuse work.
+    private val lastSteps = dispatcher.withFallbackWhenRefused()
     private val scopeKey = ScopeKey()
     private val warmingUp = AtomicBoolean(false)
     @Volatile private var closed = false
@@ -174,7 +176,7 @@ internal class PooledSqlClient private constructor(private val pool: HikariDataS
             return task.outcome.await()
         } catch (cancellation: CancellationException) {
             if (state.compareAndSet(OneHop.Acquiring, OneHop.Abandoned)) throw cancellation
-            withContext(NonCancellable + dispatcher) { task.running.cancellingUntilDone(statements) }
+            toTheEnd(lastSteps) { task.running.cancellingUntilDone(statements) }
             throw cancellation
         }
     }
@@ -190,9 +192,9 @@ internal class PooledSqlClient private constructor(private val pool: HikariDataS
         }
         try {
             val connection = if (acquiredInTime(acquiring.outcome)) slot.take() else slot.abandon() ?: throw ConnectionNotAcquired(poolState())
-            return HeldConnection(connection, tasks, dispatcher)
+            return HeldConnection(connection, tasks, lastSteps)
         } catch (cancellation: CancellationException) {
-            withContext(NonCancellable + dispatcher) { slot.abandon()?.close() }
+            toTheEnd(lastSteps) { slot.abandon()?.close() }
             throw cancellation
         }
     }
@@ -221,7 +223,8 @@ internal class PooledSqlClient private constructor(private val pool: HikariDataS
         pool.hikariConfigMXBean.minimumIdle = target
         // addBagItem is HikariCP's own hook for queueing an opener, public on its pool class but undocumented; only the warm-up tests catch an upgrade that changes what it does.
         repeat(target - state.totalConnections) { state.addBagItem(Int.MAX_VALUE) }
-        tasks.launch {
+        // Started atomically, so a dispatcher that refuses it still runs it, on kotlinx's fallback threads, where its next suspension ends it and its finally puts the minimum idle back.
+        tasks.launch(start = CoroutineStart.ATOMIC) {
             try {
                 val deadline = TimeSource.Monotonic.markNow() + settings.connection.loginTimeout
                 while (!closed && state.totalConnections < target && deadline.hasNotPassedNow()) delay(WARM_UP_CHECK_INTERVAL)
