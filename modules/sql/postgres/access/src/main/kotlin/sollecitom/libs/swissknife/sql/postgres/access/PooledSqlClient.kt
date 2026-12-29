@@ -2,6 +2,7 @@ package sollecitom.libs.swissknife.sql.postgres.access
 
 import com.zaxxer.hikari.HikariConfig
 import com.zaxxer.hikari.HikariDataSource
+import com.zaxxer.hikari.pool.HikariPool
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
@@ -214,15 +215,18 @@ internal class PooledSqlClient private constructor(private val pool: HikariDataS
 
     /*
      * Today's warm-up rule: when an acquisition finds no idle connection, and the one it opens leaves fewer than max(minimum idle, initial size) open, the pool opens the missing ones.
-     * The warm-up holds no connection: it raises the pool's minimum idle to that target, so HikariCP, opening the acquisition's connection, goes on opening connections, one at a time, while fewer are idle,
-     * lending each new or returned one to whoever waits first. It puts the configured minimum idle back once the pool holds the target, or after the login timeout, so a pool that can't grow stops trying.
+     * The warm-up holds no connection. It raises the pool's minimum idle to that target and queues one HikariCP connection opener per missing connection, before the acquisition's own wait:
+     * HikariCP opens them one at a time, each only while fewer than the minimum are idle, lending each new or returned connection to whoever waits first, so the acquisition takes the first.
+     * HikariCP queues openers itself only for waiting callers and on its housekeeping pass, every 30s, so the warm-up queues them; its pool class is pinned by the catalog, and the warm-up tests show an upgrade that changes it.
+     * The warm-up puts the configured minimum idle back once the pool holds the target, or after the login timeout, so a pool that can't grow (a connection limit, failing logins) stops trying while callers share what it has.
      */
     private fun startWarmUpIfNeeded() {
 
         val target = maxOf(settings.poolMinimumIdle, settings.effectivePoolInitialSize)
-        val state = pool.hikariPoolMXBean ?: return
+        val state = pool.hikariPoolMXBean as? HikariPool ?: return
         if (state.idleConnections > 0 || state.totalConnections + 1 >= target || !warmingUp.compareAndSet(false, true)) return
         pool.hikariConfigMXBean.minimumIdle = target
+        repeat(target - state.totalConnections) { state.addBagItem(Int.MAX_VALUE) }
         tasks.launch {
             try {
                 val deadline = TimeSource.Monotonic.markNow() + settings.connection.loginTimeout
