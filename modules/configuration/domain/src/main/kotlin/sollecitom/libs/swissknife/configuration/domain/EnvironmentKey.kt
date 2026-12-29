@@ -7,16 +7,16 @@ import java.net.URI
 import kotlin.time.Duration
 
 /** A typed lookup. A missing or unreadable value is refused with a [ConfigurationRefused] naming the key, never echoing the value. */
-class Key<out T> internal constructor(val name: String, private val read: (String?) -> T) {
+class Key<out VALUE> internal constructor(val name: String, private val read: (String?) -> VALUE) {
     val environmentName: String get() = name.replace('.', '_').replace('-', '_').uppercase()
-    operator fun invoke(environment: Environment): T = read(environment[name])
+    operator fun invoke(environment: Environment): VALUE = read(environment[name])
 
     /** Whether [environment] gives this key a value, rather than leaving it to its default. */
     fun isSetIn(environment: Environment): Boolean = environment[name] != null
 }
 
-class KeyType<T : Any>(private val parse: (String) -> T) {
-    private fun decode(name: String, value: String): T = try {
+class KeyType<VALUE : Any>(private val parse: (String) -> VALUE) {
+    private fun decode(name: String, value: String): VALUE = try {
         parse(value)
     } catch (_: IllegalArgumentException) {
         throw ConfigurationRefused(listOf(ConfigurationProblem.InvalidValue(name)))
@@ -27,7 +27,7 @@ class KeyType<T : Any>(private val parse: (String) -> T) {
     }
 
     fun optional(name: String) = Key(name) { raw -> raw?.let { decode(name, it) } }
-    fun defaulted(name: String, default: T) = Key(name) { raw -> raw?.let { decode(name, it) } ?: default }
+    fun defaulted(name: String, default: VALUE) = Key(name) { raw -> raw?.let { decode(name, it) } ?: default }
 }
 
 object EnvironmentKey {

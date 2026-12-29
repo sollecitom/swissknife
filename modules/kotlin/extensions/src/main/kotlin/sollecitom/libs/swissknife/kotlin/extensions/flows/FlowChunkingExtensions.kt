@@ -10,25 +10,25 @@ import kotlinx.coroutines.selects.select
 import kotlin.time.Duration
 
 /** Batches flow emissions into lists of at most [maxChunkSize] elements. */
-fun <T> Flow<T>.chunk(maxChunkSize: Int): Flow<List<T>> = chunkUntilPrivate(null, null, maxChunkSize)
+fun <ELEMENT> Flow<ELEMENT>.chunk(maxChunkSize: Int): Flow<List<ELEMENT>> = chunkUntilPrivate(null, null, maxChunkSize)
 
 /** Batches flow emissions while the predicate returns true; flushes the chunk when it returns false. */
-fun <T> Flow<T>.chunkWhile(aggregateWhile: (index: Int, rawChunk: List<T>) -> Boolean): Flow<List<T>> = chunkUntil(aggregateUntil = aggregateWhile.toUntilPredicate())
+fun <ELEMENT> Flow<ELEMENT>.chunkWhile(aggregateWhile: (index: Int, rawChunk: List<ELEMENT>) -> Boolean): Flow<List<ELEMENT>> = chunkUntil(aggregateUntil = aggregateWhile.toUntilPredicate())
 
 /** Batches flow emissions until the predicate returns true, then flushes the chunk. */
-fun <T> Flow<T>.chunkUntil(aggregateUntil: (index: Int, rawChunk: List<T>) -> Boolean): Flow<List<T>> = chunkUntilPrivate(maxChunkingPeriod = null, aggregateUntil = aggregateUntil)
+fun <ELEMENT> Flow<ELEMENT>.chunkUntil(aggregateUntil: (index: Int, rawChunk: List<ELEMENT>) -> Boolean): Flow<List<ELEMENT>> = chunkUntilPrivate(maxChunkingPeriod = null, aggregateUntil = aggregateUntil)
 
 /** Batches flow emissions by size or time, whichever comes first. */
-fun <T> Flow<T>.chunk(maxChunkSize: Int, maxChunkingPeriod: Duration): Flow<List<T>> = chunkUntilPrivate(maxChunkingPeriod, null, maxChunkSize)
+fun <ELEMENT> Flow<ELEMENT>.chunk(maxChunkSize: Int, maxChunkingPeriod: Duration): Flow<List<ELEMENT>> = chunkUntilPrivate(maxChunkingPeriod, null, maxChunkSize)
 
 /** Batches flow emissions by time, flushing every [maxChunkingPeriod]. */
-fun <T> Flow<T>.chunk(maxChunkingPeriod: Duration): Flow<List<T>> = chunkUntilPrivate(aggregateUntil = null, maxChunkingPeriod = maxChunkingPeriod)
+fun <ELEMENT> Flow<ELEMENT>.chunk(maxChunkingPeriod: Duration): Flow<List<ELEMENT>> = chunkUntilPrivate(aggregateUntil = null, maxChunkingPeriod = maxChunkingPeriod)
 
-fun <T> Flow<T>.chunkWhile(aggregateWhile: (index: Int, rawChunk: List<T>) -> Boolean, maxChunkingPeriod: Duration): Flow<List<T>> = chunkUntil(aggregateUntil = aggregateWhile.toUntilPredicate(), maxChunkingPeriod = maxChunkingPeriod)
+fun <ELEMENT> Flow<ELEMENT>.chunkWhile(aggregateWhile: (index: Int, rawChunk: List<ELEMENT>) -> Boolean, maxChunkingPeriod: Duration): Flow<List<ELEMENT>> = chunkUntil(aggregateUntil = aggregateWhile.toUntilPredicate(), maxChunkingPeriod = maxChunkingPeriod)
 
-fun <T> Flow<T>.chunkUntil(aggregateUntil: (index: Int, rawChunk: List<T>) -> Boolean, maxChunkingPeriod: Duration): Flow<List<T>> = chunkUntilPrivate(aggregateUntil = aggregateUntil, maxChunkingPeriod = maxChunkingPeriod)
+fun <ELEMENT> Flow<ELEMENT>.chunkUntil(aggregateUntil: (index: Int, rawChunk: List<ELEMENT>) -> Boolean, maxChunkingPeriod: Duration): Flow<List<ELEMENT>> = chunkUntilPrivate(aggregateUntil = aggregateUntil, maxChunkingPeriod = maxChunkingPeriod)
 
-private fun <T> Flow<T>.chunkUntilPrivate(maxChunkingPeriod: Duration?, aggregateUntil: ((index: Int, rawChunk: List<T>) -> Boolean)?, sizeLimit: Int? = null): Flow<List<T>> = flow {
+private fun <ELEMENT> Flow<ELEMENT>.chunkUntilPrivate(maxChunkingPeriod: Duration?, aggregateUntil: ((index: Int, rawChunk: List<ELEMENT>) -> Boolean)?, sizeLimit: Int? = null): Flow<List<ELEMENT>> = flow {
     require(sizeLimit == null || sizeLimit > 0)
     require(maxChunkingPeriod == null || maxChunkingPeriod.isPositive())
 
@@ -42,7 +42,7 @@ private fun <T> Flow<T>.chunkUntilPrivate(maxChunkingPeriod: Duration?, aggregat
                 }
             }
         }
-        val chunk = mutableListOf<T>()
+        val chunk = mutableListOf<ELEMENT>()
         var index = 0
         var isUpstreamComplete = false
         while (!isUpstreamComplete) {
@@ -69,9 +69,9 @@ private fun <T> Flow<T>.chunkUntilPrivate(maxChunkingPeriod: Duration?, aggregat
     }
 }
 
-private suspend fun <T> FlowCollector<List<T>>.emitAndClear(chunk: MutableList<T>) {
+private suspend fun <ELEMENT> FlowCollector<List<ELEMENT>>.emitAndClear(chunk: MutableList<ELEMENT>) {
     emit(chunk.toList())
     chunk.clear()
 }
 
-private fun <T> ((Int, List<T>) -> Boolean).toUntilPredicate(): ((Int, List<T>) -> Boolean) = { index, rawChunk -> !invoke(index, rawChunk) }
+private fun <ELEMENT> ((Int, List<ELEMENT>) -> Boolean).toUntilPredicate(): ((Int, List<ELEMENT>) -> Boolean) = { index, rawChunk -> !invoke(index, rawChunk) }

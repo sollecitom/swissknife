@@ -3,7 +3,7 @@ package sollecitom.libs.swissknife.test.utils.standard.output
 import java.io.ByteArrayOutputStream
 import java.io.PrintStream
 
-inline fun <T> withCapturedStandardOutput(standardPrintStream: StandardPrintStream = StandardPrintStream.OUT, action: () -> T): Pair<T, List<String>> {
+inline fun <RESULT> withCapturedStandardOutput(standardPrintStream: StandardPrintStream = StandardPrintStream.OUT, action: () -> RESULT): Pair<RESULT, List<String>> {
 
     val initialPrintStream = standardPrintStream.get()
     try {

@@ -6,8 +6,8 @@ import kotlin.reflect.KClass
 internal object LoggingNameResolver {
 
     internal fun name(loggable: Any): String = name(loggable::class)
-    internal fun <T : Any> name(forClass: KClass<T>): String = name(forClass.java)
-    private fun <T : Any> name(forClass: Class<T>): String = unwrapCompanionClass(declaringClass(forClass)).name
+    internal fun <TYPE : Any> name(forClass: KClass<TYPE>): String = name(forClass.java)
+    private fun <TYPE : Any> name(forClass: Class<TYPE>): String = unwrapCompanionClass(declaringClass(forClass)).name
 
     // An anonymous object has only a synthetic name (`Outer$method$1`), so it logs under the class that declares it.
     private fun declaringClass(clazz: Class<*>): Class<*> = if (clazz.isAnonymousClass) clazz.enclosingClass?.let(::declaringClass) ?: clazz else clazz

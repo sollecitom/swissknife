@@ -7,8 +7,8 @@ import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.flow.last
 import kotlinx.coroutines.flow.lastOrNull
 
-suspend inline fun <reified T> Flow<*>.firstOrNull(): T? = filterIsInstance<T>().firstOrNull()
-suspend inline fun <reified T> Flow<*>.first(): T = filterIsInstance<T>().first()
+suspend inline fun <reified ELEMENT> Flow<*>.firstOrNull(): ELEMENT? = filterIsInstance<ELEMENT>().firstOrNull()
+suspend inline fun <reified ELEMENT> Flow<*>.first(): ELEMENT = filterIsInstance<ELEMENT>().first()
 
-suspend inline fun <reified T> Flow<*>.lastOrNull(): T? = filterIsInstance<T>().lastOrNull()
-suspend inline fun <reified T> Flow<*>.last(): T = filterIsInstance<T>().last()
+suspend inline fun <reified ELEMENT> Flow<*>.lastOrNull(): ELEMENT? = filterIsInstance<ELEMENT>().lastOrNull()
+suspend inline fun <reified ELEMENT> Flow<*>.last(): ELEMENT = filterIsInstance<ELEMENT>().last()

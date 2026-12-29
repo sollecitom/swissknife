@@ -53,20 +53,20 @@ fun GenericRecord.getRecordList(key: String) = getRecordListOrNull(key) ?: missi
 fun GenericRecord.getHexStringAsByteArrayOrNull(key: String): ByteArray? = getStringOrNull(key)?.let(HexFormat.of()::parseHex)
 fun GenericRecord.getHexStringAsByteArray(key: String): ByteArray = getHexStringAsByteArrayOrNull(key) ?: missingField(key)
 
-fun <T> GenericRecord.getEnvelope(deserialize: (branchName: String, record: GenericRecord) -> T): T {
+fun <VALUE> GenericRecord.getEnvelope(deserialize: (branchName: String, record: GenericRecord) -> VALUE): VALUE {
 
     val envelope = getRecord(ENVELOPE_FIELD)
     return deserialize(envelope.schema.name, envelope)
 }
 
 /** Deserializes this [GenericRecord] using the given [deserializer]. */
-fun <T : Any> GenericRecord.deserializeWith(deserializer: AvroDeserializer<T>): T = deserializer.deserialize(this)
+fun <VALUE : Any> GenericRecord.deserializeWith(deserializer: AvroDeserializer<VALUE>): VALUE = deserializer.deserialize(this)
 
-fun <T : Any> GenericRecord.getValueOrNull(key: String, deserializer: AvroDeserializer<T>): T? = getRecordOrNull(key)?.deserializeWith(deserializer)
-fun <T : Any> GenericRecord.getValue(key: String, deserializer: AvroDeserializer<T>): T = getValueOrNull(key, deserializer) ?: missingField(key)
+fun <VALUE : Any> GenericRecord.getValueOrNull(key: String, deserializer: AvroDeserializer<VALUE>): VALUE? = getRecordOrNull(key)?.deserializeWith(deserializer)
+fun <VALUE : Any> GenericRecord.getValue(key: String, deserializer: AvroDeserializer<VALUE>): VALUE = getValueOrNull(key, deserializer) ?: missingField(key)
 
-fun <T : Any> GenericRecord.getValuesOrNull(key: String, deserializer: AvroDeserializer<T>): List<T>? = getRecordListOrNull(key)?.map(deserializer::deserialize)
-fun <T : Any> GenericRecord.getValues(key: String, deserializer: AvroDeserializer<T>): List<T> = getValuesOrNull(key, deserializer) ?: missingField(key)
+fun <VALUE : Any> GenericRecord.getValuesOrNull(key: String, deserializer: AvroDeserializer<VALUE>): List<VALUE>? = getRecordListOrNull(key)?.map(deserializer::deserialize)
+fun <VALUE : Any> GenericRecord.getValues(key: String, deserializer: AvroDeserializer<VALUE>): List<VALUE> = getValuesOrNull(key, deserializer) ?: missingField(key)
 
 private fun missingField(key: String): Nothing = error("Required Avro field '$key' is missing or null")
 
