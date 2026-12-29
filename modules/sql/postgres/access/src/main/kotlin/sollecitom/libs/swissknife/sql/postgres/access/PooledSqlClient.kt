@@ -27,7 +27,6 @@ import sollecitom.libs.swissknife.sql.postgres.connection.ResolvedPostgresConnec
 import sollecitom.libs.swissknife.sql.postgres.connection.ResolvedPostgresConnection.NetworkTimeoutOnceOpen
 import java.sql.Connection
 import java.sql.SQLTransientConnectionException
-import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
 import kotlin.coroutines.AbstractCoroutineContextElement
@@ -204,20 +203,19 @@ internal class PooledSqlClient private constructor(private val pool: HikariDataS
 
     /*
      * Today's warm-up rule: when an acquisition finds no idle connection and fewer than max(minimum idle, initial size) open, one background warm-up opens the missing ones.
-     * Beside the acquiring caller's own, it borrows as many as are missing, all at once, and keeps each until every borrower has one or gave up, then returns them all:
-     * a borrower returning its connection at once would lend it to the next borrower, and the pool would open none.
-     * A caller arriving meanwhile gets a new connection while the pool is below its maximum, or waits about one login for the warm-up to return its own.
+     * It borrows one connection at a time, keeping each, until the pool holds that many, a borrow fails, or it has borrowed the pool's maximum; then it returns them all.
+     * Keeping them is what makes the pool open new ones: the pool lends an idle connection before opening one, so a connection returned at once would only be lent again.
+     * A caller arriving meanwhile gets a new connection while the pool is below its maximum, or waits for the warm-up to finish, about one login per missing connection.
      */
     private fun startWarmUpIfNeeded() {
 
         val target = maxOf(settings.poolMinimumIdle, settings.poolInitialSize)
         val state = pool.hikariPoolMXBean ?: return
         if (state.idleConnections > 0 || state.totalConnections >= target || !warmingUp.compareAndSet(false, true)) return
-        val missing = target - state.activeConnections - 1
         tasks.launch {
-            val borrowed = ConcurrentLinkedQueue<Connection>()
+            val borrowed = mutableListOf<Connection>()
             try {
-                coroutineScope { repeat(missing) { launch { borrow()?.let(borrowed::add) } } }
+                while (!closed && state.totalConnections < target && borrowed.size < settings.effectivePoolMaximumSize) borrowed += borrow() ?: break
             } finally {
                 borrowed.forEach(Connection::close)
                 warmingUp.set(false)

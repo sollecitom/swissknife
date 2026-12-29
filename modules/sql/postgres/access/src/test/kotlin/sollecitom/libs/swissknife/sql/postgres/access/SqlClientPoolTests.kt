@@ -205,7 +205,7 @@ class SqlClientPoolTests : LifecycleManager by LifecycleManager.standard {
     fun `reading from a server that stops answering mid-statement`() = test(timeout = 30.seconds) {
 
         postgres.relay().use { relay ->
-            postgres.newSqlClient(clientName(), options = postgres.optionsThrough(relay), settings = SqlClientSettings(statementTimeout = 1.seconds, socketTimeout = 2.seconds)).use { client ->
+            postgres.newSqlClient(clientName(), options = postgres.optionsThrough(relay), settings = SqlClientSettings(poolInitialSize = 1, statementTimeout = 1.seconds, socketTimeout = 2.seconds)).use { client ->
                 client.update("SELECT 1")
                 relay.answering = LoopbackRelay.Pace.Silent
 
