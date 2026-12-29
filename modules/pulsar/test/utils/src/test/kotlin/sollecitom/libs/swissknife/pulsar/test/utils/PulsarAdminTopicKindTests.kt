@@ -1,4 +1,4 @@
-package sollecitom.libs.swissknife.pulsar.utils
+package sollecitom.libs.swissknife.pulsar.test.utils
 
 import assertk.assertThat
 import assertk.assertions.contains

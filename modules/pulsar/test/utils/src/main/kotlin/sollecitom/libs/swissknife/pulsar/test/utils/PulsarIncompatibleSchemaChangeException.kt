@@ -1,4 +1,4 @@
-package sollecitom.libs.swissknife.pulsar.utils
+package sollecitom.libs.swissknife.pulsar.test.utils
 
 import org.apache.pulsar.client.admin.PulsarAdminException
 

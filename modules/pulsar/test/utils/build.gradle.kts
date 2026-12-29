@@ -8,4 +8,6 @@ dependencies {
     api(libs.test.containers.pulsar)
     api(projects.coreTestUtils)
     api(projects.testContainersUtils)
+
+    testImplementation(projects.kotlinFailurePolicy)
 }

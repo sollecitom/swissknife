@@ -38,10 +38,10 @@ import sollecitom.libs.swissknife.messaging.test.utils.message.MessagingTestSpec
 import sollecitom.libs.swissknife.pulsar.test.utils.admin
 import sollecitom.libs.swissknife.pulsar.test.utils.client
 import sollecitom.libs.swissknife.pulsar.test.utils.newPulsarContainer
-import sollecitom.libs.swissknife.pulsar.utils.configureNamespace
-import sollecitom.libs.swissknife.pulsar.utils.createNamespace
-import sollecitom.libs.swissknife.pulsar.utils.createTenant
-import sollecitom.libs.swissknife.pulsar.utils.ensureTopicExists
+import sollecitom.libs.swissknife.pulsar.test.utils.configureNamespace
+import sollecitom.libs.swissknife.pulsar.test.utils.createNamespace
+import sollecitom.libs.swissknife.pulsar.test.utils.createTenant
+import sollecitom.libs.swissknife.pulsar.test.utils.ensureTopicExists
 import sollecitom.libs.swissknife.test.utils.execution.utils.test
 import kotlin.time.Duration.Companion.seconds
 

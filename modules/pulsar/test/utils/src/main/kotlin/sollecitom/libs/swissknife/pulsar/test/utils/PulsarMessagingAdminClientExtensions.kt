@@ -1,9 +1,10 @@
-package sollecitom.libs.swissknife.pulsar.utils
+package sollecitom.libs.swissknife.pulsar.test.utils
 
 import org.apache.avro.Schema
 import org.apache.pulsar.client.admin.PulsarAdmin
 import org.apache.pulsar.common.policies.data.SchemaCompatibilityStrategy
 import sollecitom.libs.swissknife.messaging.domain.topic.Topic
+import sollecitom.libs.swissknife.pulsar.utils.clientTopicName
 
 /** Ensures the tenant and namespace for a [Topic] exist, extracting tenant/namespace from the topic's metadata. */
 fun PulsarAdmin.ensureTenantAndNamespaceExistForTopic(topic: Topic, allowTopicCreation: Boolean = false, isAllowAutoUpdateSchema: Boolean = false, schemaValidationEnforced: Boolean = true, schemaCompatibilityStrategy: SchemaCompatibilityStrategy = SchemaCompatibilityStrategy.BACKWARD_TRANSITIVE) {
