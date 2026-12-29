@@ -37,6 +37,18 @@ class CatchAndLogErrorsRequestFilterTests {
         assertThat(logged).doesNotContain("secret-body")
         assertThat(logged).doesNotContain("someone@example.com")
     }
+
+    @Test
+    fun `a handler failing with a plain error gets the fixed answer`() {
+
+        val handler = ServerFilters.catchAndLogErrors.then { throw AssertionError("a broken invariant") }
+
+        val (response, logs) = withCapturedLogsOf(CatchAndLogErrorsRequestFilter) { handler(Request(POST, "/things/42")) }
+
+        assertThat(response.status).isEqualTo(Status.INTERNAL_SERVER_ERROR)
+        assertThat(response.bodyString()).isEqualTo("Something went wrong on the server.")
+        assertThat(logs).hasMessagesContaining("POST /things/42")
+    }
 }
 
 // What an entry puts in the output: its message and its error, including the error's causes and stack trace.

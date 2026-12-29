@@ -19,6 +19,7 @@ import sollecitom.libs.swissknife.compliance.checker.domain.ComplianceRule
 import sollecitom.libs.swissknife.json.utils.JsonSchema
 import sollecitom.libs.swissknife.json.utils.asSchema
 import sollecitom.libs.swissknife.json.utils.jsonSchemaAt
+import sollecitom.libs.swissknife.kotlin.failure.policy.catchingFailures
 import sollecitom.libs.swissknife.openapi.checking.checker.model.OperationWithContext
 import sollecitom.libs.swissknife.openapi.checking.checker.model.allOperations
 import sollecitom.libs.swissknife.openapi.checking.checker.model.allResponses
@@ -93,13 +94,13 @@ class ExamplesSchemaComplianceRule(private val mediaTypesToCheck: Set<String>, p
     private fun ExampleInfo.applicationJsonSchemaViolations(): ComplianceRule.Result.Violation<OpenAPI>? {
 
         val jsonSchema = when (val ref = schema.`$ref`) {
-            null -> runCatching { schema.asJsonSchema() }.getOrElse { error -> return invalidJsonSchema(error, schema) }
+            null -> catchingFailures { schema.asJsonSchema() }.getOrElse { error -> return invalidJsonSchema(error, schema) }
             else -> {
                 val schemaLocation = ref.resolveAsSchemaLocation()
-                runCatching { schemaLocation.let(::jsonSchemaAt) }.getOrElse { error -> return invalidJsonSchemaReference(error, schemaLocation) }
+                catchingFailures { schemaLocation.let(::jsonSchemaAt) }.getOrElse { error -> return invalidJsonSchemaReference(error, schemaLocation) }
             }
         }
-        val jsonValue = runCatching { toJson(value) }.getOrElse { return invalidJsonViolation(value) }
+        val jsonValue = catchingFailures { toJson(value) }.getOrElse { return invalidJsonViolation(value) }
         val path = validationPath + apiLocation.location.path
         val validationFailure = when (jsonValue) {
             is JSONObject -> jsonSchema.validate(jsonValue, path)

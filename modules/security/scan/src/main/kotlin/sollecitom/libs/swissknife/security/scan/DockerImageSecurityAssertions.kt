@@ -2,6 +2,7 @@ package sollecitom.libs.swissknife.security.scan
 
 import assertk.Assert
 import assertk.assertThat
+import sollecitom.libs.swissknife.kotlin.failure.policy.catchingFailures
 import java.io.File
 
 /** Creates an assertk assertion on a [DockerImage] for security scanning. */
@@ -75,7 +76,7 @@ private fun formatStaleWarning(imageName: String, staleIds: Set<String>, reasons
 }
 
 private fun readAcceptedVulnerabilitiesFile(): String? = System.getProperty("securityScan.trivyIgnoreFile")
-    ?.let { path -> runCatching { File(path).readText() }.getOrNull() }
+    ?.let { path -> catchingFailures { File(path).readText() }.getOrNull() }
 
 private fun writeStaleAcceptedVulnerabilitiesFile(staleIds: Set<String>) {
     val path = System.getProperty("securityScan.staleAcceptedVulnerabilitiesFile") ?: return

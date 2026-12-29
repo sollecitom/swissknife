@@ -45,4 +45,8 @@ abstract class SpecificCurrencyAmountTemplate<SELF : SpecificCurrencyAmountTempl
     override fun toString() = "${currency.symbol().value}${String.format("%.${currency.fractionalDigits.value}f", decimalValue)}"
 }
 
-internal fun <AMOUNT : SpecificCurrencyAmount<AMOUNT>> BigDecimal.toUnits(currency: Currency<AMOUNT>): BigInteger = runCatching { movePointRight(currency.fractionalDigits.value).toBigIntegerExact() }.getOrElse { throw IllegalArgumentException(it) }
+internal fun <AMOUNT : SpecificCurrencyAmount<AMOUNT>> BigDecimal.toUnits(currency: Currency<AMOUNT>): BigInteger = try {
+    movePointRight(currency.fractionalDigits.value).toBigIntegerExact()
+} catch (failure: ArithmeticException) {
+    throw IllegalArgumentException(failure)
+}

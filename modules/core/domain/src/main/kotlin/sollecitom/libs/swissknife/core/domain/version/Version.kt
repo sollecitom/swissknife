@@ -47,6 +47,8 @@ sealed interface Version : Comparable<Version> {
 /** Attempts to parse as [Version.Semantic], falling back to [Version.Simple]. */
 fun Version.Companion.parse(rawValue: Name): Version = try {
     Version.Semantic.parse(rawValue.value)
-} catch (error: Exception) {
+} catch (_: IllegalArgumentException) {
+    Version.Simple(rawValue)
+} catch (_: IllegalStateException) {
     Version.Simple(rawValue)
 }

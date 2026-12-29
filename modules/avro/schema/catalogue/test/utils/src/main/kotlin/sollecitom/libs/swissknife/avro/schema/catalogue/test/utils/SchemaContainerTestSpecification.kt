@@ -7,6 +7,7 @@ import assertk.assertions.isSuccess
 import assertk.assertions.startsWith
 import sollecitom.libs.swissknife.avro.schema.catalogue.domain.AvroSchemaContainer
 import org.junit.jupiter.api.Test
+import sollecitom.libs.swissknife.kotlin.failure.policy.catchingFailures
 
 interface SchemaContainerTestSpecification {
 
@@ -15,7 +16,7 @@ interface SchemaContainerTestSpecification {
     @Test
     fun `a schema container should be able to return all its referenced schemas`() {
 
-        val result = runCatching { candidate.all.toList() }
+        val result = catchingFailures { candidate.all.toList() }
 
         assertThat(result).isSuccess()
     }

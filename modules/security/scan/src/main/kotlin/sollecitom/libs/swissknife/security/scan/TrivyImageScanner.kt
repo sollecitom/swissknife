@@ -14,7 +14,9 @@ import sollecitom.libs.swissknife.configuration.domain.ConfigurationProblems
 import sollecitom.libs.swissknife.configuration.domain.Environment
 import sollecitom.libs.swissknife.configuration.domain.EnvironmentKey
 import sollecitom.libs.swissknife.json.parsing.parseLeadingValue
+import sollecitom.libs.swissknife.kotlin.failure.policy.catchingFailures
 import sollecitom.libs.swissknife.kotlin.failure.policy.description
+import sollecitom.libs.swissknife.kotlin.failure.policy.exceptionsOnly
 import java.io.File
 import java.time.Duration
 
@@ -123,12 +125,10 @@ object TrivyImageScanner {
         val outputConsumer = ToStringConsumer()
         val container = newContainer(archive, trivyImage, command, cacheDirectory, trivyIgnoreContent, outputConsumer)
         return attemptReleasing(release = container::stop, onReleaseFailure = { failure -> reportStopFailure(imageName, failure) }) {
-            try {
+            catchingFailures {
                 container.start()
                 reportOutput(container, outputConsumer).let { parseReport(it, imageName, trivyImage) }.let { Attempt.Succeeded(it) }
-            } catch (failure: Exception) {
-                Attempt.Failed(cause = failure, output = capturedOutput(container, outputConsumer))
-            }
+            }.exceptionsOnly().getOrElse { failure -> Attempt.Failed(cause = failure as Exception, output = capturedOutput(container, outputConsumer)) }
         }
     }
 
@@ -165,14 +165,14 @@ object TrivyImageScanner {
      * logging, which goes to STDERR, from landing in the middle of the JSON.
      */
     private fun reportOutput(container: GenericContainer<*>, outputConsumer: ToStringConsumer): String {
-        val standardOutput = runCatching { container.getLogs(OutputFrame.OutputType.STDOUT) }.getOrDefault("")
-        return standardOutput.ifBlank { runCatching { outputConsumer.toUtf8String() }.getOrDefault("") }
+        val standardOutput = catchingFailures { container.getLogs(OutputFrame.OutputType.STDOUT) }.getOrDefault("")
+        return standardOutput.ifBlank { catchingFailures { outputConsumer.toUtf8String() }.getOrDefault("") }
     }
 
     /** The diagnostic counterpart of [reportOutput]: everything the container emitted, for failure messages. */
     private fun capturedOutput(container: GenericContainer<*>, outputConsumer: ToStringConsumer): String {
-        val streamed = runCatching { outputConsumer.toUtf8String() }.getOrDefault("")
-        return streamed.ifBlank { runCatching { container.logs }.getOrDefault("") }
+        val streamed = catchingFailures { outputConsumer.toUtf8String() }.getOrDefault("")
+        return streamed.ifBlank { catchingFailures { container.logs }.getOrDefault("") }
     }
 
     /**
@@ -182,7 +182,7 @@ object TrivyImageScanner {
      * on a security gate. Only a report that genuinely lists no vulnerabilities yields an empty result.
      */
     internal fun parseReport(output: String, imageName: String, trivyImage: String): List<Vulnerability> {
-        return try {
+        return catchingFailures {
             val report = requireNotNull(extractJson(output)) { "Missing Trivy report" }
             require(report.get("SchemaVersion") == 2) { "Unsupported Trivy schema" }
             System.getProperty("securityScan.imageId")?.let { expected ->
@@ -194,9 +194,7 @@ object TrivyImageScanner {
                 require(report.getString("ArtifactName").isNotBlank() && report.getString("ArtifactType") == "container_image")
                 emptyList()
             } else readResults(report)
-        } catch (failure: Exception) {
-            throw TrivyScanFailed(imageName, trivyImage, attempts = 1, output = output, cause = failure)
-        }
+        }.exceptionsOnly().getOrElse { failure -> throw TrivyScanFailed(imageName, trivyImage, attempts = 1, output = output, cause = failure) }
     }
 
     // Docker save interprets a bare repository as all tags. Trivy requires one image per archive.

@@ -2,6 +2,7 @@ package sollecitom.libs.swissknife.json.utils
 
 import kotlin.time.Instant
 import org.json.JSONArray
+import org.json.JSONException
 import org.json.JSONObject
 import java.math.BigDecimal
 import java.math.BigInteger
@@ -10,29 +11,63 @@ import java.util.*
 fun JSONObject.getLongOrNull(field: String): Long? = optBigDecimal(field, null)?.longValueExact()
 fun JSONObject.getRequiredLong(field: String): Long = getLongOrNull(field) ?: missingField(field)
 
-fun JSONObject.getBigIntegerOrNull(field: String): BigInteger? = runCatching { getBigInteger(field) }.getOrNull()
+fun JSONObject.getBigIntegerOrNull(field: String): BigInteger? = try {
+    getBigInteger(field)
+} catch (_: JSONException) {
+    null
+}
 fun JSONObject.getRequiredBigInteger(field: String): BigInteger = getBigIntegerOrNull(field) ?: missingField(field)
 
-fun JSONObject.getBigDecimalOrNull(field: String): BigDecimal? = runCatching { getBigDecimal(field) }.getOrNull()
+fun JSONObject.getBigDecimalOrNull(field: String): BigDecimal? = try {
+    getBigDecimal(field)
+} catch (_: JSONException) {
+    null
+}
 fun JSONObject.getRequiredBigDecimal(field: String): BigDecimal = getBigDecimalOrNull(field) ?: missingField(field)
 
-fun JSONObject.getStringOrNull(field: String): String? = runCatching { getString(field) }.getOrNull()
+fun JSONObject.getStringOrNull(field: String): String? = try {
+    getString(field)
+} catch (_: JSONException) {
+    null
+}
 
-fun JSONObject.getJSONObjectOrNull(field: String): JSONObject? = runCatching { getJSONObject(field) }.getOrNull()
+fun JSONObject.getJSONObjectOrNull(field: String): JSONObject? = try {
+    getJSONObject(field)
+} catch (_: JSONException) {
+    null
+}
 
-fun JSONObject.getDoubleOrNull(field: String): Double? = runCatching { getDouble(field) }.getOrNull()
+fun JSONObject.getDoubleOrNull(field: String): Double? = try {
+    getDouble(field)
+} catch (_: JSONException) {
+    null
+}
 fun JSONObject.getRequiredDouble(field: String): Double = getDoubleOrNull(field) ?: missingField(field)
 
 fun JSONObject.getIntOrNull(field: String): Int? = optBigDecimal(field, null)?.intValueExact()
 fun JSONObject.getRequiredInt(field: String): Int = getIntOrNull(field) ?: missingField(field)
 
-fun JSONObject.getArrayOrNull(field: String): JSONArray? = runCatching { getJSONArray(field) }.getOrNull()
+fun JSONObject.getArrayOrNull(field: String): JSONArray? = try {
+    getJSONArray(field)
+} catch (_: JSONException) {
+    null
+}
 
-fun JSONArray.getItem(index: Int): JSONObject? = runCatching { get(index) as JSONObject }.getOrNull()
+fun JSONArray.getItem(index: Int): JSONObject? = try {
+    get(index) as JSONObject
+} catch (_: JSONException) {
+    null
+} catch (_: ClassCastException) {
+    null
+}
 
 fun JSONObject.getRequiredString(key: String): String = getStringOrNull(key) ?: missingField(key)
 
-fun JSONObject.getBooleanOrNull(key: String): Boolean? = runCatching { getBoolean(key) }.getOrNull()
+fun JSONObject.getBooleanOrNull(key: String): Boolean? = try {
+    getBoolean(key)
+} catch (_: JSONException) {
+    null
+}
 fun JSONObject.getRequiredBoolean(key: String): Boolean = getBooleanOrNull(key) ?: missingField(key)
 
 fun JSONObject.getRequiredJSONObject(key: String): JSONObject = getJSONObjectOrNull(key) ?: missingField(key)

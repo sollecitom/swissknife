@@ -6,4 +6,6 @@ plugins {
 dependencies {
     api(projects.avroSchemaCatalogueDomain)
     api(projects.coreTestUtils)
+
+    implementation(projects.kotlinFailurePolicy)
 }
