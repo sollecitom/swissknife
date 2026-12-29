@@ -28,13 +28,18 @@ sealed interface IpAddress {
 
     companion object {
 
+        // The longest literal accepted: the longest IPv6 address text, in brackets, with an interface's scope id.
+        private const val MAX_LITERAL_LENGTH = 64
         // Four decimal numbers without leading zeros: the one IPv4 form every parser reads as the same address.
         private val UNAMBIGUOUS_IPV4 = Regex("""(0|[1-9][0-9]{0,2})(\.(0|[1-9][0-9]{0,2})){3}""")
+        // At most four hex digits, as IPv6 groups are written; longer groups are padded with zeros that hide what they read as.
+        private val IPV6_GROUP = Regex("[0-9a-fA-F]{0,4}")
 
         /**
          * Parses an IP address literal without looking up any host name. An IPv6 literal may be in brackets, as servers
          * report a client's address. Refuses an IPv4 literal in any form but four dotted decimal numbers, such as
-         * `127.1`, `2130706433` or `0177.0.0.1`, which other parsers read as different addresses.
+         * `127.1`, `2130706433` or `0177.0.0.1`, which other parsers read as different addresses, and an IPv6 group
+         * longer than four hex digits, such as `00001::1`.
          */
         fun create(rawIpAddress: String): IpAddress = when (val ipAddress = rawIpAddress.toInetAddress()) {
             is Inet4Address -> V4(ipAddress)
@@ -43,16 +48,21 @@ sealed interface IpAddress {
 
         private fun String.toInetAddress(): InetAddress {
 
-            require(hasUnambiguousIpv4Part()) { "$this is not an IP address literal in its unambiguous form" }
+            require(length <= MAX_LITERAL_LENGTH) { "an IP address literal has at most $MAX_LITERAL_LENGTH characters, and this text has $length" }
+            require(hasUnambiguousParts()) { "$this is not an IP address literal in its unambiguous form" }
             return InetAddress.ofLiteral(this)
         }
 
-        // The IPv4 part is the whole literal, or the dotted tail of an IPv6 literal such as ::ffff:1.2.3.4.
-        private fun String.hasUnambiguousIpv4Part(): Boolean {
+        // Each IPv6 group has at most four hex digits, and the IPv4 part (the whole literal, or the dotted tail of an IPv6
+        // literal such as ::ffff:1.2.3.4) is four decimal numbers.
+        private fun String.hasUnambiguousParts(): Boolean {
 
-            val address = substringBefore('%').removeSurrounding("[", "]")
-            val ipv4Part = address.substringAfterLast(':')
-            return (':' in address && '.' !in ipv4Part) || UNAMBIGUOUS_IPV4.matches(ipv4Part)
+            val address = removeSurrounding("[", "]").substringBefore('%')
+            if (':' !in address) { return UNAMBIGUOUS_IPV4.matches(address) }
+            val groups = address.split(':')
+            val ipv4Part = groups.last().takeIf { '.' in it }
+            val hexGroups = if (ipv4Part == null) groups else groups.dropLast(1)
+            return hexGroups.all(IPV6_GROUP::matches) && (ipv4Part == null || UNAMBIGUOUS_IPV4.matches(ipv4Part))
         }
     }
 }
