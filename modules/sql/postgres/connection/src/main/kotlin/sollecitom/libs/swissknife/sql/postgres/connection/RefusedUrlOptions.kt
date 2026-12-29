@@ -5,7 +5,7 @@ import org.postgresql.util.PGPropertyUtil
 
 /*
  * The URL query options refused for every user of a connection, each naming why. The driver reads every other option as it is, and checks it as it connects.
- * An option is refused only when it would break what resolving a connection promises: the timeout model, opening on virtual threads,
+ * An option is refused only when it would break what resolving a connection promises: the timeout model, the TLS mode it's checked against, opening on virtual threads,
  * and the hosts and database the URL names, which the timeout model counts and logs show. Whoever uses the connection refuses what its own use overrides, in its own words.
  */
 internal class RefusedUrlOptions(names: ConnectionSettingNames) {
@@ -25,6 +25,7 @@ internal class RefusedUrlOptions(names: ConnectionSettingNames) {
         PGProperty.PG_HOST to REDIRECTS,
         PGProperty.PG_PORT to REDIRECTS,
         PGProperty.PG_DBNAME to REDIRECTS,
+        PGProperty.SERVICE to "loads options from a service file, which could set the TLS mode or timeouts past the checks made here: set them in the URL instead",
     ).mapKeys { (option, _) -> option.getName() }
 
     private companion object {

@@ -30,6 +30,9 @@ The URL's query options are the Postgres JDBC driver's, and it reads them as the
 1. `connectTimeout`, `socketTimeout` and `loginTimeout`, set from the timeouts above;
 2. `connectExecutor` and `connectExecutorArg`, set so connections open on virtual threads;
 3. `PGHOST`, `PGPORT` and `PGDBNAME`, and `host`, `port` and `dbname` however spelt, which would override the URL's hosts and database, which the timeouts are checked against and logs show.
+4. `service`, which loads options from a service file that could set the TLS mode or timeouts past these checks.
+
+Options are read as the driver reads them: from the first `?` to the end of the URL, a `#` and what follows included.
 
 User information in the URL is refused too: the driver would read it as part of the host, so a password there could reach a connection failure's message. Whoever uses the connection refuses what its own use overrides, in its own words.
 

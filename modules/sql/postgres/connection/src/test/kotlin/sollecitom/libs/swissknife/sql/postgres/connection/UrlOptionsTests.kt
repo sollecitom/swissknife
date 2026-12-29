@@ -13,6 +13,8 @@ import assertk.assertions.single
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.TestInstance
 import org.junit.jupiter.api.TestInstance.Lifecycle.PER_CLASS
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.ValueSource
 import sollecitom.libs.swissknife.configuration.domain.ConfigurationProblem.NotAccepted
 import sollecitom.libs.swissknife.configuration.domain.ConfigurationRefused
 import sollecitom.libs.swissknife.core.domain.security.Password
@@ -71,7 +73,6 @@ class UrlOptionsTests {
             "requireAuth=scram-sha-256,md5",
             "readOnly=true",
             "logServerErrorDetail=false",
-            "service=orders",
             "sslfactory=org.postgresql.ssl.DefaultJavaSSLFactory",
             "options=${"-c statement_timeout=0 -c search_path=orders".urlEncoded()}",
             "sslMode=require",
@@ -81,6 +82,16 @@ class UrlOptionsTests {
         val attempt = runCatching { resolve(query) }
 
         assertThat(attempt).isSuccess()
+    }
+
+    // The driver reads options from the first `?` to the end of the URL, a fragment included.
+    @ParameterizedTest
+    @ValueSource(strings = ["$URL_WITHOUT_QUERY?ApplicationName=x#&host=elsewhere", "$URL_WITHOUT_QUERY#?host=elsewhere"])
+    fun `attempting to connect with a refused option after a '#'`(url: String) {
+
+        val attempt = runCatching { ResolvedPostgresConnection.of(options(url = url), applicationName = APPLICATION_NAME, defaultSslMode = DEFAULT_SSL_MODE) }
+
+        assertThat(attempt).refusedOnly(option = "host")
     }
 
     @Test

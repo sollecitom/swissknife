@@ -33,13 +33,15 @@ internal fun ConfigurationProblems.resolvedConnection(options: SqlConnectionOpti
 // The URL's hosts and query options, read as the driver reads them, or nothing, recording why, if the URL carries user information.
 private fun ConfigurationProblems.connectionUrl(uri: URI, defaultSslMode: PostgresSslMode, names: ConnectionSettingNames): ConnectionUrl? {
 
-    // With no authority, the driver connects to its default host.
-    val authority = uri.rawAuthority.orEmpty()
+    // Split as the driver splits the URL, never as a URI: the hosts end at the path, and the options run from the first `?` to the end, a `#` and what follows included.
+    val text = uri.toString()
+    // With no hosts, the driver connects to its default host.
+    val authority = text.substringBefore('?').substringAfter("//", missingDelimiterValue = "").substringBefore('/')
     // The driver reads user information as part of the host, so a password there could reach a connection failure's message.
     if ('@' in authority) { return null.also { add(NotAccepted(setting = names.url, reason = "carries user information, which the driver would read as part of the host: set '${names.username}' and '${names.password}' instead")) } }
     val hosts = authority.split(',').size
     // The driver decodes each option's value but not its name.
-    val options = uri.rawQuery.orEmpty().split('&').filter(String::isNotEmpty).map { option -> option.substringBefore('=') to URLDecoder.decode(option.substringAfter('=', missingDelimiterValue = ""), UTF_8) }
+    val options = text.substringAfter('?', missingDelimiterValue = "").split('&').filter(String::isNotEmpty).map { option -> option.substringBefore('=') to URLDecoder.decode(option.substringAfter('=', missingDelimiterValue = ""), UTF_8) }
     return ConnectionUrl(hosts, options, defaultSslMode)
 }
 
