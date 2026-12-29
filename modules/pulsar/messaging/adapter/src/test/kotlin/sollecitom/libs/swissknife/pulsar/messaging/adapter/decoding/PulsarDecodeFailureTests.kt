@@ -117,7 +117,7 @@ class PulsarDecodeFailureTests {
         DecodeRow.INDEX_OUT_OF_RANGE to listOf(wrapped(AvroTypeException("union index").thrownAt("org.apache.avro.io.FastReaderBuilder"))),
         DecodeRow.MALFORMED_DATA to listOf(wrapped(AvroRuntimeException("Malformed data").thrownAt("org.apache.avro.io.BinaryDecoder"))),
         DecodeRow.COLLECTION_LIMIT to listOf(wrapped(SystemLimitException("too many items"))),
-        DecodeRow.SCHEMA_OR_CODE to listOf(wrapped(SchemaParseException("bad schema")), wrapped(AvroMissingFieldException("missing", null)), wrapped(UnresolvedUnionException(org.apache.avro.Schema.create(org.apache.avro.Schema.Type.NULL), "datum"))),
+        DecodeRow.SCHEMA_OR_CODE to listOf(wrapped(SchemaParseException("bad schema")), wrapped(AvroMissingFieldException("missing", org.apache.avro.Schema.Field("colour", org.apache.avro.Schema.create(org.apache.avro.Schema.Type.STRING)))), wrapped(UnresolvedUnionException(org.apache.avro.Schema.create(org.apache.avro.Schema.Type.NULL), "datum"))),
         DecodeRow.BEYOND_ANY_JVM to listOf(UnsupportedOperationException("too large").thrownAt("org.apache.avro.SystemLimitException")),
         DecodeRow.FAST_READER to listOf(IllegalStateException("fast reader").thrownAt("org.apache.avro.io.FastReaderBuilder")),
         DecodeRow.SCHEMA_FETCH to listOf(SchemaSerializationException(PulsarClientException.TimeoutException("fetch timed out")), SchemaSerializationException(IllegalStateException("wrapped", PulsarClientException.ConnectException("refused")))),
