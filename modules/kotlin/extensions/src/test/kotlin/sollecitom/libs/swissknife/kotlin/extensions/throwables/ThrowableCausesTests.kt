@@ -2,6 +2,7 @@ package sollecitom.libs.swissknife.kotlin.extensions.throwables
 
 import assertk.assertThat
 import assertk.assertions.containsExactly
+import assertk.assertions.isEmpty
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.TestInstance
 import org.junit.jupiter.api.TestInstance.Lifecycle.PER_CLASS
@@ -43,6 +44,31 @@ class ThrowableCausesTests {
         val causes = top.causes.toList()
 
         assertThat(causes.map { it.message }).containsExactly("middle", "root")
+    }
+
+    @Test
+    fun `the causes of a chain where a failure's cause can't be read`() {
+
+        val unreadable = UnreadableCause("unreadable")
+        val top = RuntimeException("top", unreadable)
+
+        val causes = top.causes.toList()
+
+        assertThat(causes.map { it.message }).containsExactly("unreadable")
+    }
+
+    @Test
+    fun `the causes of a failure whose own cause can't be read`() {
+
+        val causes = UnreadableCause("unreadable").causes.toList()
+
+        assertThat(causes).isEmpty()
+    }
+
+    // A thrower's own cause, read through code that fails.
+    private class UnreadableCause(message: String) : RuntimeException(message) {
+
+        override val cause: Throwable get() = error("can't read the cause")
     }
 
     private class CircularFailure(message: String, cause: Throwable? = null) : RuntimeException(message, cause) {
