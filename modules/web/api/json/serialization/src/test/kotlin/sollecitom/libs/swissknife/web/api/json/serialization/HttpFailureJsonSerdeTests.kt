@@ -3,11 +3,13 @@ package sollecitom.libs.swissknife.web.api.json.serialization
 import assertk.assertThat
 import assertk.assertions.isEqualTo
 import assertk.assertions.isInstanceOf
+import assertk.assertions.isNull
 import org.json.JSONObject
 import org.junit.jupiter.api.Nested
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.TestInstance
 import org.junit.jupiter.api.TestInstance.Lifecycle.PER_CLASS
+import org.junit.jupiter.api.Timeout
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.MethodSource
 import sollecitom.libs.swissknife.kotlin.failure.policy.catchingFailures
@@ -23,15 +25,17 @@ import sollecitom.libs.swissknife.web.api.domain.failure.http.RequestBodyTooLarg
 import sollecitom.libs.swissknife.web.api.domain.failure.http.ServerFailed
 import sollecitom.libs.swissknife.web.api.domain.failure.http.UnsupportedMediaType
 import sollecitom.libs.swissknife.web.api.test.utils.samples
+import java.util.concurrent.TimeUnit
 
 @TestInstance(PER_CLASS)
 class HttpFailureJsonSerdeTests {
 
-    private val serde = HttpFailure.jsonSerde
+    private val serde = HttpFailure.httpReasonsJsonSerde
+    private val tooLarge = RequestBodyTooLarge(maximumSizeInBytes = 1024, measured = RequestBodyTooLarge.Measured.AsSent)
 
     @ParameterizedTest
     @MethodSource("samples")
-    fun `every reason swissknife declares is written and read back as itself`(sample: TestArgument<HttpReason>) {
+    fun `every reason swissknife declares is written and read back as itself`(sample: TestArgument<HttpFailure>) {
 
         val json = serde.serialize(sample.value)
 
@@ -39,12 +43,12 @@ class HttpFailureJsonSerdeTests {
     }
 
     @ParameterizedTest
-    @MethodSource("wireForms")
-    fun `every reason swissknife declares keeps its promised wire form`(case: TestArgument<Pair<HttpReason, String>>) {
+    @MethodSource("samples")
+    fun `every reason swissknife declares keeps its promised wire form`(sample: TestArgument<HttpFailure>) {
 
-        val (reason, wireForm) = case.value
+        val wireForm = wireFormsByReasonName.getValue((sample.value as HttpFailure.Declared).reason.value)
 
-        val wire = serde.serialize(reason).toString()
+        val wire = serde.serialize(sample.value).toString()
 
         assertThat(JSONObject(wire).toMap()).isEqualTo(JSONObject(wireForm).toMap())
     }
@@ -52,7 +56,7 @@ class HttpFailureJsonSerdeTests {
     @Test
     fun `every reason swissknife declares has its promised wire form pinned`() {
 
-        assertThat(wireFormsByReason.keys.map { it.javaClass }.toSet()).isEqualTo(HttpReason.samples.map { it.javaClass }.toSet())
+        assertThat(wireFormsByReasonName.keys).isEqualTo(HttpReason.samples.map { it.reason.value }.toSet())
     }
 
     @Nested
@@ -135,11 +139,11 @@ class HttpFailureJsonSerdeTests {
         @Test
         fun `a known reason with a contradicting effect reads as its code's Unrecognised case, with the effect it was sent`() {
 
-            val json = serde.serialize(RequestBodyTooLarge(maximumSizeInBytes = 1024)).put("effect", "may-have-applied")
+            val json = serde.serialize(tooLarge).put("effect", "may-have-applied")
 
             val failure = serde.deserialize(json)
 
-            assertThat(failure).isEqualTo(HttpFailure.Refused.Unrecognised(reason = RequestBodyTooLarge.NAME.value, effect = Effect.MayHaveApplied, status = 413, fields = mapOf("maximum-size-in-bytes" to "1024")))
+            assertThat(failure).isEqualTo(HttpFailure.Refused.Unrecognised(reason = RequestBodyTooLarge.NAME.value, effect = Effect.MayHaveApplied, status = 413, fields = mapOf("maximum-size-in-bytes" to "1024", "measured" to "\"as-sent\"")))
         }
 
         @Test
@@ -165,11 +169,43 @@ class HttpFailureJsonSerdeTests {
         @Test
         fun `a status member disagreeing with the reason's status doesn't decide the case`() {
 
-            val json = serde.serialize(RequestBodyTooLarge(maximumSizeInBytes = 1024)).put("status", 502)
+            val json = serde.serialize(tooLarge).put("status", 502)
 
             val failure = serde.deserialize(json)
 
-            assertThat(failure).isEqualTo(RequestBodyTooLarge(maximumSizeInBytes = 1024))
+            assertThat(failure).isEqualTo(tooLarge)
+        }
+
+        @Test
+        @Timeout(value = 5, unit = TimeUnit.SECONDS)
+        fun `a status sent as a string is ignored, however many digits it has`() {
+
+            val json = serde.serialize(UnsupportedMediaType).put("status", "4".repeat(1_000_000))
+
+            val failure = serde.deserialize(json)
+
+            assertThat(failure).isEqualTo(UnsupportedMediaType)
+        }
+
+        @Test
+        fun `a status sent as a string reads as no status on a failure kept as sent`() {
+
+            val json = JSONObject().put("type", "/problems/conflicting").put("status", "409")
+
+            val failure = serde.deserialize(json)
+
+            assertThat(failure).isInstanceOf<HttpFailure.Unrecognised>().transform { it.status }.isNull()
+        }
+
+        @Test
+        @Timeout(value = 5, unit = TimeUnit.SECONDS)
+        fun `a maximum size sent as a string of a million digits doesn't read, quickly`() {
+
+            val json = serde.serialize(tooLarge).put("maximum-size-in-bytes", "9".repeat(1_000_000))
+
+            val failure = serde.deserialize(json)
+
+            assertThat(failure).isInstanceOf<HttpFailure.Refused.Unrecognised>().transform { it.reason }.isEqualTo(RequestBodyTooLarge.NAME.value)
         }
 
         @Test
@@ -194,13 +230,23 @@ class HttpFailureJsonSerdeTests {
         }
 
         @Test
-        fun `facts the reader doesn't know beside a known reason's are ignored`() {
+        fun `an invalid request with a problem the reader doesn't know keeps its reason, and the problem by name`() {
 
-            val json = serde.serialize(RequestBodyTooLarge(maximumSizeInBytes = 1024)).put("limit-applies-to", "decompressed")
+            val json = JSONObject("""{ "type": "/problems/refused", "reason": "http.invalid-request", "status": 400, "effect": "not-applied", "failures": [ { "location": "body", "name": "a", "expected": "object", "problem": "too-deep" } ] }""")
 
             val failure = serde.deserialize(json)
 
-            assertThat(failure).isEqualTo(RequestBodyTooLarge(maximumSizeInBytes = 1024))
+            assertThat(failure).isEqualTo(InvalidRequest(failures = listOf(InvalidRequest.Failure(location = "body", name = "a", expected = "object", problem = InvalidRequest.Failure.Problem.Unrecognised("too-deep")))))
+        }
+
+        @Test
+        fun `facts the reader doesn't know beside a known reason's are ignored`() {
+
+            val json = serde.serialize(tooLarge).put("limit-applies-to", "decompressed")
+
+            val failure = serde.deserialize(json)
+
+            assertThat(failure).isEqualTo(tooLarge)
         }
 
         @ParameterizedTest
@@ -221,10 +267,13 @@ class HttpFailureJsonSerdeTests {
 
         private fun unreadableFacts() = parameterizedTestArguments(
             "missing" to JSONObject(),
-            "text" to JSONObject().put("maximum-size-in-bytes", "large"),
-            "fractional" to JSONObject().put("maximum-size-in-bytes", 1.5),
-            "zero" to JSONObject().put("maximum-size-in-bytes", 0),
-            "beyond a long" to JSONObject("""{ "maximum-size-in-bytes": 1e400 }"""),
+            "text" to JSONObject().put("maximum-size-in-bytes", "large").put("measured", "as-sent"),
+            "a number as text" to JSONObject().put("maximum-size-in-bytes", "1024").put("measured", "as-sent"),
+            "fractional" to JSONObject().put("maximum-size-in-bytes", 1.5).put("measured", "as-sent"),
+            "zero" to JSONObject().put("maximum-size-in-bytes", 0).put("measured", "as-sent"),
+            "beyond a long" to JSONObject("""{ "maximum-size-in-bytes": 1e400, "measured": "as-sent" }"""),
+            "without a measure" to JSONObject().put("maximum-size-in-bytes", 1024),
+            "an unknown measure" to JSONObject().put("maximum-size-in-bytes", 1024).put("measured", "sideways"),
         )
 
         private fun hostileBodies() = parameterizedTestArguments(
@@ -233,7 +282,6 @@ class HttpFailureJsonSerdeTests {
             "a huge status" to """{ "type": "/problems/refused", "reason": "http.request-body-too-large", "status": 1e999999999, "effect": "not-applied" }""",
             "nested facts under a known code" to """{ "type": "/problems/failed", "reason": "x", "deep": { "a": [ { "b": [ 1, 2, { "c": null } ] } ] } }""",
             "a known reason with failures that aren't objects" to """{ "type": "/problems/refused", "reason": "http.invalid-request", "status": 400, "effect": "not-applied", "failures": [ 1, "two" ] }""",
-            "a known reason with a failure of an unknown problem" to """{ "type": "/problems/refused", "reason": "http.invalid-request", "status": 400, "effect": "not-applied", "failures": [ { "location": "body", "name": "a", "expected": "object", "problem": "odd" } ] }""",
             "null members" to """{ "type": null, "reason": null, "status": null, "effect": null }""",
         )
     }
@@ -244,14 +292,14 @@ class HttpFailureJsonSerdeTests {
 
         @ParameterizedTest
         @MethodSource("undeclaredFailures")
-        fun `a failure kept as sent is written and read back as itself`(failure: TestArgument<HttpFailure.Undeclared>) {
+        fun `a failure kept as sent is written and read back as itself`(failure: TestArgument<HttpFailure>) {
 
             val json = serde.serialize(failure.value)
 
             assertThat(serde.deserialize(json)).isEqualTo(failure.value)
         }
 
-        private fun undeclaredFailures() = parameterizedTestArguments<HttpFailure.Undeclared>(
+        private fun undeclaredFailures() = parameterizedTestArguments<HttpFailure>(
             "a refusal" to HttpFailure.Refused.Unrecognised(reason = "http.too-many-cookies", effect = Effect.NotApplied, status = 400, fields = mapOf("names" to """["a","b"]""", "nested" to """{"a":1}""")),
             "a missing thing" to HttpFailure.Missing.Unrecognised(reason = "app.unknown-tenant", effect = Effect.NotApplied, status = 404, fields = mapOf("tenant" to "\"t-1\"")),
             "an unavailable service" to HttpFailure.Unavailable.Unrecognised(reason = null, effect = Effect.NotApplied, status = null, fields = emptyMap()),
@@ -292,24 +340,18 @@ class HttpFailureJsonSerdeTests {
         }
     }
 
-    private fun samples() = parameterizedTestArguments(*HttpReason.samples.map { it.reason.value to it }.toTypedArray())
+    private fun samples() = parameterizedTestArguments(*HttpReason.samples.map { it.reason.value to it as HttpFailure }.toTypedArray())
 
-    private fun wireForms() = parameterizedTestArguments(*wireFormsByReason.entries.map { (reason, wireForm) -> reason.reason.value to (reason to wireForm) }.toTypedArray())
-
-    private val wireFormsByReason: Map<HttpReason, String> = HttpReason.samples.associateWith { sample ->
-        when (sample) {
-            is RequestBodyTooLarge -> """{ "type": "/problems/refused", "reason": "http.request-body-too-large", "status": 413, "effect": "not-applied", "maximum-size-in-bytes": ${sample.maximumSizeInBytes} }"""
-            is InvalidRequest -> """{ "type": "/problems/refused", "reason": "http.invalid-request", "status": 400, "effect": "not-applied", "failures": [ { "location": "body", "name": "pagination", "expected": "object", "problem": "invalid" }, { "location": "query", "name": "count", "expected": "integer", "problem": "missing" } ] }"""
-            else -> when (sample.reason.value) {
-                "http.request-body-unreadable" -> """{ "type": "/problems/refused", "reason": "http.request-body-unreadable", "status": 400, "effect": "not-applied" }"""
-                "http.request-body-timed-out" -> """{ "type": "/problems/refused", "reason": "http.request-body-timed-out", "status": 408, "effect": "not-applied" }"""
-                "http.request-body-not-gzip" -> """{ "type": "/problems/refused", "reason": "http.request-body-not-gzip", "status": 400, "effect": "not-applied" }"""
-                "http.unsupported-media-type" -> """{ "type": "/problems/refused", "reason": "http.unsupported-media-type", "status": 415, "effect": "not-applied" }"""
-                "http.server-failed" -> """{ "type": "/problems/failed", "reason": "http.server-failed", "status": 500, "effect": "may-have-applied" }"""
-                else -> error("No pinned wire form for ${sample.reason}")
-            }
-        }
-    }
+    // Keyed by name, so a reason without a pinned form is named by the test comparing these names with the samples'.
+    private val wireFormsByReasonName: Map<String, String> = mapOf(
+        "http.request-body-too-large" to """{ "type": "/problems/refused", "reason": "http.request-body-too-large", "status": 413, "effect": "not-applied", "maximum-size-in-bytes": 1048576, "measured": "decompressed" }""",
+        "http.request-body-unreadable" to """{ "type": "/problems/refused", "reason": "http.request-body-unreadable", "status": 400, "effect": "not-applied" }""",
+        "http.request-body-timed-out" to """{ "type": "/problems/refused", "reason": "http.request-body-timed-out", "status": 408, "effect": "not-applied" }""",
+        "http.request-body-not-gzip" to """{ "type": "/problems/refused", "reason": "http.request-body-not-gzip", "status": 400, "effect": "not-applied" }""",
+        "http.invalid-request" to """{ "type": "/problems/refused", "reason": "http.invalid-request", "status": 400, "effect": "not-applied", "failures": [ { "location": "body", "name": "pagination", "expected": "object", "problem": "invalid" }, { "location": "query", "name": "count", "expected": "integer", "problem": "missing" } ] }""",
+        "http.unsupported-media-type" to """{ "type": "/problems/refused", "reason": "http.unsupported-media-type", "status": 415, "effect": "not-applied" }""",
+        "http.server-failed" to """{ "type": "/problems/failed", "reason": "http.server-failed", "status": 500, "effect": "may-have-applied" }""",
+    )
 
     private data object AnotherUnsupportedMediaType : HttpFailure.Refused, HttpFailure.Declared {
 

@@ -3,6 +3,7 @@ package sollecitom.libs.swissknife.web.api.domain.failure.http
 import org.http4k.core.Status
 import sollecitom.libs.swissknife.web.api.domain.failure.HttpFailure
 import sollecitom.libs.swissknife.web.api.domain.failure.ReasonName
+import sollecitom.libs.swissknife.web.api.domain.failure.withControlCharactersEscaped
 
 /**
  * Parts of the request are missing or invalid, each one of the [failures], in the order the request's lenses reported them.
@@ -16,13 +17,21 @@ data class InvalidRequest(val failures: List<Failure>) : HttpFailure.Refused, Ht
     /** The part at [location] (`query`, `header`, `body`, …) named [name] is missing or invalid, as [problem] says, where a value of the [expected] type (`string`, `object`, …) is required. */
     data class Failure(val location: String, val name: String, val expected: String, val problem: Problem) {
 
-        enum class Problem {
+        sealed interface Problem {
 
             /** A required part is absent. */
-            Missing,
+            data object Missing : Problem
 
             /** A part is present, but not of the [expected] type. */
-            Invalid
+            data object Invalid : Problem
+
+            /** A problem this reader doesn't know, from a newer version, kept by its [name], so the failure keeps its reason. */
+            class Unrecognised(val name: String) : Problem {
+
+                override fun equals(other: Any?) = other is Unrecognised && name == other.name
+                override fun hashCode() = name.hashCode()
+                override fun toString() = "InvalidRequest.Failure.Problem.Unrecognised(name=${name.withControlCharactersEscaped()})"
+            }
         }
     }
 

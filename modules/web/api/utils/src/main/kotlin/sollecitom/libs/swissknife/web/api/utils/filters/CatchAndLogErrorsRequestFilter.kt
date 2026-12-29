@@ -4,7 +4,7 @@ import sollecitom.libs.swissknife.kotlin.failure.policy.catchingFailures
 import sollecitom.libs.swissknife.logger.core.loggable.Loggable
 import sollecitom.libs.swissknife.web.api.domain.failure.HttpFailure
 import sollecitom.libs.swissknife.web.api.domain.failure.http.serverFailed
-import sollecitom.libs.swissknife.web.api.json.serialization.jsonSerde
+import sollecitom.libs.swissknife.web.api.json.serialization.httpReasonsJsonSerde
 import sollecitom.libs.swissknife.web.api.utils.failure
 import org.http4k.core.Filter
 import org.http4k.core.Response
@@ -16,7 +16,7 @@ internal object CatchAndLogErrorsRequestFilter : Loggable() {
         { request ->
             catchingFailures { next(request) }.getOrElse { error ->
                 logger.error(error) { "An error was caught while processing request ${request.method} ${request.uri.path}" }
-                Response.failure(HttpFailure.Failed.serverFailed, HttpFailure.jsonSerde)
+                Response.failure(HttpFailure.Failed.serverFailed, HttpFailure.httpReasonsJsonSerde)
             }
         }
     }

@@ -7,6 +7,7 @@ import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.TestInstance
 import org.junit.jupiter.api.TestInstance.Lifecycle.PER_CLASS
 import sollecitom.libs.swissknife.test.utils.types.sealedLeaves
+import sollecitom.libs.swissknife.web.api.domain.failure.HttpFailure
 import sollecitom.libs.swissknife.web.api.domain.failure.http.HttpReason
 
 @TestInstance(PER_CLASS)
@@ -20,5 +21,11 @@ class HttpReasonSamplesTests {
 
         assertThat(reasons).isNotEmpty()
         assertThat(sampled).isEqualTo(reasons)
+    }
+
+    @Test
+    fun `every reason swissknife declares has the effect of its code`() {
+
+        HttpReason.samples.forEach { sample -> assertThat(sample as HttpFailure).hasTheEffectOfItsCode() }
     }
 }

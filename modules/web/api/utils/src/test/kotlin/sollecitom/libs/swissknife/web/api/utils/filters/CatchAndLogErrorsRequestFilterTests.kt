@@ -16,7 +16,7 @@ import org.junit.jupiter.api.TestInstance
 import org.junit.jupiter.api.TestInstance.Lifecycle.PER_CLASS
 import org.json.JSONObject
 import sollecitom.libs.swissknife.web.api.domain.failure.http.ServerFailed
-import sollecitom.libs.swissknife.web.api.json.serialization.jsonSerde
+import sollecitom.libs.swissknife.web.api.json.serialization.httpReasonsJsonSerde
 import sollecitom.libs.swissknife.web.api.domain.failure.HttpFailure
 import sollecitom.libs.swissknife.web.api.utils.APPLICATION_PROBLEM_JSON
 import sollecitom.libs.swissknife.web.api.utils.receivedFailure
@@ -61,7 +61,7 @@ class CatchAndLogErrorsRequestFilterTests {
 
         assertThat(response.status).isEqualTo(Status.INTERNAL_SERVER_ERROR)
         assertThat(response.header("Content-Type")).isEqualTo(ContentType.APPLICATION_PROBLEM_JSON.toHeaderValue())
-        assertThat(response.receivedFailure(HttpFailure.jsonSerde).failure).isEqualTo(ServerFailed)
+        assertThat(response.receivedFailure(HttpFailure.httpReasonsJsonSerde).failure).isEqualTo(ServerFailed)
         assertThat(logs).hasMessagesContaining("POST /things/42")
     }
 
@@ -75,7 +75,7 @@ class CatchAndLogErrorsRequestFilterTests {
         }
 
         assertThat(response.statusCode()).isEqualTo(500)
-        assertThat(HttpFailure.jsonSerde.deserialize(JSONObject(response.body()))).isEqualTo(ServerFailed)
+        assertThat(HttpFailure.httpReasonsJsonSerde.deserialize(JSONObject(response.body()))).isEqualTo(ServerFailed)
     }
 }
 

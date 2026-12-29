@@ -29,15 +29,29 @@ val HttpReason.Companion.jsonCodecs: Set<HttpReasonJsonCodec<*>>
 private object RequestBodyTooLargeJsonCodec : HttpReasonJsonCodec<RequestBodyTooLarge> {
 
     private const val MAXIMUM_SIZE_IN_BYTES = "maximum-size-in-bytes"
+    private const val MEASURED = "measured"
 
     override val type = RequestBodyTooLarge::class.java
     override val name = RequestBodyTooLarge.NAME
 
     override fun writeFacts(reason: RequestBodyTooLarge, facts: JSONObject) {
-        facts.put(MAXIMUM_SIZE_IN_BYTES, reason.maximumSizeInBytes)
+        facts.put(MAXIMUM_SIZE_IN_BYTES, reason.maximumSizeInBytes).put(MEASURED, reason.measured.wireName)
     }
 
-    override fun readFacts(facts: JSONObject) = RequestBodyTooLarge(maximumSizeInBytes = facts.getRequiredLong(MAXIMUM_SIZE_IN_BYTES))
+    // Only a JSON number: parsing a long string of digits as a number takes time growing with its square.
+    override fun readFacts(facts: JSONObject): RequestBodyTooLarge {
+
+        require(facts.opt(MAXIMUM_SIZE_IN_BYTES) is Number) { "The maximum size of a request body must be a JSON number" }
+        return RequestBodyTooLarge(maximumSizeInBytes = facts.getRequiredLong(MAXIMUM_SIZE_IN_BYTES), measured = facts.getRequiredString(MEASURED).let(::measuredNamed))
+    }
+
+    private val RequestBodyTooLarge.Measured.wireName: String
+        get() = when (this) {
+            RequestBodyTooLarge.Measured.AsSent -> "as-sent"
+            RequestBodyTooLarge.Measured.Decompressed -> "decompressed"
+        }
+
+    private fun measuredNamed(name: String) = RequestBodyTooLarge.Measured.entries.firstOrNull { it.wireName == name } ?: throw IllegalArgumentException("Unknown request body measure '$name'")
 }
 
 private object InvalidRequestJsonCodec : HttpReasonJsonCodec<InvalidRequest> {
@@ -63,9 +77,18 @@ private object InvalidRequestJsonCodec : HttpReasonJsonCodec<InvalidRequest> {
 
     private val InvalidRequest.Failure.Problem.wireName: String
         get() = when (this) {
-            InvalidRequest.Failure.Problem.Missing -> "missing"
-            InvalidRequest.Failure.Problem.Invalid -> "invalid"
+            InvalidRequest.Failure.Problem.Missing -> MISSING
+            InvalidRequest.Failure.Problem.Invalid -> INVALID
+            is InvalidRequest.Failure.Problem.Unrecognised -> name
         }
 
-    private fun problemNamed(name: String) = InvalidRequest.Failure.Problem.entries.firstOrNull { it.wireName == name } ?: throw IllegalArgumentException("Unknown invalid request problem '$name'")
+    // A problem from a newer version keeps the failure, and so the reason, readable.
+    private fun problemNamed(name: String) = when (name) {
+        MISSING -> InvalidRequest.Failure.Problem.Missing
+        INVALID -> InvalidRequest.Failure.Problem.Invalid
+        else -> InvalidRequest.Failure.Problem.Unrecognised(name)
+    }
+
+    private const val MISSING = "missing"
+    private const val INVALID = "invalid"
 }

@@ -5,19 +5,23 @@ import org.http4k.core.Status
 /**
  * Why an HTTP request failed, as a client reads it: its code says what to do, its reason why, and its [effect] whether anything changed.
  *
- * The codes are a closed set that grows only in a major version: [Refused], [Missing], [Unavailable] and [Failed], each a group a client switches on.
- * Each group is open to reasons any part declares, each a [Declared] case made from its group's companion with exactly its facts (`HttpFailure.Refused.requestBodyTooLarge(maximumSizeInBytes)`).
+ * The codes are a closed set that grows only in a major version: [Refused], [Missing], [Unavailable] and [Failed], each a group a client switches on, and [Unrecognised] for a code this reader doesn't know; a `when` over them is exhaustive.
+ * Each group is open to reasons any part declares, each also [Declared], made from its group's companion with exactly its facts (`HttpFailure.Refused.requestBodyTooLarge(…)`).
  * A failure read from the wire that this reader doesn't know is [Undeclared], keeping what was sent: its group's `Unrecognised` case when its code is known, the root's [Unrecognised] otherwise.
  */
 sealed interface HttpFailure {
 
+    /**
+     * Whether anything changed. For a received failure it's what the `effect` member said, or [Effect.MayHaveApplied] when that was absent or unknown: never inferred from the code or the status.
+     * A declared reason's effect follows from its code (a refusal applied nothing; a failure may have applied), which the web API test utilities check for every sample.
+     */
     val effect: Effect
 
     /**
-     * A reason a part declares: a stable [reason] name, the [status] it's answered with, its effect, and exactly its facts.
-     * Each part's declared reasons implement a sealed marker of its own, so the part can prove each one has a sample checked against the published schema.
+     * A reason a part declares, a facet every declared failure has besides its code: a stable [reason] name, the [status] it's answered with, and exactly its facts.
+     * Each part's declared reasons implement a sealed marker of its own, so the part can prove each one has a sample checked against the schema it publishes.
      */
-    interface Declared : HttpFailure {
+    interface Declared {
 
         val reason: ReasonName
         val status: Status
@@ -25,26 +29,30 @@ sealed interface HttpFailure {
 
     /**
      * A failure the reader has no declaration for, kept as it was sent: the [reason] name, the [status] member, and every other member in [fields] as its JSON text.
-     * The status member is the body's advisory copy (RFC 9457), not the status the response arrived with.
+     * Only a reader makes these. The status member is the body's advisory copy (RFC 9457), not the status the response arrived with.
      */
-    interface Undeclared : HttpFailure {
+    sealed interface Undeclared {
 
         val reason: String?
         val status: Int?
         val fields: Map<String, String>
     }
 
-    /** The request was refused: as a refusal applies nothing, a refused reason's effect is [Effect.NotApplied]. */
+    /** The request was refused. A refused reason declared by a part applied nothing, so its effect is [Effect.NotApplied]; a received refusal's effect is whatever its `effect` member said. */
     interface Refused : HttpFailure {
 
         override val effect: Effect get() = Effect.NotApplied
 
         /** A refusal whose reason this reader doesn't know, or that came with an effect or facts other than its declared reason's, keeping the effect it was sent with. */
-        data class Unrecognised(override val reason: String?, override val effect: Effect, override val status: Int?, override val fields: Map<String, String>) : Refused, Undeclared {
+        class Unrecognised(override val reason: String?, override val effect: Effect, override val status: Int?, override val fields: Map<String, String>) : Refused, Undeclared {
 
             init {
                 requireNoCommonMembers(fields)
             }
+
+            override fun equals(other: Any?) = other is Unrecognised && sameAs(other)
+            override fun hashCode() = undeclaredHashCode()
+            override fun toString() = undeclaredText("HttpFailure.Refused.Unrecognised")
         }
 
         companion object
@@ -54,11 +62,15 @@ sealed interface HttpFailure {
     interface Missing : HttpFailure {
 
         /** A failure of this code whose reason this reader doesn't know, or that came with an effect or facts other than its declared reason's. */
-        data class Unrecognised(override val reason: String?, override val effect: Effect, override val status: Int?, override val fields: Map<String, String>) : Missing, Undeclared {
+        class Unrecognised(override val reason: String?, override val effect: Effect, override val status: Int?, override val fields: Map<String, String>) : Missing, Undeclared {
 
             init {
                 requireNoCommonMembers(fields)
             }
+
+            override fun equals(other: Any?) = other is Unrecognised && sameAs(other)
+            override fun hashCode() = undeclaredHashCode()
+            override fun toString() = undeclaredText("HttpFailure.Missing.Unrecognised")
         }
 
         companion object
@@ -68,11 +80,15 @@ sealed interface HttpFailure {
     interface Unavailable : HttpFailure {
 
         /** A failure of this code whose reason this reader doesn't know, or that came with an effect or facts other than its declared reason's. */
-        data class Unrecognised(override val reason: String?, override val effect: Effect, override val status: Int?, override val fields: Map<String, String>) : Unavailable, Undeclared {
+        class Unrecognised(override val reason: String?, override val effect: Effect, override val status: Int?, override val fields: Map<String, String>) : Unavailable, Undeclared {
 
             init {
                 requireNoCommonMembers(fields)
             }
+
+            override fun equals(other: Any?) = other is Unrecognised && sameAs(other)
+            override fun hashCode() = undeclaredHashCode()
+            override fun toString() = undeclaredText("HttpFailure.Unavailable.Unrecognised")
         }
 
         companion object
@@ -82,11 +98,15 @@ sealed interface HttpFailure {
     interface Failed : HttpFailure {
 
         /** A failure of this code whose reason this reader doesn't know, or that came with an effect or facts other than its declared reason's. */
-        data class Unrecognised(override val reason: String?, override val effect: Effect, override val status: Int?, override val fields: Map<String, String>) : Failed, Undeclared {
+        class Unrecognised(override val reason: String?, override val effect: Effect, override val status: Int?, override val fields: Map<String, String>) : Failed, Undeclared {
 
             init {
                 requireNoCommonMembers(fields)
             }
+
+            override fun equals(other: Any?) = other is Unrecognised && sameAs(other)
+            override fun hashCode() = undeclaredHashCode()
+            override fun toString() = undeclaredText("HttpFailure.Failed.Unrecognised")
         }
 
         companion object
@@ -96,11 +116,15 @@ sealed interface HttpFailure {
      * A failure whose code this reader doesn't know, kept with the [type] it was sent with: one from a newer major version, or one without a code at all (`about:blank`, RFC 9457), as a proxy or another framework answers.
      * Its effect is the one it was sent with, or [Effect.MayHaveApplied] when that's absent or unknown, so a caller never assumes nothing happened.
      */
-    data class Unrecognised(val type: String, override val effect: Effect, override val reason: String?, override val status: Int?, override val fields: Map<String, String>) : Undeclared {
+    class Unrecognised(val type: String, override val effect: Effect, override val reason: String?, override val status: Int?, override val fields: Map<String, String>) : HttpFailure, Undeclared {
 
         init {
             requireNoCommonMembers(fields)
         }
+
+        override fun equals(other: Any?) = other is Unrecognised && type == other.type && sameAs(other)
+        override fun hashCode() = 31 * type.hashCode() + undeclaredHashCode()
+        override fun toString() = undeclaredText("HttpFailure.Unrecognised", type = type)
 
         companion object {
             /** The type of a failure with no meaning beyond its HTTP status, which a body without a `type` member has (RFC 9457 §3.1.1). */
@@ -122,4 +146,23 @@ sealed interface HttpFailure {
     companion object
 }
 
-private fun requireNoCommonMembers(fields: Map<String, String>) = require(fields.keys.none { it in HttpFailure.CommonMembers.names }) { "A failure's fields can't use the common members ${HttpFailure.CommonMembers.names}, but they included ${fields.keys.filter { it in HttpFailure.CommonMembers.names }}" }
+private fun requireNoCommonMembers(fields: Map<String, String>) = require(fields.keys.none { it in HttpFailure.CommonMembers.names }) { "A failure's fields can't use the common members ${HttpFailure.CommonMembers.names}, but they included ${fields.keys.filter { it in HttpFailure.CommonMembers.names }.map(String::withControlCharactersEscaped)}" }
+
+private fun <FAILURE> FAILURE.sameAs(other: FAILURE): Boolean where FAILURE : HttpFailure, FAILURE : HttpFailure.Undeclared = reason == other.reason && effect == other.effect && status == other.status && fields == other.fields
+
+private fun <FAILURE> FAILURE.undeclaredHashCode(): Int where FAILURE : HttpFailure, FAILURE : HttpFailure.Undeclared = listOf(reason, effect, status, fields).hashCode()
+
+// What was sent is attacker-chosen text that ends up in logs, so a control character (a line break forging a log line, say) is shown escaped.
+private fun <FAILURE> FAILURE.undeclaredText(name: String, type: String? = null): String where FAILURE : HttpFailure, FAILURE : HttpFailure.Undeclared {
+
+    val typeText = type?.let { "type=${it.withControlCharactersEscaped()}, " }.orEmpty()
+    val fieldsText = fields.entries.joinToString(prefix = "{", postfix = "}") { (name, value) -> "${name.withControlCharactersEscaped()}=${value.withControlCharactersEscaped()}" }
+    return "$name(${typeText}reason=${reason?.withControlCharactersEscaped()}, effect=$effect, status=$status, fields=$fieldsText)"
+}
+
+/** This text with every control character, line and paragraph separators included, written as a `\uXXXX` escape, so text a client sent can't forge a log line. */
+internal fun String.withControlCharactersEscaped(): String = buildString(length) {
+    for (character in this@withControlCharactersEscaped) {
+        if (character.isISOControl() || character == '\u2028' || character == '\u2029') append("\\u%04x".format(character.code)) else append(character)
+    }
+}

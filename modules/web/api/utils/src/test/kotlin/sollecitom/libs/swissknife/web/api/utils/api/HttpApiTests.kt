@@ -23,7 +23,7 @@ import sollecitom.libs.swissknife.web.api.utils.filters.catchAndLogErrors
 import sollecitom.libs.swissknife.web.api.domain.failure.HttpFailure
 import sollecitom.libs.swissknife.web.api.domain.failure.http.RequestBodyTimedOut
 import sollecitom.libs.swissknife.web.api.domain.failure.http.RequestBodyUnreadable
-import sollecitom.libs.swissknife.web.api.json.serialization.jsonSerde
+import sollecitom.libs.swissknife.web.api.json.serialization.httpReasonsJsonSerde
 import sollecitom.libs.swissknife.web.api.utils.APPLICATION_PROBLEM_JSON
 import sollecitom.libs.swissknife.web.api.utils.receivedFailure
 import java.io.BufferedReader
@@ -177,7 +177,7 @@ class HttpApiTests {
             assertThat(response.status).isEqualTo(Status.BAD_REQUEST)
             assertThat(statusesSeenByResponseFilter.toList()).containsExactly(Status.BAD_REQUEST)
             assertThat(response.header("Content-Type")).isEqualTo(ContentType.APPLICATION_PROBLEM_JSON.toHeaderValue())
-            assertThat(response.receivedFailure(HttpFailure.jsonSerde).failure).isEqualTo(RequestBodyUnreadable)
+            assertThat(response.receivedFailure(HttpFailure.httpReasonsJsonSerde).failure).isEqualTo(RequestBodyUnreadable)
             assertThat(receivedBodies).isEmpty()
         }
 
@@ -189,7 +189,7 @@ class HttpApiTests {
             val response = api(request)
 
             assertThat(response.status).isEqualTo(Status.REQUEST_TIMEOUT)
-            assertThat(response.receivedFailure(HttpFailure.jsonSerde).failure).isEqualTo(RequestBodyTimedOut)
+            assertThat(response.receivedFailure(HttpFailure.httpReasonsJsonSerde).failure).isEqualTo(RequestBodyTimedOut)
             assertThat(receivedBodies).isEmpty()
         }
 

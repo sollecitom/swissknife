@@ -7,10 +7,11 @@ import org.http4k.core.Request
 import org.http4k.core.Response
 import sollecitom.libs.swissknife.kotlin.extensions.throwables.causes
 import sollecitom.libs.swissknife.web.api.domain.failure.HttpFailure
+import sollecitom.libs.swissknife.web.api.domain.failure.http.RequestBodyTooLarge
 import sollecitom.libs.swissknife.web.api.domain.failure.http.requestBodyTimedOut
 import sollecitom.libs.swissknife.web.api.domain.failure.http.requestBodyTooLarge
 import sollecitom.libs.swissknife.web.api.domain.failure.http.requestBodyUnreadable
-import sollecitom.libs.swissknife.web.api.json.serialization.jsonSerde
+import sollecitom.libs.swissknife.web.api.json.serialization.httpReasonsJsonSerde
 import sollecitom.libs.swissknife.web.api.utils.api.requireAcceptedRequestBodySize
 import sollecitom.libs.swissknife.web.api.utils.failure
 import java.io.IOException
@@ -36,9 +37,9 @@ internal class RequestBodySizeLimit(private val maximumSize: Long) : Filter {
 
         when (val reading = request.readBody()) {
             is BodyReading.WithinLimit -> next(request.body(reading.body))
-            BodyReading.OverLimit -> Response.failure(HttpFailure.Refused.requestBodyTooLarge(maximumSizeInBytes = maximumSize), HttpFailure.jsonSerde)
-            BodyReading.Unreadable -> Response.failure(HttpFailure.Refused.requestBodyUnreadable, HttpFailure.jsonSerde)
-            BodyReading.TimedOut -> Response.failure(HttpFailure.Refused.requestBodyTimedOut, HttpFailure.jsonSerde)
+            BodyReading.OverLimit -> Response.failure(HttpFailure.Refused.requestBodyTooLarge(maximumSizeInBytes = maximumSize, measured = RequestBodyTooLarge.Measured.AsSent), HttpFailure.httpReasonsJsonSerde)
+            BodyReading.Unreadable -> Response.failure(HttpFailure.Refused.requestBodyUnreadable, HttpFailure.httpReasonsJsonSerde)
+            BodyReading.TimedOut -> Response.failure(HttpFailure.Refused.requestBodyTimedOut, HttpFailure.httpReasonsJsonSerde)
         }
     }
 
