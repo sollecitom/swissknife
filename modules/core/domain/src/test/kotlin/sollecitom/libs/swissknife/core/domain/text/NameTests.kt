@@ -1,5 +1,6 @@
 package sollecitom.libs.swissknife.core.domain.text
 
+import sollecitom.libs.swissknife.kotlin.failure.policy.catchingFailures
 import assertk.assertThat
 import assertk.assertions.isEqualTo
 import assertk.assertions.isFailure
@@ -28,7 +29,7 @@ class NameTests {
 
         val invalidNameValue = "  "
 
-        val result = runCatching { Name(invalidNameValue) }
+        val result = catchingFailures { Name(invalidNameValue) }
 
         assertThat(result).isFailure().isInstanceOf<IllegalArgumentException>()
     }

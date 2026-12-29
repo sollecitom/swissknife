@@ -1,10 +1,12 @@
 package sollecitom.libs.swissknife.resource.utils
 
+import sollecitom.libs.swissknife.kotlin.failure.policy.catchingFailures
 import assertk.assertThat
 import sollecitom.libs.swissknife.test.utils.assertions.failedThrowing
 import assertk.assertions.hasMessage
 import assertk.assertions.isEqualTo
 import assertk.assertions.isFailure
+import assertk.assertions.isNull
 import assertk.assertions.isSuccess
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.TestInstance
@@ -46,15 +48,31 @@ private class ResourceLoaderTest {
     @Test
     fun `fails to open stream when resource doesn't exist`() {
 
-        val result = runCatching { ResourceLoader.openAsStream("FileThatDoesNotExist") }
+        val result = catchingFailures { ResourceLoader.openAsStream("FileThatDoesNotExist") }
 
         assertThat(result).isFailure().hasMessage("resource FileThatDoesNotExist not found.")
     }
 
     @Test
+    fun `a resource that doesn't exist resolves to nothing`() {
+
+        val url = ResourceLoader.resolveOrNull("FileThatDoesNotExist")
+
+        assertThat(url).isNull()
+    }
+
+    @Test
+    fun `an existing resource resolves to its location`() {
+
+        val url = ResourceLoader.resolveOrNull(fileName)
+
+        assertThat(url?.readText()).isEqualTo(fileContent)
+    }
+
+    @Test
     fun `falls back to the classpath when the resource name contains a colon`() {
 
-        val result = runCatching { ResourceLoader.openAsStream("db:FileThatDoesNotExist.sql") }
+        val result = catchingFailures { ResourceLoader.openAsStream("db:FileThatDoesNotExist.sql") }
 
         assertThat(result).isFailure().hasMessage("resource db:FileThatDoesNotExist.sql not found.")
     }
@@ -62,7 +80,7 @@ private class ResourceLoaderTest {
     @Test
     fun `a resource inside a jar can be streamed`() {
 
-        val result = runCatching { ResourceLoader.openAsStream(JAR_RESOURCE).use { it.readBytes() } }
+        val result = catchingFailures { ResourceLoader.openAsStream(JAR_RESOURCE).use { it.readBytes() } }
 
         assertThat(result).isSuccess()
     }
@@ -70,7 +88,7 @@ private class ResourceLoaderTest {
     @Test
     fun `a resource inside a jar has no path`() {
 
-        val result = runCatching { ResourceLoader.resolvePath(JAR_RESOURCE) }
+        val result = catchingFailures { ResourceLoader.resolvePath(JAR_RESOURCE) }
 
         assertThat(result).failedThrowing<IllegalArgumentException>()
     }

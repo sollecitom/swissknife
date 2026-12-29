@@ -1,5 +1,8 @@
 package sollecitom.libs.swissknife.security.scan
 
+import assertk.assertions.isInstanceOf
+import assertk.assertFailure
+import sollecitom.libs.swissknife.kotlin.failure.policy.catchingFailures
 import assertk.assertThat
 import assertk.assertions.containsExactly
 import assertk.assertions.isEmpty
@@ -58,9 +61,7 @@ class AttemptReleasingTests {
 
         var released = false
 
-        val attempt = runCatching { attemptReleasing<String>(release = { released = true }, onReleaseFailure = {}) { throw OutOfMemoryError("no memory left") } }
-
-        assertThat(attempt).failedThrowing<OutOfMemoryError>()
+        assertFailure { attemptReleasing<String>(release = { released = true }, onReleaseFailure = {}) { throw OutOfMemoryError("no memory left") } }.isInstanceOf<OutOfMemoryError>()
         assertThat(released).isTrue()
     }
 
@@ -70,7 +71,7 @@ class AttemptReleasingTests {
         val attemptFailure = IllegalStateException("scan crashed")
         val releaseFailure = IllegalStateException("container already gone")
 
-        val attempt = runCatching { attemptReleasing<String>(release = { throw releaseFailure }, onReleaseFailure = {}) { throw attemptFailure } }
+        val attempt = catchingFailures { attemptReleasing<String>(release = { throw releaseFailure }, onReleaseFailure = {}) { throw attemptFailure } }
 
         assertThat(attempt.exceptionOrNull()).isSameInstanceAs(attemptFailure)
         assertThat(attemptFailure.suppressed.toList()).containsExactly(releaseFailure)
@@ -82,7 +83,7 @@ class AttemptReleasingTests {
         val attemptFailure = IllegalStateException("scan crashed")
         val releaseFailure = OutOfMemoryError("no memory left")
 
-        val attempt = runCatching { attemptReleasing<String>(release = { throw releaseFailure }, onReleaseFailure = {}) { throw attemptFailure } }
+        val attempt = catchingFailures { attemptReleasing<String>(release = { throw releaseFailure }, onReleaseFailure = {}) { throw attemptFailure } }
 
         assertThat(attempt.exceptionOrNull()).isSameInstanceAs(attemptFailure)
         assertThat(attemptFailure.suppressed.toList()).containsExactly(releaseFailure)
@@ -93,7 +94,7 @@ class AttemptReleasingTests {
 
         val attemptFailure = IllegalStateException("scan crashed")
 
-        val attempt = runCatching { attemptReleasing<String>(release = { throw InterruptedException("interrupted") }, onReleaseFailure = {}) { throw attemptFailure } }
+        val attempt = catchingFailures { attemptReleasing<String>(release = { throw InterruptedException("interrupted") }, onReleaseFailure = {}) { throw attemptFailure } }
         val interruptFlagSet = Thread.interrupted()
 
         assertThat(attempt.exceptionOrNull()).isSameInstanceAs(attemptFailure)

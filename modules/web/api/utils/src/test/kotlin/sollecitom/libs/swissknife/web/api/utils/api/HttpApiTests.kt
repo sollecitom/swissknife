@@ -1,5 +1,6 @@
 package sollecitom.libs.swissknife.web.api.utils.api
 
+import sollecitom.libs.swissknife.kotlin.failure.policy.catchingFailures
 import assertk.assertThat
 import assertk.assertions.containsExactly
 import assertk.assertions.isEmpty
@@ -84,7 +85,7 @@ class HttpApiTests {
 
         val api = HttpApi(app = { Response(Status.OK) }, requestedPort = RequestedPort.randomAvailable)
 
-        val attempt = runCatching { api.listeningChannel }
+        val attempt = catchingFailures { api.listeningChannel }
 
         assertThat(attempt).failedThrowing<IllegalStateException>()
     }
@@ -205,7 +206,7 @@ class HttpApiTests {
     @MethodSource("unacceptedRequestBodySizes")
     fun `attempting to create a server with a request body size limit it doesn't accept`(size: TestArgument<Long>) {
 
-        val attempt = runCatching { HttpApi(endpoints = emptySet(), requestedPort = RequestedPort.randomAvailable, maximumRequestBodySize = size.value) }
+        val attempt = catchingFailures { HttpApi(endpoints = emptySet(), requestedPort = RequestedPort.randomAvailable, maximumRequestBodySize = size.value) }
 
         assertThat(attempt).failedThrowing<IllegalArgumentException>()
     }
@@ -214,7 +215,7 @@ class HttpApiTests {
     @MethodSource("unacceptedRequestBodySizes")
     fun `attempting to create an adapter configuration with a request body size limit it doesn't accept`(size: TestArgument<Long>) {
 
-        val attempt = runCatching { HttpDrivingAdapter.Configuration(requestedPort = RequestedPort.randomAvailable, maximumRequestBodySize = size.value) }
+        val attempt = catchingFailures { HttpDrivingAdapter.Configuration(requestedPort = RequestedPort.randomAvailable, maximumRequestBodySize = size.value) }
 
         assertThat(attempt).failedThrowing<IllegalArgumentException>()
     }

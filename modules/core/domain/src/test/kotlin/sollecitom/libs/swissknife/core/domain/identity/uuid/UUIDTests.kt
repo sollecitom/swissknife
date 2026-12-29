@@ -1,5 +1,6 @@
 package sollecitom.libs.swissknife.core.domain.identity.uuid
 
+import sollecitom.libs.swissknife.kotlin.failure.policy.catchingFailures
 import assertk.assertThat
 import assertk.assertions.isEqualTo
 import assertk.assertions.isFailure
@@ -183,7 +184,7 @@ class UUIDTests {
 
         val v4Text = "550e8400-e29b-41d4-a716-446655440000"
 
-        val result = runCatching { UUIDv7(v4Text) }
+        val result = catchingFailures { UUIDv7(v4Text) }
 
         assertThat(result).isFailure().isInstanceOf(IllegalArgumentException::class)
     }

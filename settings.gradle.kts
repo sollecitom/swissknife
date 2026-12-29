@@ -46,6 +46,7 @@ enableFeaturePreview("TYPESAFE_PROJECT_ACCESSORS")
 
 module("test", "utils")
 module("test", "containers", "utils")
+module("kotlin", "failure-policy")
 module("kotlin", "extensions")
 module("configuration", "domain")
 module("configuration", "http4k")

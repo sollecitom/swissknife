@@ -1,5 +1,6 @@
 package sollecitom.libs.swissknife.compliance.checker.domain
 
+import sollecitom.libs.swissknife.kotlin.failure.policy.catchingFailures
 import assertk.assertThat
 import assertk.assertions.isEqualTo
 import assertk.assertions.isInstanceOf
@@ -58,7 +59,7 @@ class ComplianceRuleTests {
         @Test
         fun `creating NonCompliant with empty violations fails`() {
 
-            val result = runCatching { ComplianceRule.Result.NonCompliant<String>(emptySet()) }
+            val result = catchingFailures { ComplianceRule.Result.NonCompliant<String>(emptySet()) }
 
             assertThat(result.isFailure).isTrue()
         }

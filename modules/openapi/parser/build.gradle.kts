@@ -10,4 +10,5 @@ dependencies {
 
     testImplementation(projects.resourceUtils)
     testImplementation(projects.testUtils)
+    testImplementation(projects.kotlinFailurePolicy)
 }

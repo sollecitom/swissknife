@@ -1,5 +1,6 @@
 package sollecitom.libs.swissknife.core.domain.email
 
+import sollecitom.libs.swissknife.kotlin.failure.policy.catchingFailures
 import assertk.assertThat
 import assertk.assertions.isEqualTo
 import assertk.assertions.isSuccess
@@ -18,7 +19,7 @@ class EmailAddressTests {
 
         val text = "jane.doe@example.co.uk"
 
-        val result = runCatching { EmailAddress(text) }
+        val result = catchingFailures { EmailAddress(text) }
 
         assertThat(result).isSuccess().transform { it.value }.isEqualTo(text)
     }
@@ -27,7 +28,7 @@ class EmailAddressTests {
     @ValueSource(strings = ["", "jane doe@example.com", "jane@doe@example.com", "@example.com", "jane@example", "jane@example.com.", "jane@.example.com", "jane@example..com"])
     fun `a malformed email address is rejected`(text: String) {
 
-        val result = runCatching { EmailAddress(text) }
+        val result = catchingFailures { EmailAddress(text) }
 
         assertThat(result).failedThrowing<IllegalArgumentException>()
     }

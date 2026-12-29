@@ -10,4 +10,5 @@ dependencies {
     implementation(libs.http4k.format.jackson.yaml)
     implementation(projects.resourceUtils)
     testImplementation(projects.testUtils)
+    testImplementation(projects.kotlinFailurePolicy)
 }

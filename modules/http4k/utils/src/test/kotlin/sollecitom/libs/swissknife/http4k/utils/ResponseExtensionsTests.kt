@@ -1,5 +1,6 @@
 package sollecitom.libs.swissknife.http4k.utils
 
+import sollecitom.libs.swissknife.kotlin.failure.policy.catchingFailures
 import assertk.assertThat
 import assertk.assertions.contains
 import assertk.assertions.isEqualTo
@@ -38,7 +39,7 @@ class ResponseExtensionsTests {
 
             val response = Response(Status.OK).body("""{"name":"test"} trailing""")
 
-            val attempt = runCatching { response.bodyJsonObject() }
+            val attempt = catchingFailures { response.bodyJsonObject() }
 
             assertThat(attempt).failedThrowing<JSONException>()
         }

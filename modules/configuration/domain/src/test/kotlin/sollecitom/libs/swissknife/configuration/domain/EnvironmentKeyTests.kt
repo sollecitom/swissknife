@@ -1,5 +1,6 @@
 package sollecitom.libs.swissknife.configuration.domain
 
+import sollecitom.libs.swissknife.kotlin.failure.policy.catchingFailures
 import assertk.assertThat
 import assertk.assertions.containsExactly
 import assertk.assertions.isEqualTo
@@ -48,7 +49,7 @@ class EnvironmentKeyTests {
 
         val environment = Environment.from("BODY_SIZE" to text.value)
 
-        val attempt = runCatching { bodySize(environment) }
+        val attempt = catchingFailures { bodySize(environment) }
 
         assertThat(attempt).failedThrowing<ConfigurationRefused>().prop(ConfigurationRefused::problems).containsExactly(InvalidValue(setting = "body.size"))
     }
@@ -77,7 +78,7 @@ class EnvironmentKeyTests {
 
         val environment = Environment.from("POOL_SIZE" to "four")
 
-        val attempt = runCatching { size(environment) }
+        val attempt = catchingFailures { size(environment) }
 
         assertThat(attempt).failedThrowing<ConfigurationRefused>().prop(ConfigurationRefused::problems).containsExactly(InvalidValue(setting = "pool.size"))
     }
@@ -87,7 +88,7 @@ class EnvironmentKeyTests {
 
         val required = EnvironmentKey.int().required("pool.size")
 
-        val attempt = runCatching { required(Environment.EMPTY) }
+        val attempt = catchingFailures { required(Environment.EMPTY) }
 
         assertThat(attempt).failedThrowing<ConfigurationRefused>().prop(ConfigurationRefused::problems).containsExactly(MissingValue(setting = "pool.size"))
     }

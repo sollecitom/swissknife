@@ -1,5 +1,7 @@
-package sollecitom.libs.swissknife.kotlin.extensions.throwables
+package sollecitom.libs.swissknife.kotlin.failure.policy
 
+import assertk.assertions.isInstanceOf
+import assertk.assertFailure
 import assertk.assertThat
 import assertk.assertions.isSameInstanceAs
 import assertk.assertions.isTrue
@@ -53,17 +55,13 @@ class CatchingFailuresTests {
     @Test
     fun `running a block that runs out of memory`() {
 
-        val attempt = runCatching { catchingFailures { throw OutOfMemoryError("no memory left") } }
-
-        assertThat(attempt).failedThrowing<OutOfMemoryError>()
+        assertFailure { val _ = catchingFailures { throw OutOfMemoryError("no memory left") } }.isInstanceOf<OutOfMemoryError>()
     }
 
     @Test
     fun `running a block that fails to link a class`() {
 
-        val attempt = runCatching { catchingFailures { throw NoClassDefFoundError("missing") } }
-
-        assertThat(attempt).failedThrowing<NoClassDefFoundError>()
+        assertFailure { val _ = catchingFailures { throw NoClassDefFoundError("missing") } }.isInstanceOf<NoClassDefFoundError>()
     }
 
     @Test

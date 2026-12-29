@@ -1,5 +1,6 @@
 package sollecitom.libs.swissknife.kotlin.extensions.flows
 
+import sollecitom.libs.swissknife.kotlin.failure.policy.suspendCatchingFailures
 import assertk.assertThat
 import assertk.assertions.isEqualTo
 import kotlinx.coroutines.delay
@@ -102,7 +103,7 @@ class FlowChunkingExtensionsTests {
             error("Upstream failed")
         }
 
-        val result = runCatching { elements.chunk(maxChunkSize = 2, maxChunkingPeriod = 100.milliseconds).toList() }
+        val result = suspendCatchingFailures { elements.chunk(maxChunkSize = 2, maxChunkingPeriod = 100.milliseconds).toList() }
 
         assertThat(result.exceptionOrNull()?.message).isEqualTo("Upstream failed")
     }

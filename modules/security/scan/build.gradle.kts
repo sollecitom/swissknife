@@ -11,4 +11,5 @@ dependencies {
     implementation(projects.jsonUtils)
     implementation(projects.kotlinExtensions)
     runtimeOnly(projects.loggerSlf4jAdapter)
+    testImplementation(projects.kotlinFailurePolicy)
 }

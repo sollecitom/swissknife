@@ -22,8 +22,8 @@ internal object LoggingNameResolver {
                     // the above might be safer but problematic with initialization order
                     return clazz.enclosingClass
                 }
-            } catch (e: Exception) {
-                //ok, it is not a companion object
+            } catch (_: NoSuchFieldException) {
+                // it isn't a companion object
             }
         }
         return clazz

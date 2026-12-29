@@ -13,4 +13,5 @@ dependencies {
 
     testImplementation(projects.correlationCoreTestUtils)
     testImplementation(projects.testUtils)
+    testImplementation(projects.kotlinFailurePolicy)
 }

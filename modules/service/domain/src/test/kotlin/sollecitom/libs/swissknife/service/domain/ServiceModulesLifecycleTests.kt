@@ -1,5 +1,6 @@
 package sollecitom.libs.swissknife.service.domain
 
+import sollecitom.libs.swissknife.kotlin.failure.policy.suspendCatchingFailures
 import assertk.assertThat
 import assertk.assertions.containsExactly
 import assertk.assertions.isEqualTo
@@ -47,7 +48,7 @@ class ServiceModulesLifecycleTests : LifecycleManager by LifecycleManager.standa
         val failure = IllegalStateException("Boom")
         val modules = setOf(RecordingModule("payments", started = started), RecordingModule("deposits", started = started, failureToStart = failure), RecordingModule("accounts", started = started))
 
-        val attempt = runCatching { modules.start() }
+        val attempt = suspendCatchingFailures { modules.start() }
 
         assertThat(attempt).failedThrowing<IllegalStateException>().isEqualTo(failure)
         assertThat(started.toList()).containsExactly("accounts")
@@ -80,7 +81,7 @@ class ServiceModulesLifecycleTests : LifecycleManager by LifecycleManager.standa
         val stopped = ConcurrentLinkedQueue<String>()
         val modules = setOf(RecordingModule("payments", stopped = stopped), RecordingModule("deposits", stopped = stopped, failureToStop = IllegalStateException("Boom")), RecordingModule("accounts", stopped = stopped))
 
-        val attempt = runCatching { stopAll { modules.shutdown() } }
+        val attempt = suspendCatchingFailures { stopAll { modules.shutdown() } }
 
         assertThat(attempt).failedThrowing<ShutdownFailedException>()
         assertThat(stopped.toList()).containsExactly("payments", "accounts")

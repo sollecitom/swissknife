@@ -1,5 +1,6 @@
 package sollecitom.libs.swissknife.web.api.utils.negotiation
 
+import sollecitom.libs.swissknife.kotlin.failure.policy.catchingFailures
 import assertk.assertThat
 import org.http4k.lens.BiDiBodyLens
 import org.http4k.lens.ContentNegotiation
@@ -14,7 +15,7 @@ class ContentNegotiationExtensionsTests {
     @Test
     fun `automatic content negotiation requires at least one lens`() {
 
-        val result = runCatching { ContentNegotiation.auto(emptyList<BiDiBodyLens<String>>()) }
+        val result = catchingFailures { ContentNegotiation.auto(emptyList<BiDiBodyLens<String>>()) }
 
         assertThat(result).failedThrowing<IllegalArgumentException>()
     }

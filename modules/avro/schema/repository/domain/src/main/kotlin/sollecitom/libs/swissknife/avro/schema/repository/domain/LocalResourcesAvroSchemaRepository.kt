@@ -7,15 +7,7 @@ import java.io.File
 
 class LocalResourcesAvroSchemaRepository(private val rootPackage: String, private val extension: String = defaultExtension) : AvroSchemaRepository {
 
-    override fun getByFullyQualifiedNameOrNull(name: AvroSchemaName): AvroSchemaLocator? = runCatching {
-        name.path().also {
-            ensureResourceAtPathExists(it)
-        }.let(::ResourceAvroSchemaLocator)
-    }.getOrNull()
-
-    private fun ensureResourceAtPathExists(path: String) {
-        ResourceLoader.readAsText(path)
-    }
+    override fun getByFullyQualifiedNameOrNull(name: AvroSchemaName): AvroSchemaLocator? = name.path().let { path -> ResourceLoader.resolveOrNull(path)?.let { ResourceAvroSchemaLocator(path) } }
 
     override fun findAllInNamespace(namespace: Name): Sequence<AvroSchemaLocator> {
 

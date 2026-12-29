@@ -1,5 +1,6 @@
 package sollecitom.libs.swissknife.openapi.parser
 
+import sollecitom.libs.swissknife.kotlin.failure.policy.catchingFailures
 import assertk.assertThat
 import assertk.assertions.contains
 import assertk.assertions.isSuccess
@@ -23,7 +24,7 @@ private class OpenApiParserTest {
         val parser = newOpenApiParser()
         val validOpenApiLocation = "api/ValidSwagger.yml"
 
-        val result = runCatching { parser.parse(validOpenApiLocation) }
+        val result = catchingFailures { parser.parse(validOpenApiLocation) }
 
         assertThat(result).isSuccess()
     }
@@ -34,7 +35,7 @@ private class OpenApiParserTest {
         val parser = newOpenApiParser()
         val validOpenApiLocation = readResourceWithName("api/ValidSwagger.yml")
 
-        val result = runCatching { parser.parse(validOpenApiLocation) }
+        val result = catchingFailures { parser.parse(validOpenApiLocation) }
 
         assertThat(result).isSuccess()
     }
@@ -46,7 +47,7 @@ private class OpenApiParserTest {
         val jar = jarWithEntry(name = "api/api.yml", content = selfContainedOpenApi)
         val validOpenApiLocation = URI("jar:${jar.toUri()}!/api/api.yml").toURL()
 
-        val result = runCatching { parser.parse(validOpenApiLocation) }
+        val result = catchingFailures { parser.parse(validOpenApiLocation) }
 
         assertThat(result).isSuccess()
     }
@@ -57,7 +58,7 @@ private class OpenApiParserTest {
         val parser = newOpenApiParser()
         val invalidOpenApiLocation = "api/InvalidSwagger.yml"
 
-        val result = runCatching { parser.parse(invalidOpenApiLocation) }
+        val result = catchingFailures { parser.parse(invalidOpenApiLocation) }
 
         assertThat(result).failedThrowing<OpenApiParser.ParseException>()
     }
@@ -74,7 +75,7 @@ private class OpenApiParserTest {
             paths: {}
         """.trimIndent()
 
-        val result = runCatching { parser.parseContent(swagger2) }
+        val result = catchingFailures { parser.parseContent(swagger2) }
 
         assertThat(result).failedThrowing<OpenApiParser.ParseException>()
     }

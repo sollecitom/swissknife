@@ -1,5 +1,6 @@
 package sollecitom.libs.swissknife.correlation.core.test.utils.access
 
+import sollecitom.libs.swissknife.kotlin.failure.policy.catchingFailures
 import assertk.assertThat
 import assertk.assertions.*
 import sollecitom.libs.swissknife.core.domain.networking.IpAddress
@@ -70,7 +71,7 @@ private class AccessExampleTests : Generators by Generators.testProvider {
 
             val access: Access = Access.authenticated()
 
-            val attempt = runCatching { access.authenticatedOrThrow() }
+            val attempt = catchingFailures { access.authenticatedOrThrow() }
 
             assertThat(attempt).succeededWithResult(access)
         }
@@ -153,7 +154,7 @@ private class AccessExampleTests : Generators by Generators.testProvider {
 
             val access: Access = Access.unauthenticated()
 
-            val attempt = runCatching { access.authenticatedOrThrow() }
+            val attempt = catchingFailures { access.authenticatedOrThrow() }
 
             assertThat(attempt).failedThrowing<IllegalStateException>()
         }

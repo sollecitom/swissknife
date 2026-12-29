@@ -1,5 +1,6 @@
 package sollecitom.libs.swissknife.security.scan
 
+import sollecitom.libs.swissknife.kotlin.failure.policy.catchingFailures
 import assertk.assertThat
 import assertk.assertions.contains
 import assertk.assertions.containsExactly
@@ -30,7 +31,7 @@ class TrivyImageScannerTests {
 
         val environment = Environment.from("securityScan.maximumAttempts" to "three")
 
-        val attempt = runCatching { TrivyImageScanner.maximumAttemptsIn(environment) }
+        val attempt = catchingFailures { TrivyImageScanner.maximumAttemptsIn(environment) }
 
         assertThat(attempt).failedThrowing<ConfigurationRefused>().prop(ConfigurationRefused::problems).containsExactly(InvalidValue(setting = "securityScan.maximumAttempts"))
     }
@@ -40,7 +41,7 @@ class TrivyImageScannerTests {
 
         val environment = Environment.from("securityScan.maximumAttempts" to "0")
 
-        val attempt = runCatching { TrivyImageScanner.maximumAttemptsIn(environment) }
+        val attempt = catchingFailures { TrivyImageScanner.maximumAttemptsIn(environment) }
 
         assertThat(attempt).failedThrowing<ConfigurationRefused>().prop(ConfigurationRefused::problems).containsExactly(OutOfRange(setting = "securityScan.maximumAttempts", value = "0", accepts = "at least 1 and at most ${Int.MAX_VALUE}"))
     }

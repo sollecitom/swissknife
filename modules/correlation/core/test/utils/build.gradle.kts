@@ -10,4 +10,5 @@ dependencies {
 
     implementation(projects.kotlinExtensions)
     implementation(projects.coreTestUtils)
+    testImplementation(projects.kotlinFailurePolicy)
 }

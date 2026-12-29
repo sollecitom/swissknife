@@ -1,5 +1,6 @@
 package sollecitom.libs.swissknife.service.domain
 
+import sollecitom.libs.swissknife.kotlin.failure.policy.catchingFailures
 import assertk.assertThat
 import assertk.assertions.containsExactly
 import assertk.assertions.isEqualTo
@@ -42,7 +43,7 @@ class ProcessHalterFromEnvironmentTests {
 
         val environment = Environment.from(mapOf(EnvironmentKey.shutdownGracePeriod to "-1s"))
 
-        val attempt = runCatching { ProcessHalter.fromEnvironment(environment) }
+        val attempt = catchingFailures { ProcessHalter.fromEnvironment(environment) }
 
         assertThat(attempt).failedThrowing<ConfigurationRefused>().prop(ConfigurationRefused::problems).containsExactly(OutOfRange(setting = EnvironmentKey.shutdownGracePeriod.name, value = "-1s", accepts = ACCEPTED_PERIODS))
     }
@@ -52,7 +53,7 @@ class ProcessHalterFromEnvironmentTests {
 
         val environment = Environment.from(mapOf(EnvironmentKey.shutdownGracePeriod to "0s"))
 
-        val attempt = runCatching { ProcessHalter.fromEnvironment(environment) }
+        val attempt = catchingFailures { ProcessHalter.fromEnvironment(environment) }
 
         assertThat(attempt).failedThrowing<ConfigurationRefused>().prop(ConfigurationRefused::problems).containsExactly(OutOfRange(setting = EnvironmentKey.shutdownGracePeriod.name, value = "0s", accepts = ACCEPTED_PERIODS))
     }
@@ -62,7 +63,7 @@ class ProcessHalterFromEnvironmentTests {
 
         val environment = Environment.from(mapOf(EnvironmentKey.shutdownGracePeriod to "Infinity"))
 
-        val attempt = runCatching { ProcessHalter.fromEnvironment(environment) }
+        val attempt = catchingFailures { ProcessHalter.fromEnvironment(environment) }
 
         assertThat(attempt).failedThrowing<ConfigurationRefused>().prop(ConfigurationRefused::problems).containsExactly(OutOfRange(setting = EnvironmentKey.shutdownGracePeriod.name, value = "Infinity", accepts = ACCEPTED_PERIODS))
     }

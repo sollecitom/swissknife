@@ -1,5 +1,6 @@
 package sollecitom.libs.swissknife.correlation.core.test.utils.trace
 
+import sollecitom.libs.swissknife.kotlin.failure.policy.catchingFailures
 import assertk.assertThat
 import assertk.assertions.isEqualTo
 import sollecitom.libs.swissknife.core.test.utils.testProvider
@@ -23,7 +24,7 @@ class TraceTests : Generators by Generators.testProvider {
         val originating = invocation.copy()
         val external = ExternalInvocationTrace.create()
 
-        val attempt = runCatching { Trace(invocation, parent, originating, external) }
+        val attempt = catchingFailures { Trace(invocation, parent, originating, external) }
 
         assertThat(attempt).failedThrowing<IllegalArgumentException>()
     }

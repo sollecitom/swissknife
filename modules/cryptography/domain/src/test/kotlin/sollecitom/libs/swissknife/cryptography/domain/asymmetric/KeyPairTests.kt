@@ -1,5 +1,6 @@
 package sollecitom.libs.swissknife.cryptography.domain.asymmetric
 
+import sollecitom.libs.swissknife.kotlin.failure.policy.catchingFailures
 import assertk.assertThat
 import assertk.assertions.isEqualTo
 import assertk.assertions.isFailure
@@ -35,7 +36,7 @@ class KeyPairTests {
             val privateKey = testPrivateKey(algorithm = "RSA")
             val publicKey = testPublicKey(algorithm = "EC")
 
-            val result = runCatching { KeyPair(private = privateKey, public = publicKey) }
+            val result = catchingFailures { KeyPair(private = privateKey, public = publicKey) }
 
             assertThat(result).isFailure().isInstanceOf<IllegalArgumentException>()
         }

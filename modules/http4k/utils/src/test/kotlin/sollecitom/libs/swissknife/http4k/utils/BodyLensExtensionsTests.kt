@@ -1,5 +1,6 @@
 package sollecitom.libs.swissknife.http4k.utils
 
+import sollecitom.libs.swissknife.kotlin.failure.policy.catchingFailures
 import assertk.assertThat
 import assertk.assertions.isEqualTo
 import org.http4k.core.Body
@@ -40,7 +41,7 @@ class BodyLensExtensionsTests {
 
         val request = """{"name":""}""".asJsonRequest()
 
-        val result = runCatching { lens(request) }
+        val result = catchingFailures { lens(request) }
 
         assertThat(result).failedThrowing<LensFailure>()
     }
@@ -51,7 +52,7 @@ class BodyLensExtensionsTests {
         val readOnlyLens = Body.jsonObject().map(nameDeserializer).toLens()
         val request = """{"name":""}""".asJsonRequest()
 
-        val result = runCatching { readOnlyLens(request) }
+        val result = catchingFailures { readOnlyLens(request) }
 
         assertThat(result).failedThrowing<LensFailure>()
     }
@@ -61,7 +62,7 @@ class BodyLensExtensionsTests {
 
         val request = """{"name":"Bruce"} trailing""".asJsonRequest()
 
-        val attempt = runCatching { lens(request) }
+        val attempt = catchingFailures { lens(request) }
 
         assertThat(attempt).failedThrowing<LensFailure>()
     }
@@ -72,7 +73,7 @@ class BodyLensExtensionsTests {
         val bytes = "{\"name\":\"Bru".encodeToByteArray() + byteArrayOf(0xC3.toByte()) + "\"}".encodeToByteArray()
         val request = Request(Method.POST, "/names").header("Content-Type", ContentType.APPLICATION_JSON.value).body(Body(ByteBuffer.wrap(bytes)))
 
-        val attempt = runCatching { lens(request) }
+        val attempt = catchingFailures { lens(request) }
 
         assertThat(attempt).failedThrowing<LensFailure>()
     }

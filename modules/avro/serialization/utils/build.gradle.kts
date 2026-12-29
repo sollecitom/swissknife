@@ -8,6 +8,7 @@ dependencies {
     api(projects.serializationDomain)
 
     implementation(projects.resourceUtils)
+    implementation(projects.kotlinFailurePolicy)
 
     testImplementation(projects.coreTestUtils)
     testImplementation(projects.avroSerializationTestUtils)

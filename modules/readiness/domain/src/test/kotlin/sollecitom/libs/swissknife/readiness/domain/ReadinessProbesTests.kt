@@ -1,5 +1,6 @@
 package sollecitom.libs.swissknife.readiness.domain
 
+import assertk.assertFailure
 import assertk.assertThat
 import assertk.assertions.containsExactly
 import assertk.assertions.each
@@ -241,9 +242,18 @@ class ReadinessProbesTests {
 
         val component = readinessAware("broker") { throw OutOfMemoryError("no memory left") }
 
-        val attempts = probesOf(component).use { probes -> (1..WAITING_CALLERS).map { async { runCatching { probes.check() } } }.awaitAll() }
+        probesOf(component).use { probes -> (1..WAITING_CALLERS).map { async { assertFailure { probes.check() }.isInstanceOf<OutOfMemoryError>() } }.awaitAll() }
+    }
 
-        assertThat(attempts).each { it.transform { attempt -> attempt.exceptionOrNull() }.isNotNull().isInstanceOf<OutOfMemoryError>() }
+    @Test
+    fun `a check that isn't implemented yet beside one that passes`() = runTest {
+
+        val unfinished = readinessAware("unfinished broker") { TODO("check the broker") }
+        val ready = readinessAware("ready broker") { ReadinessCheckResult.Passed }
+
+        val results = probesOf(unfinished, ready).use { probes -> probes.check().map { it.result } }
+
+        assertThat(results).containsExactly(ReadinessCheckResult.Failed("readiness check of 'unfinished broker' threw NotImplementedError"), ReadinessCheckResult.Passed)
     }
 
     @Test

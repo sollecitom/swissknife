@@ -1,5 +1,6 @@
 package sollecitom.libs.swissknife.logging.standard.configuration
 
+import sollecitom.libs.swissknife.kotlin.failure.policy.catchingFailures
 import assertk.assertThat
 import assertk.assertions.containsExactlyInAnyOrder
 import assertk.assertions.isEqualTo
@@ -54,7 +55,7 @@ class LoggingLevelConfigurationTests {
             StandardLoggingConfiguration.logFormat.environmentName to "xml",
         )
 
-        val attempt = runCatching { StandardLoggingConfiguration(environment) }
+        val attempt = catchingFailures { StandardLoggingConfiguration(environment) }
 
         assertThat(attempt).failedThrowing<ConfigurationRefused>().prop(ConfigurationRefused::problems).containsExactlyInAnyOrder(
             InvalidValue(setting = "logging.level.default"),

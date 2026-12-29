@@ -1,6 +1,7 @@
 package sollecitom.libs.swissknife.security.scan
 
-import sollecitom.libs.swissknife.kotlin.extensions.throwables.catchingFailures
+import sollecitom.libs.swissknife.kotlin.failure.policy.catchingFailures
+import sollecitom.libs.swissknife.kotlin.failure.policy.rethrowingAfter
 
 internal sealed interface Attempt<out VALUE> {
 
@@ -39,29 +40,9 @@ internal fun <VALUE> attemptWithRetries(maximumAttempts: Int, isWorthRetrying: (
  */
 internal fun <VALUE> attemptReleasing(release: () -> Unit, onReleaseFailure: (Throwable) -> Unit, attempt: () -> Attempt<VALUE>): Attempt<VALUE> {
 
-    val outcome = try {
-        attempt()
-    } catch (thrown: Throwable) {
-        releaseAfter(thrown, release)
-        throw thrown
-    }
+    val outcome = rethrowingAfter(cleanUp = { release() }) { attempt() }
     catchingFailures(release).onFailure { failure -> outcome.keepReleaseFailure(failure, onReleaseFailure) }
     return outcome
-}
-
-private fun releaseAfter(thrown: Throwable, release: () -> Unit) {
-
-    try {
-        release()
-    } catch (releaseFailure: Throwable) {
-        // Outside the failure policy because the policy rethrows fatal failures, which would replace the attempt's own: here every release failure is suppressed onto it.
-        if (releaseFailure is InterruptedException) {
-            Thread.currentThread().interrupt()
-        }
-        if (releaseFailure !== thrown) {
-            thrown.addSuppressed(releaseFailure)
-        }
-    }
 }
 
 private fun Attempt<*>.keepReleaseFailure(failure: Throwable, onReleaseFailure: (Throwable) -> Unit) = when (this) {

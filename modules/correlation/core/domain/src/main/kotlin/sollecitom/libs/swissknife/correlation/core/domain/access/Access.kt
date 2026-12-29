@@ -47,10 +47,14 @@ val Access.customerOrNull: Customer? get() = authenticatedOrNull()?.actor?.custo
 val Access.tenantOrNull: Tenant? get() = authenticatedOrNull()?.actor?.tenant
 val Access.localeOrNull: Locale? get() = authenticatedOrNull()?.actor?.account?.localeOrNull
 
-fun Access.authenticatedOrThrow(): Access.Authenticated = authenticatedOrNull() ?: error("Access is unauthenticated")
+fun Access.authenticatedOrThrow(): Access.Authenticated = authenticatedOrNull() ?: throw unauthenticatedAccess()
 
-fun Access.unauthenticatedOrThrow(): Access.Unauthenticated = unauthenticatedOrNull() ?: error("Access is authenticated")
+fun Access.unauthenticatedOrThrow(): Access.Unauthenticated = unauthenticatedOrNull() ?: throw authenticatedAccess()
 
-fun Access.authenticatedOrFailure(): Result<Access.Authenticated> = runCatching { authenticatedOrThrow() }
+fun Access.authenticatedOrFailure(): Result<Access.Authenticated> = authenticatedOrNull()?.let { Result.success(it) } ?: Result.failure(unauthenticatedAccess())
 
-fun Access.unauthenticatedOrFailure(): Result<Access.Unauthenticated> = runCatching { unauthenticatedOrThrow() }
+fun Access.unauthenticatedOrFailure(): Result<Access.Unauthenticated> = unauthenticatedOrNull()?.let { Result.success(it) } ?: Result.failure(authenticatedAccess())
+
+private fun unauthenticatedAccess() = IllegalStateException("Access is unauthenticated")
+
+private fun authenticatedAccess() = IllegalStateException("Access is authenticated")

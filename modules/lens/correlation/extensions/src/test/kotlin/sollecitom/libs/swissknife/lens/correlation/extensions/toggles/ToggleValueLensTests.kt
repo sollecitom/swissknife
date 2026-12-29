@@ -1,5 +1,6 @@
 package sollecitom.libs.swissknife.lens.correlation.extensions.toggles
 
+import sollecitom.libs.swissknife.kotlin.failure.policy.catchingFailures
 import assertk.assertThat
 import assertk.assertions.isEqualTo
 import sollecitom.libs.swissknife.core.domain.identity.StringId
@@ -47,7 +48,7 @@ class ToggleValueLensTests {
 
         val request = Request(GET, "/").header(HEADER_NAME, "invocation-visibility=not-a-visibility")
 
-        val result = runCatching { lens(request) }
+        val result = catchingFailures { lens(request) }
 
         assertThat(result).failedThrowing<LensFailure>()
     }
@@ -57,7 +58,7 @@ class ToggleValueLensTests {
 
         val request = Request(GET, "/").header(HEADER_NAME, "invocation-visibility=1")
 
-        val result = runCatching { lens(request) }
+        val result = catchingFailures { lens(request) }
 
         assertThat(result).failedThrowing<LensFailure>()
     }

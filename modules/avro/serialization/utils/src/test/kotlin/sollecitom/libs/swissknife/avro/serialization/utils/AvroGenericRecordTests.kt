@@ -1,5 +1,6 @@
 package sollecitom.libs.swissknife.avro.serialization.utils
 
+import sollecitom.libs.swissknife.kotlin.failure.policy.catchingFailures
 import assertk.assertThat
 import assertk.assertions.hasMessage
 import assertk.assertions.isEqualTo
@@ -110,7 +111,7 @@ class AvroGenericRecordTests {
         val bytesSchema = Schema.Parser().parse("""{"type":"record","name":"Blob","fields":[{"name":"blob","type":"bytes"}]}""")
         val record = GenericData.Record(bytesSchema).apply { put("blob", ByteBuffer.wrap(byteArrayOf(1))) }
 
-        val result = runCatching { record.getBigInteger("blob") }
+        val result = catchingFailures { record.getBigInteger("blob") }
 
         assertThat(result).failedThrowing<IllegalArgumentException>().hasMessage("Field 'blob' of Blob holds bytes but is not a decimal")
     }
@@ -118,7 +119,7 @@ class AvroGenericRecordTests {
     @Test
     fun `setting a big number on a field the schema does not declare fails`() {
 
-        val result = runCatching { buildGenericRecord(schema) { set("missing", BigInteger("1")) } }
+        val result = catchingFailures { buildGenericRecord(schema) { set("missing", BigInteger("1")) } }
 
         assertThat(result).failedThrowing<IllegalArgumentException>().hasMessage("Not a valid schema field: missing")
     }

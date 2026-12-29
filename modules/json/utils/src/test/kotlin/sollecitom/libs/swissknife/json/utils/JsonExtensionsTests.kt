@@ -1,17 +1,20 @@
 package sollecitom.libs.swissknife.json.utils
 
 import assertk.assertThat
+import assertk.assertions.hasMessage
 import assertk.assertions.isEqualTo
 import assertk.assertions.isFalse
 import assertk.assertions.isNotNull
 import assertk.assertions.isNull
 import assertk.assertions.isTrue
+import sollecitom.libs.swissknife.kotlin.failure.policy.catchingFailures
 import sollecitom.libs.swissknife.test.utils.assertions.failedThrowing
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.jupiter.api.Nested
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.TestInstance
+import org.junit.jupiter.api.Timeout
 import org.junit.jupiter.api.TestInstance.Lifecycle.PER_CLASS
 import kotlin.time.Clock
 import java.math.BigDecimal
@@ -447,23 +450,63 @@ class JsonExtensionsTests {
     inner class StrictNumbers {
 
         @Test
-        fun `an int with a fraction is rejected`() {
+        fun `an int with a fraction is rejected, naming the field`() {
 
             val json = JSONObject().put("count", 1.5)
 
-            val result = runCatching { json.getIntOrNull("count") }
+            val result = catchingFailures { json.getIntOrNull("count") }
 
-            assertThat(result).failedThrowing<ArithmeticException>()
+            assertThat(result).failedThrowing<IllegalArgumentException>().hasMessage(NOT_AN_INT)
         }
 
         @Test
-        fun `an int that overflows is rejected`() {
+        fun `an int that overflows is rejected, naming the field`() {
 
             val json = JSONObject().put("count", Int.MAX_VALUE.toLong() + 1)
 
-            val result = runCatching { json.getIntOrNull("count") }
+            val result = catchingFailures { json.getIntOrNull("count") }
 
-            assertThat(result).failedThrowing<ArithmeticException>()
+            assertThat(result).failedThrowing<IllegalArgumentException>().hasMessage(NOT_AN_INT)
+        }
+
+        @Test
+        fun `an int that isn't a number is rejected, naming the field`() {
+
+            val json = JSONObject().put("count", "many")
+
+            val result = catchingFailures { json.getIntOrNull("count") }
+
+            assertThat(result).failedThrowing<IllegalArgumentException>().hasMessage(NOT_AN_INT)
+        }
+
+        @Test
+        fun `a required int with a fraction is rejected, naming the field`() {
+
+            val json = JSONObject().put("count", 1.5)
+
+            val result = catchingFailures { json.getRequiredInt("count") }
+
+            assertThat(result).failedThrowing<IllegalArgumentException>().hasMessage(NOT_AN_INT)
+        }
+
+        @Test
+        fun `an int whose fraction is zero`() {
+
+            val json = JSONObject("{\"count\": 2.0}")
+
+            val result = json.getIntOrNull("count")
+
+            assertThat(result).isEqualTo(2)
+        }
+
+        @Test
+        fun `an int that is null`() {
+
+            val json = JSONObject().put("count", JSONObject.NULL)
+
+            val result = json.getIntOrNull("count")
+
+            assertThat(result).isNull()
         }
 
         @Test
@@ -471,19 +514,103 @@ class JsonExtensionsTests {
 
             val json = JSONObject().put("numbers", JSONArray().put(1).put(2.5))
 
-            val result = runCatching { json.getIntArrayOrNull("numbers") }
+            val result = catchingFailures { json.getIntArrayOrNull("numbers") }
 
             assertThat(result).failedThrowing<ArithmeticException>()
         }
 
         @Test
-        fun `a long that overflows is rejected`() {
+        fun `a long that overflows is rejected, naming the field`() {
 
             val json = JSONObject("""{"count": 92233720368547758070}""")
 
-            val result = runCatching { json.getLongOrNull("count") }
+            val result = catchingFailures { json.getLongOrNull("count") }
 
-            assertThat(result).failedThrowing<ArithmeticException>()
+            assertThat(result).failedThrowing<IllegalArgumentException>().hasMessage(NOT_A_LONG)
         }
+
+        @Test
+        fun `a long with a huge exponent is rejected, naming the field`() {
+
+            val json = JSONObject("""{"count": 1e1000000000}""")
+
+            val result = catchingFailures { json.getLongOrNull("count") }
+
+            assertThat(result).failedThrowing<IllegalArgumentException>().hasMessage(NOT_A_LONG)
+        }
+
+        @Test
+        fun `a long with a tiny exponent is rejected, naming the field`() {
+
+            val json = JSONObject("""{"count": 1e-1000000000}""")
+
+            val result = catchingFailures { json.getLongOrNull("count") }
+
+            assertThat(result).failedThrowing<IllegalArgumentException>().hasMessage(NOT_A_LONG)
+        }
+
+        @Test
+        fun `a required long with a fraction is rejected, naming the field`() {
+
+            val json = JSONObject().put("count", 1.5)
+
+            val result = catchingFailures { json.getRequiredLong("count") }
+
+            assertThat(result).failedThrowing<IllegalArgumentException>().hasMessage(NOT_A_LONG)
+        }
+    }
+
+    @Nested
+    @TestInstance(PER_CLASS)
+    inner class ValuesOfTheWrongType {
+
+        private val json = JSONObject().put("text", "not what was asked for").put("number", 42).put("object", JSONObject()).put("array", JSONArray())
+
+        @Test
+        fun `a value of the wrong type reads as absent`() {
+
+            assertThat(json.getBigIntegerOrNull("text")).isNull()
+            assertThat(json.getBigDecimalOrNull("text")).isNull()
+            assertThat(json.getStringOrNull("number")).isNull()
+            assertThat(json.getJSONObjectOrNull("text")).isNull()
+            assertThat(json.getDoubleOrNull("object")).isNull()
+            assertThat(json.getArrayOrNull("object")).isNull()
+            assertThat(json.getBooleanOrNull("text")).isNull()
+        }
+
+        @Test
+        fun `a big integer far too small to be a whole number truncates to zero`() {
+
+            val tiny = JSONObject("""{"x": 1e-999999999}""")
+
+            assertThat(tiny.getBigIntegerOrNull("x")).isEqualTo(BigInteger.ZERO)
+        }
+
+        @Test
+        @Timeout(5)
+        fun `a big integer whose truncation would take a huge power of ten truncates to zero at once`() {
+
+            val tiny = JSONObject("""{"x": 1e-600000000, "y": "1e-600000000", "z": -0.5}""")
+
+            assertThat(tiny.getBigIntegerOrNull("x")).isEqualTo(BigInteger.ZERO)
+            assertThat(tiny.getBigIntegerOrNull("y")).isEqualTo(BigInteger.ZERO)
+            assertThat(tiny.getBigIntegerOrNull("z")).isEqualTo(BigInteger.ZERO)
+        }
+
+        @Test
+        fun `an item that isn't an object reads as absent`() {
+
+            val array = JSONArray().put("text").put(JSONObject.NULL).put(JSONObject().put("key", "value"))
+
+            assertThat(array.getItem(0)).isNull()
+            assertThat(array.getItem(1)).isNull()
+            assertThat(array.getItem(3)).isNull()
+            assertThat(array.getItem(2)).isNotNull()
+        }
+    }
+
+    private companion object {
+        const val NOT_AN_INT = "JSON field 'count' is not a whole number within the range of Int"
+        const val NOT_A_LONG = "JSON field 'count' is not a whole number within the range of Long"
     }
 }

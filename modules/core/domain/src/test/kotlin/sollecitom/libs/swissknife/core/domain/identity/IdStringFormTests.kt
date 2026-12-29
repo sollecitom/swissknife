@@ -1,5 +1,6 @@
 package sollecitom.libs.swissknife.core.domain.identity
 
+import sollecitom.libs.swissknife.kotlin.failure.policy.catchingFailures
 import assertk.assertThat
 import assertk.assertions.isEqualTo
 import sollecitom.libs.swissknife.core.domain.identity.factory.Factory
@@ -57,7 +58,7 @@ class IdStringFormTests {
     @Test
     fun `an unknown type in the typed string form is rejected`() {
 
-        val result = runCatching { Id.fromTypedString("snowflake:123") }
+        val result = catchingFailures { Id.fromTypedString("snowflake:123") }
 
         assertThat(result).failedThrowing<IllegalArgumentException>()
     }

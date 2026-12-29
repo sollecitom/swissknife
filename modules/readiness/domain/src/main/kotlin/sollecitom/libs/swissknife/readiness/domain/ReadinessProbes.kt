@@ -19,6 +19,8 @@ import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
+import sollecitom.libs.swissknife.kotlin.failure.policy.description
+import sollecitom.libs.swissknife.kotlin.failure.policy.suspendCatchingFailures
 import sollecitom.libs.swissknife.logger.core.loggable.Loggable
 import java.util.concurrent.atomic.AtomicReference
 import kotlin.coroutines.cancellation.CancellationException
@@ -37,8 +39,8 @@ import kotlin.time.TimeSource
  * The slot per component bounds the threads the checks hold to one per component. Each check's deadline runs on [Dispatchers.Default], off the view, so blocked checks holding every thread of the view never hold it back. The checks run on a view of [Dispatchers.IO] capped at the number of components, created with the group: it isolates them from the application's own IO load,
  * as the view's threads don't count against the limit of [Dispatchers.IO], so checks blocked on a stuck dependency can't starve the application's IO, nor can a busy application delay the checks. A check that switches to [Dispatchers.IO] itself leaves the view and loses that isolation.
  *
- * A check that throws an [Exception] fails with a reason naming only the exception's class, as the reason may be served over HTTP. The exception is logged as a warning once per check run, however many callers join it: with its stack trace the first time and whenever its class changes, in one line otherwise.
- * The logs therefore carry exception messages the reason leaves out. An [Error] reaches every caller. A caller cancelled while it waits, such as a client hanging up, leaves the check running for the others.
+ * A check that throws fails with a reason naming only the failure's class, as the reason may be served over HTTP. The failure is logged as a warning once per check run, however many callers join it: with its stack trace the first time and whenever its class changes, in one line otherwise.
+ * The logs therefore carry failure messages the reason leaves out. A fatal failure, such as running out of memory, reaches every caller. A caller cancelled while it waits, such as a client hanging up, leaves the check running for the others.
  */
 class ReadinessProbes internal constructor(components: Iterable<ReadinessAware>, private val timeout: Duration, dispatcher: CoroutineDispatcher, private val deadlineDispatcher: CoroutineDispatcher, private val timeSource: TimeSource) : AutoCloseable {
 
@@ -64,7 +66,7 @@ class ReadinessProbes internal constructor(components: Iterable<ReadinessAware>,
         private val inFlight = AtomicReference<Run?>(null)
 
         // Written only by the component's one check in flight.
-        @Volatile private var lastThrown: KClass<out Exception>? = null
+        @Volatile private var lastThrown: KClass<out Throwable>? = null
 
         suspend fun check(): ReadinessCheckResult {
 
@@ -110,20 +112,20 @@ class ReadinessProbes internal constructor(components: Iterable<ReadinessAware>,
             null
         }
 
-        private suspend fun checkCatchingFailures(): ReadinessCheckResult = try {
-            coroutineScope { component.readinessCheck(this) }.also { lastThrown = null }
-        } catch (error: Exception) {
-            currentCoroutineContext().ensureActive()
+        private suspend fun checkCatchingFailures(): ReadinessCheckResult = suspendCatchingFailures { coroutineScope { component.readinessCheck(this) } }.onSuccess { lastThrown = null }.getOrElse { error -> threw(error) }
+
+        private fun threw(error: Throwable): ReadinessCheckResult {
+
             log(error)
-            ReadinessCheckResult.Failed("readiness check of '$name' threw ${error::class.simpleName}")
+            return ReadinessCheckResult.Failed("readiness check of '$name' threw ${error::class.simpleName}")
         }
 
-        private fun log(error: Exception) {
+        private fun log(error: Throwable) {
 
             val previous = lastThrown
             lastThrown = error::class
             when (previous) {
-                error::class -> logger.warn { "readiness check of '$name' threw ${error::class.qualifiedName} again: ${error.message}" }
+                error::class -> logger.warn { "readiness check of '$name' threw ${error::class.qualifiedName} again: ${error.description()}" }
                 else -> logger.warn(error) { "readiness check of '$name' threw" }
             }
         }

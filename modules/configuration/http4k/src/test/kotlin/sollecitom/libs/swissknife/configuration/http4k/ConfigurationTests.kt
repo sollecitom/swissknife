@@ -1,5 +1,6 @@
 package sollecitom.libs.swissknife.configuration.http4k
 
+import sollecitom.libs.swissknife.kotlin.failure.policy.catchingFailures
 import assertk.assertThat
 import assertk.assertions.containsExactly
 import assertk.assertions.containsExactlyInAnyOrder
@@ -42,7 +43,7 @@ class ConfigurationTests {
         val environment = StandardEnvironment(listOf(file.toFile()), Environment.EMPTY, jvmProperties = jvmProperties, variables = mapOf("CLIENT_TIMEOT" to "8s"))
         val timeout = EnvironmentKey.duration().required("client.timeout")
 
-        val attempt = runCatching { ConfigurationProblems().apply { addUnknownKeys(environment, root = "client", settings = setOf(timeout), unknownKeys = UnknownKeys.Refuse) }.reportAndRefuseIfAny() }
+        val attempt = catchingFailures { ConfigurationProblems().apply { addUnknownKeys(environment, root = "client", settings = setOf(timeout), unknownKeys = UnknownKeys.Refuse) }.reportAndRefuseIfAny() }
 
         assertThat(attempt).failedThrowing<ConfigurationRefused>().prop(ConfigurationRefused::problems).containsExactlyInAnyOrder(
             ConfigurationProblem.UnknownSetting(key = "client-timout", root = "client"),
@@ -55,7 +56,7 @@ class ConfigurationTests {
     fun `missing defaults and invalid optional values are distinct`() {
         val defaulted = EnvironmentKey.string().defaulted("choice", "automatic")
         assertThat(defaulted(Environment.EMPTY)).isEqualTo("automatic")
-        assertThat(runCatching { EnvironmentKey.randomSeed(Environment.from("RANDOM_SEED" to "secret")) })
+        assertThat(catchingFailures { EnvironmentKey.randomSeed(Environment.from("RANDOM_SEED" to "secret")) })
             .failedThrowing<ConfigurationRefused>().prop(ConfigurationRefused::problems).containsExactly(ConfigurationProblem.InvalidValue(setting = "random.seed"))
     }
 
@@ -83,7 +84,7 @@ class ConfigurationTests {
             DatabaseConfigurationAdapter.uriKey to "postgres://postgres:123456@127.0.0.1:5432/dummy"
         )
 
-        val readingAttempt = runCatching { MyConfiguration.from(environment) }
+        val readingAttempt = catchingFailures { MyConfiguration.from(environment) }
 
         assertThat(readingAttempt).failedThrowing<ConfigurationRefused>().prop(ConfigurationRefused::problems).containsExactly(ConfigurationProblem.InvalidValue(setting = "service.port"))
     }
@@ -95,7 +96,7 @@ class ConfigurationTests {
             DatabaseConfigurationAdapter.uriKey to "postgres://postgres:123456@127.0.0.1:5432/dummy"
         )
 
-        val readingAttempt = runCatching { MyConfiguration.from(environment) }
+        val readingAttempt = catchingFailures { MyConfiguration.from(environment) }
 
         assertThat(readingAttempt).failedThrowing<ConfigurationRefused>().prop(ConfigurationRefused::problems).containsExactly(ConfigurationProblem.MissingValue(setting = "service.port"))
     }

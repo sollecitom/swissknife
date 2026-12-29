@@ -6,6 +6,7 @@ import org.apache.avro.io.DecoderFactory
 import org.apache.avro.io.EncoderFactory
 import org.apache.avro.generic.GenericDatumReader
 import org.apache.avro.generic.GenericDatumWriter
+import sollecitom.libs.swissknife.kotlin.failure.policy.description
 import java.io.ByteArrayOutputStream
 
 /** Low-level utilities for converting between Avro [GenericRecord]s and binary byte arrays. */
@@ -23,7 +24,7 @@ object AvroSerializationUtils {
             output.close()
             return output.toByteArray()
         } catch (e: NullPointerException) {
-            error(e.message!!)
+            throw IllegalStateException(e.description(), e)
         }
     }
 
