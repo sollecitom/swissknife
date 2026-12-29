@@ -4,7 +4,7 @@ plugins {
 }
 
 dependencies {
-    api(projects.sqlPostgresUtils)
+    api(projects.sqlPostgresAccess)
     api(projects.paginationDomain)
 
     testImplementation(projects.sqlPostgresContainer)

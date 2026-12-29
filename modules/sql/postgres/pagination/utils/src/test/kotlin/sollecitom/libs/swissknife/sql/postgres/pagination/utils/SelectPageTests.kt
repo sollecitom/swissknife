@@ -4,35 +4,33 @@ import assertk.assertThat
 import assertk.assertions.containsExactly
 import assertk.assertions.isEqualTo
 import assertk.assertions.isNull
-import sollecitom.libs.swissknife.core.domain.text.Name
-import sollecitom.libs.swissknife.pagination.domain.Page
-import sollecitom.libs.swissknife.pagination.domain.Pagination
-import sollecitom.libs.swissknife.pagination.domain.order.SortOrder
-import sollecitom.libs.swissknife.sql.postgres.container.newPostgresContainer
-import sollecitom.libs.swissknife.sql.reactive.utils.WithSqlConnectivity
-import sollecitom.libs.swissknife.sql.reactive.utils.createR2dbcClient
-import sollecitom.libs.swissknife.sql.reactive.utils.getValue
-import sollecitom.libs.swissknife.sql.reactive.utils.nullOf
-import sollecitom.libs.swissknife.test.utils.assertions.failedThrowing
-import sollecitom.libs.swissknife.test.utils.execution.utils.test
+import kotlinx.coroutines.flow.single
 import org.junit.jupiter.api.AfterAll
 import org.junit.jupiter.api.BeforeAll
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.TestInstance
 import org.junit.jupiter.api.TestInstance.Lifecycle.PER_CLASS
-import org.springframework.r2dbc.core.await
-import org.springframework.r2dbc.core.awaitSingle
+import sollecitom.libs.swissknife.core.domain.text.Name
+import sollecitom.libs.swissknife.pagination.domain.Page
+import sollecitom.libs.swissknife.pagination.domain.Pagination
+import sollecitom.libs.swissknife.pagination.domain.order.SortOrder
+import sollecitom.libs.swissknife.sql.postgres.access.RowLimit
+import sollecitom.libs.swissknife.sql.postgres.access.getValue
+import sollecitom.libs.swissknife.sql.postgres.access.nullOf
+import sollecitom.libs.swissknife.sql.postgres.container.newPostgresContainer
+import sollecitom.libs.swissknife.test.utils.assertions.failedThrowing
+import sollecitom.libs.swissknife.test.utils.execution.utils.test
 
 @TestInstance(PER_CLASS)
-class SelectPageTests : WithSqlConnectivity {
+class SelectPageTests {
 
     private val postgres = newPostgresContainer().apply { start() }
-    override val sqlClient = postgres.connectionOptions().createR2dbcClient()
+    private val client = postgres.newSqlClient(Name("select-page-tests"))
 
     @BeforeAll
     fun createRows() = test {
-        "CREATE TABLE items (pk BIGSERIAL PRIMARY KEY, label VARCHAR(20) NOT NULL, rating INT)".execute().await()
-        (1..5).forEach { index -> "INSERT INTO items (label) VALUES (:label)".execute("label" to "item-$index").await() }
+        client.update("CREATE TABLE items (pk BIGSERIAL PRIMARY KEY, label VARCHAR(20) NOT NULL, rating INT)")
+        (1..5).forEach { index -> client.update("INSERT INTO items (label) VALUES (:label)", listOf("label" to "item-$index")) }
     }
 
     @Test
@@ -50,7 +48,7 @@ class SelectPageTests : WithSqlConnectivity {
     @Test
     fun `a typed null binds against a non-text column`() = test {
 
-        val count = "SELECT COUNT(*) AS n FROM items WHERE rating IS NOT DISTINCT FROM :rating".execute("rating" to nullOf<Int>()).map { row -> row.getValue<Long>("n") }.awaitSingle()
+        val count = client.query("SELECT COUNT(*) AS n FROM items WHERE rating IS NOT DISTINCT FROM :rating", listOf("rating" to nullOf<Int>()), RowLimit.of(1)) { row -> row.getValue<Long>("n") }.single()
 
         assertThat(count).isEqualTo(5L)
     }
@@ -58,26 +56,26 @@ class SelectPageTests : WithSqlConnectivity {
     @Test
     fun `a bare null is rejected`() = test {
 
-        val result = runCatching { "SELECT 1 FROM items WHERE rating = :rating".execute("rating" to null) }
+        val result = runCatching { client.query("SELECT 1 FROM items WHERE rating = :rating", listOf("rating" to null), RowLimit.of(1)) { }.single() }
 
         assertThat(result).failedThrowing<IllegalArgumentException>()
     }
 
     private suspend fun selectItems(pagination: Pagination.Arguments): Page<String> = with(ItemsFilter) {
-        "items".selectPage(pagination, sortOrder = null, bindings = emptySet()) { row, _ -> Entity(row.getValue<Long>("pk"), row.getValue<String>("label")) }
+        client.selectPage("items", pagination, sortOrder = null, bindings = emptySet()) { row -> Entity(row.getValue<Long>("pk"), row.getValue<String>("label")) }
     }
 
     private object ItemsFilter : SqlEntityFilter<String> {
-
         override fun SortOrder?.orderByClause() = "pk"
-
         override fun Name?.whereClause(sortOrder: SortOrder?) = this?.let { "WHERE pk > :token" } ?: ""
-
         override fun Name?.whereQueryBindings(): Array<Pair<String, Any?>> = this?.let { arrayOf("token" to it.value.toLong()) } ?: emptyArray()
-
         override fun List<Entity<String>>.continuationToken(count: Long, pagination: Pagination.Arguments): Name? = takeIf { size == pagination.limit }?.lastOrNull()?.primaryKey?.toString()?.let(::Name)
     }
 
     @AfterAll
-    fun stopPostgres() = postgres.stop()
+    fun stopPostgres() {
+
+        client.close()
+        postgres.stop()
+    }
 }
