@@ -14,7 +14,11 @@ import sollecitom.libs.swissknife.sql.domain.SqlConnectionOptions
 import sollecitom.libs.swissknife.sql.postgres.container.PORT
 import sollecitom.libs.swissknife.sql.postgres.container.PostgresDockerContainer
 import sollecitom.libs.swissknife.test.utils.network.LoopbackRelay
+import java.net.InetAddress
 import java.net.InetSocketAddress
+import java.net.Socket
+import java.util.concurrent.CopyOnWriteArrayList
+import javax.net.SocketFactory
 import java.net.URI
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.coroutines.ContinuationInterceptor
@@ -56,6 +60,30 @@ internal suspend fun SqlClient.holdEveryConnection(count: Int, within: Duration 
 internal suspend fun <RESULT> suspendCatchingFailures(block: suspend () -> RESULT): Result<RESULT> {
     val context = currentCoroutineContext().minusKey(Job).minusKey(ContinuationInterceptor)
     return catchingFailures { runBlocking(context) { block() } }
+}
+
+/** A socket factory the driver loads by name (`socketFactory=…`), recording the thread that opens each socket, so a test sees where a blocking call to the server ran. */
+class RecordingSocketFactory : SocketFactory() {
+
+    private val sockets = SocketFactory.getDefault()
+
+    override fun createSocket(): Socket = recorded { sockets.createSocket() }
+
+    override fun createSocket(host: String, port: Int): Socket = recorded { sockets.createSocket(host, port) }
+
+    override fun createSocket(host: String, port: Int, localHost: InetAddress, localPort: Int): Socket = recorded { sockets.createSocket(host, port, localHost, localPort) }
+
+    override fun createSocket(host: InetAddress, port: Int): Socket = recorded { sockets.createSocket(host, port) }
+
+    override fun createSocket(address: InetAddress, port: Int, localAddress: InetAddress, localPort: Int): Socket = recorded { sockets.createSocket(address, port, localAddress, localPort) }
+
+    private fun recorded(open: () -> Socket): Socket = open().also { openedBy += Thread.currentThread().name }
+
+    companion object {
+
+        /** The name of the thread that opened each socket, in order. */
+        val openedBy: MutableList<String> = CopyOnWriteArrayList()
+    }
 }
 
 /** Waits until [condition] holds, checking every few milliseconds, failing after [within]. */

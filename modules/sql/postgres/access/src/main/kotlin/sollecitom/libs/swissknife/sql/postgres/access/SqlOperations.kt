@@ -36,10 +36,10 @@ interface SqlOperations {
 interface SqlClient : SqlOperations, AutoCloseable {
 
     /**
-     * Runs [action] in one transaction, by default read-write at the server's isolation level, as the R2DBC client's `BEGIN READ WRITE` was: committed when it returns; rolled back when it throws or is cancelled.
-     * A call inside another transaction of this client joins it, unless it asks for a higher isolation level, or a write inside a read-only transaction, which fails with [SqlAccessFailure.TransactionDefinitionConflict].
+     * Runs [action] in one transaction, by default ([TransactionDefinition.default]) read-write at the server's isolation level, as the R2DBC client's `BEGIN READ WRITE` was: committed when it returns; rolled back when it throws or is cancelled.
+     * A call inside another transaction of this client joins it, unless it asks for a higher isolation level, or explicitly for read-write inside a read-only transaction, which fails with [SqlAccessFailure.TransactionDefinitionConflict]; the default joins whatever the access.
      */
-    suspend fun <RESULT> inTransaction(definition: TransactionDefinition = TransactionDefinition.readWrite, action: suspend SqlTransaction.() -> RESULT): RESULT
+    suspend fun <RESULT> inTransaction(definition: TransactionDefinition = TransactionDefinition.default, action: suspend SqlTransaction.() -> RESULT): RESULT
 
     /**
      * Runs [action] with one connection, in autocommit, for this client's calls inside it. Inside a transaction it joins it.

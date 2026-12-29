@@ -3,6 +3,9 @@ package sollecitom.libs.swissknife.sql.postgres.access
 import assertk.assertThat
 import assertk.assertions.containsExactly
 import assertk.assertions.isEqualTo
+import assertk.assertions.isInstanceOf
+import assertk.assertions.prop
+import assertk.assertions.single
 import assertk.assertions.isSuccess
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -24,6 +27,7 @@ import sollecitom.libs.swissknife.sql.postgres.access.TransactionDefinition.Isol
 import sollecitom.libs.swissknife.sql.postgres.container.newPostgresContainer
 import sollecitom.libs.swissknife.test.utils.assertions.failedThrowing
 import sollecitom.libs.swissknife.test.utils.execution.utils.test
+import java.sql.SQLException
 import java.util.concurrent.atomic.AtomicInteger
 
 @TestInstance(PER_CLASS)
@@ -33,6 +37,7 @@ class SqlTransactionTests {
     private val client = postgres.newSqlClient(Name("sql-transaction-tests"), settings = SqlClientSettings(fetchSize = 2))
     private val other = postgres.newSqlClient(Name("sql-transaction-tests-other"))
     private val serializableByDefault = postgres.newSqlClient(Name("sql-transaction-tests-serializable"), options = serializableRole())
+    private val readOnlyByDefault = postgres.newSqlClient(Name("sql-transaction-tests-read-only"), options = readOnlyRole())
     private val names = AtomicInteger()
 
     @Test
@@ -119,6 +124,53 @@ class SqlTransactionTests {
         val serializableInReadCommittedDefault = suspendCatchingFailures { client.inTransaction { client.inTransaction(TransactionDefinition(Isolation.Serializable, Access.ServerDefault)) { } } }
 
         listOf(higherIsolation, writeInReadOnly, serializableInReadCommittedDefault).forEach { assertThat(it).failedThrowing<SqlAccessFailure.TransactionDefinitionConflict>() }
+    }
+
+    // The default joins whatever the outer transaction's access, as Spring did, so a read-only transaction's inner calls that only read still work.
+    @Test
+    fun `joining a read-only transaction with a default call that only reads`() = test {
+
+        val readOnly = client.inTransaction(TransactionDefinition.snapshotRead) { client.inTransaction { show("transaction_read_only") } }
+
+        assertThat(readOnly).isEqualTo("on")
+    }
+
+    @Test
+    fun `attempting to join a read-only transaction with an explicit read-write call`() = test {
+
+        val attempt = suspendCatchingFailures { client.inTransaction(TransactionDefinition.snapshotRead) { client.inTransaction(TransactionDefinition.readWrite) { } } }
+
+        assertThat(attempt).failedThrowing<SqlAccessFailure.TransactionDefinitionConflict>()
+    }
+
+    // As the R2DBC client's BEGIN READ WRITE did, whatever the role's default.
+    @Test
+    fun `beginning a default transaction as a role whose default is read-only`() = test {
+
+        val readOnly = readOnlyByDefault.inTransaction { show("transaction_read_only") }
+
+        assertThat(readOnly).isEqualTo("off")
+    }
+
+    // A rollback that fails, here over a connection cut after the action failed, never replaces the action's own failure.
+    @Test
+    fun `rolling back over a connection that broke after the action failed`() = test {
+
+        postgres.relay().use { relay ->
+            postgres.newSqlClient(Name("sql-transaction-tests-broken"), options = postgres.optionsThrough(relay)).use { broken ->
+                val attempt = suspendCatchingFailures {
+                    broken.inTransaction {
+                        update("SELECT 1")
+                        relay.cutConnections()
+                        throw IllegalStateException("the action fails")
+                    }
+                }
+
+                val failure = assertThat(attempt).failedThrowing<IllegalStateException>()
+                failure.prop(Throwable::message).isEqualTo("the action fails")
+                failure.transform { it.suppressed.toList() }.single().isInstanceOf<SQLException>()
+            }
+        }
     }
 
     @Test
@@ -236,7 +288,7 @@ class SqlTransactionTests {
     @AfterAll
     fun stop() {
 
-        listOf(client, other, serializableByDefault).forEach(SqlClient::close)
+        listOf(client, other, serializableByDefault, readOnlyByDefault).forEach(SqlClient::close)
         postgres.stop()
     }
 
@@ -249,6 +301,10 @@ class SqlTransactionTests {
     // A role whose transactions are serializable unless they ask otherwise.
     private fun serializableRole() = postgres.createUser(Name("serializable_by_default"), Password("not-a-real-password")).also {
         postgres.newSqlClient(Name("sql-transaction-tests-setup")).use { setup -> kotlinx.coroutines.runBlocking { setup.update("ALTER ROLE serializable_by_default SET default_transaction_isolation = 'serializable'") } }
+    }
+
+    private fun readOnlyRole() = postgres.createUser(Name("read_only_by_default"), Password("not-a-real-password")).also {
+        postgres.newSqlClient(Name("sql-transaction-tests-setup")).use { setup -> kotlinx.coroutines.runBlocking { setup.update("ALTER ROLE read_only_by_default SET default_transaction_read_only = on") } }
     }
 
     private inline fun <T> SqlClient.use(block: (SqlClient) -> T): T = try { block(this) } finally { close() }

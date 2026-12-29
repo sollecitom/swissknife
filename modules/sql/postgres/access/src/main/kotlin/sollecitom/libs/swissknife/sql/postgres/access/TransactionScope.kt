@@ -124,7 +124,7 @@ internal class TransactionScope(private val held: HeldConnection, private val de
         }
     }
 
-    /** Checks a call joining this transaction asks for no more than it gives: a level no higher, and no write inside a read-only transaction. */
+    /** Checks a call joining this transaction asks for no more than it gives: a level no higher, and no explicit read-write inside a read-only transaction; [Access.ReadWriteUnlessJoining] joins whatever the access. */
     suspend fun joinedBy(asked: TransactionDefinition) {
 
         if (ended) throw ConnectionScopeEnded()
@@ -135,7 +135,7 @@ internal class TransactionScope(private val held: HeldConnection, private val de
         if (asked.access == Access.ReadWrite) {
             val readOnly = when (definition.access) {
                 Access.ReadOnly -> true
-                Access.ReadWrite -> false
+                Access.ReadWrite, Access.ReadWriteUnlessJoining -> false
                 Access.ServerDefault -> actuallyReadOnly()
             }
             if (readOnly) throw TransactionDefinitionConflict(asked, given = "read-only")

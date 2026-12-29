@@ -21,6 +21,9 @@ data class TransactionDefinition(val isolation: Isolation, val access: Access) {
         ServerDefault(sql = null),
         ReadWrite(sql = "READ WRITE"),
         ReadOnly(sql = "READ ONLY"),
+
+        /** Read-write when it begins a transaction; inside another, whatever that one gives, as Spring's default joined without checking, so a read-only transaction's inner calls that only read still work. */
+        ReadWriteUnlessJoining(sql = "READ WRITE"),
     }
 
     // The statement beginning this transaction sends, or nothing for a plain BEGIN.
@@ -28,10 +31,13 @@ data class TransactionDefinition(val isolation: Isolation, val access: Access) {
 
     companion object {
 
+        /** What `inTransaction` asks for unless told otherwise, as the R2DBC client's `BEGIN READ WRITE` did: read-write at the server's isolation when it begins a transaction, and inside another, joining it whatever its access. */
+        val default = TransactionDefinition(Isolation.ServerDefault, Access.ReadWriteUnlessJoining)
+
         /** Both of the server's defaults: a plain `BEGIN`. */
         val serverDefault = TransactionDefinition(Isolation.ServerDefault, Access.ServerDefault)
 
-        /** The server's default isolation, explicitly read-write. */
+        /** The server's default isolation, explicitly read-write: inside a read-only transaction, refused. */
         val readWrite = TransactionDefinition(Isolation.ServerDefault, Access.ReadWrite)
 
         /** One snapshot for every read, writing nothing: `REPEATABLE READ`, `READ ONLY`. */

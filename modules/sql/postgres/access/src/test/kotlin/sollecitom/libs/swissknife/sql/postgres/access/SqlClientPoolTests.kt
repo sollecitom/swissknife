@@ -22,6 +22,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.single
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
@@ -214,6 +215,20 @@ class SqlClientPoolTests : LifecycleManager by LifecycleManager.standard {
         }
     }
 
+    // Left at the server's default, the client sends no SET for it, so the role's own setting holds; off sends 0.
+    @Test
+    fun `leaving the transaction idle timeout to the server`() = test {
+
+        val options = postgres.createUser(Name("idle_timeout_set_by_role"), Password("not-a-real-password"))
+        observer.update("ALTER ROLE idle_timeout_set_by_role SET idle_in_transaction_session_timeout = '7s'")
+
+        val byTheServer = postgres.newSqlClient(clientName(), options = options).use { it.transactionIdleTimeoutShown() }
+        val off = postgres.newSqlClient(clientName(), options = options, settings = SqlClientSettings(poolInitialSize = PoolInitialSize.Configured(1), transactionIdleTimeout = TransactionIdleTimeout.Off)).use { it.transactionIdleTimeoutShown() }
+
+        assertThat(byTheServer).isEqualTo("7s")
+        assertThat(off).isEqualTo("0")
+    }
+
     @Test
     fun `running a statement that outlasts the statement timeout`() = test {
 
@@ -275,6 +290,8 @@ class SqlClientPoolTests : LifecycleManager by LifecycleManager.standard {
         observer.close()
         postgres.stop()
     }
+
+    private suspend fun SqlClient.transactionIdleTimeoutShown() = query("SHOW idle_in_transaction_session_timeout", emptyList(), RowLimit.of(1)) { it.getValue<String>("idle_in_transaction_session_timeout") }.single()
 
     private suspend fun holdingTheOnlyConnection(client: SqlClient, action: suspend () -> Unit) = coroutineScope {
         val held = CompletableDeferred<Unit>()

@@ -4,7 +4,9 @@ import sollecitom.libs.swissknife.sql.postgres.access.SqlClientSettings.PoolInit
 import sollecitom.libs.swissknife.sql.postgres.access.SqlClientSettings.PoolMaximumSize
 import assertk.assertThat
 import assertk.assertions.containsExactly
+import assertk.assertions.isEmpty
 import assertk.assertions.isEqualTo
+import assertk.assertions.isNotEmpty
 import assertk.assertions.isLessThan
 import assertk.assertions.isNotNull
 import assertk.assertions.isNull
@@ -26,6 +28,7 @@ import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withTimeoutOrNull
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.EnumSource
+import java.net.URI
 import java.util.concurrent.Executor
 import java.util.concurrent.Executors
 import java.util.concurrent.RejectedExecutionException
@@ -253,6 +256,47 @@ class SqlCancellationTests {
         assertThat(rowsOf(table)).containsExactly(2)
     }
 
+    // The cancel is a blocking call to the server, so it runs on the client's threads, never the caller's: the driver opens the cancel's socket on whichever thread cancels.
+    @Test
+    fun `cancelling a call runs the cancel on the client's threads`() = test(timeout = 30.seconds) {
+
+        val clientThreads = Executors.newThreadPerTaskExecutor(Thread.ofVirtual().name(CLIENT_THREAD, 0).factory())
+        val options = postgres.connectionOptions().let { it.copy(schemeLessURI = URI("${it.schemeLessURI}?socketFactory=${RecordingSocketFactory::class.java.name}")) }
+        SqlClient.of(options, SqlClientSettings(poolInitialSize = PoolInitialSize.Configured(1)), clientName(), clientThreads.asCoroutineDispatcher()).use { client ->
+            client.update("SELECT 1")
+            RecordingSocketFactory.openedBy.clear()
+
+            withTimeoutOrNull(300.milliseconds) { client.update("SELECT pg_sleep(30)") }
+
+            assertThat(RecordingSocketFactory.openedBy.toList()).isNotEmpty()
+            assertThat(RecordingSocketFactory.openedBy.filterNot { it.startsWith(CLIENT_THREAD) }).isEmpty()
+        }
+    }
+
+    // A caller cancelled just as its scope's connection is handed over takes it from the hand-over and returns it to the pool: its resumption waits on a held dispatcher while the task hands the connection over.
+    @Test
+    fun `cancelling a caller just as its scope's connection is handed over`() = test(timeout = 30.seconds) {
+
+        val name = clientName()
+        val clientTasks = HoldableExecutor()
+        val callerTasks = HoldableExecutor()
+        SqlClient.of(postgres.connectionOptions(), SqlClientSettings(poolMaximumSize = PoolMaximumSize.Configured(1), poolInitialSize = PoolInitialSize.Configured(1)), name, clientTasks.asCoroutineDispatcher()).use { client ->
+            clientTasks.hold()
+            val caller = launch(callerTasks.asCoroutineDispatcher()) { client.withConnection { } }
+            delay(200.milliseconds)
+            callerTasks.hold()
+            clientTasks.release()
+            awaitUntil { observer.sessionsOf(name, states = setOf("idle")) == 1L }
+            delay(200.milliseconds)
+            caller.cancel()
+            callerTasks.release()
+            caller.join()
+
+            assertThat(caller.isCancelled).isEqualTo(true)
+            client.holdEveryConnection(1)
+        }
+    }
+
     // A one-hop call whose task the dispatcher refuses fails, rather than waiting for a connection nobody acquires.
     @Test
     fun `calling through a dispatcher that refuses the call's task`() = test(timeout = 30.seconds) {
@@ -344,6 +388,9 @@ class SqlCancellationTests {
     private companion object {
         // The most connections a container's client holds: its initial size is 1, so its maximum is derived, 10.
         const val CONTAINER_CLIENT_MAXIMUM = 10
+
+        // What the client's own threads are named, in the test that checks where its cancel runs.
+        const val CLIENT_THREAD = "sql-client-thread-"
     }
 
     private suspend fun table(): String = "numbers_${names.incrementAndGet()}".also { observer.update("CREATE TABLE $it (n INT)") }

@@ -226,6 +226,7 @@ internal class PooledSqlClient private constructor(private val pool: HikariDataS
         val state = pool.hikariPoolMXBean as? HikariPool ?: return
         if (state.idleConnections > 0 || state.totalConnections + 1 >= target || !warmingUp.compareAndSet(false, true)) return
         pool.hikariConfigMXBean.minimumIdle = target
+        // addBagItem is HikariCP's own hook for queueing an opener, public on its pool class; the warm-up tests fail if an upgrade changes what it does.
         repeat(target - state.totalConnections) { state.addBagItem(Int.MAX_VALUE) }
         tasks.launch {
             try {
