@@ -24,7 +24,7 @@ fun newPostgresContainer(databaseName: String = "db", username: String = "user",
  */
 class PostgresDockerContainer(imageName: DockerImageName = DockerImageName.parse(defaultImageName), imageVersion: String = defaultImageVersion) : AutoCloseable {
 
-    private val container: PostgreSQLContainer = PostgreSQLContainer(imageName.withTag(imageVersion))
+    private val container: PostgreSQLContainer = PostgreSQLContainer(imageName.withVersion(imageVersion))
 
     fun withDatabaseName(name: String): PostgresDockerContainer = also { container.withDatabaseName(name) }
 
@@ -81,6 +81,13 @@ class PostgresDockerContainer(imageName: DockerImageName = DockerImageName.parse
         private val SQL_IDENTIFIER = Regex("[a-z_][a-z0-9_]*")
         const val defaultImageName = "postgres"
         const val defaultImageVersion = "19"
+        // The default image's default version, so a tag pushed again can't change what tests run.
+        private const val defaultImageDigest = "sha256:a3b48114862b375a73475637947e96ac529f8833eb805f85e9b3c7257e5f03e8"
+
+        private fun DockerImageName.withVersion(version: String) = when {
+            unversionedPart == defaultImageName && version == defaultImageVersion -> DockerImageName.parse("$unversionedPart@$defaultImageDigest")
+            else -> withTag(version)
+        }
     }
 }
 

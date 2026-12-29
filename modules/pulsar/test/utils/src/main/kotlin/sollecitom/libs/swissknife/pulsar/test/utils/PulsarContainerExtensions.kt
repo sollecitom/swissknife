@@ -13,10 +13,16 @@ import kotlin.time.Duration
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.toJavaDuration
 
+private const val PULSAR_DOCKER_IMAGE_NAME = "apachepulsar/pulsar"
 private const val DEFAULT_PULSAR_DOCKER_IMAGE_VERSION = "5.0.2"
+// The default version's image, so a tag pushed again can't change what tests run.
+private const val DEFAULT_PULSAR_DOCKER_IMAGE_DIGEST = "sha256:76f97de0c6a2935f7744a9eadad4e78d17d30c8e57c6bd51712a388a70140c40"
 private const val PULSAR_NETWORK_ALIAS = "pulsar"
 
-private fun pulsarDockerImageName(version: String) = DockerImageName.parse("apachepulsar/pulsar:$version")
+private fun pulsarDockerImageName(version: String) = when (version) {
+    DEFAULT_PULSAR_DOCKER_IMAGE_VERSION -> DockerImageName.parse("$PULSAR_DOCKER_IMAGE_NAME@$DEFAULT_PULSAR_DOCKER_IMAGE_DIGEST")
+    else -> DockerImageName.parse("$PULSAR_DOCKER_IMAGE_NAME:$version")
+}
 
 fun newPulsarContainer(version: String = DEFAULT_PULSAR_DOCKER_IMAGE_VERSION, startupAttempts: Int = 10, startupTimeout: Duration = 2.minutes, waitStrategy: WaitStrategy = PulsarWaitStrategies.availableAdminClusterHttpEndpoint): PulsarContainer {
 
