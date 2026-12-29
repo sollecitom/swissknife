@@ -7,10 +7,9 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Deferred
-import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.async
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
@@ -46,6 +45,8 @@ import kotlin.time.TimeSource
 internal class PooledSqlClient private constructor(private val pool: HikariDataSource, private val settings: SqlClientSettings, private val dispatcher: CoroutineDispatcher, private val description: String) : SqlClient {
 
     private val tasks = CoroutineScope(SupervisorJob() + dispatcher)
+    // Where a call's last steps run: the client's threads, or Dispatchers.IO once they refuse work.
+    private val lastSteps = dispatcher.withFallbackWhenRefused()
     private val scopeKey = ScopeKey()
     private val warmingUp = AtomicBoolean(false)
     @Volatile private var closed = false
@@ -159,13 +160,8 @@ internal class PooledSqlClient private constructor(private val pool: HikariDataS
         val state = AtomicReference(OneHop.Acquiring)
         val acquired = CompletableDeferred<Unit>()
         val statements = StatementRegistry()
-        val running = tasks.async {
-            val connection = try {
-                pool.connection
-            } catch (failure: Throwable) {
-                acquired.completeExceptionally(failure)
-                throw failure
-            }
+        val task = tasks.clientTask {
+            val connection = pool.connection
             if (!state.compareAndSet(OneHop.Acquiring, OneHop.Running)) {
                 connection.close()
                 throw CancellationException("the caller left before a connection was acquired")
@@ -173,15 +169,14 @@ internal class PooledSqlClient private constructor(private val pool: HikariDataS
             acquired.complete(Unit)
             connection.use { work(it, statements) }
         }
-        // A task that ends before acquiring, even one the dispatcher refused and never ran, fails the wait for its connection, so the caller never waits for ever.
-        // A task cancelled that way fails the caller as a failure, not a cancellation, which the caller's own coroutine would take as its own and swallow.
-        running.invokeOnCompletion { cause -> if (cause != null) acquired.completeExceptionally(if (cause is CancellationException) IllegalStateException("the client's dispatcher didn't run the call", cause) else cause) }
+        // A task that ends before acquiring, even one the dispatcher refused and never ran, fails the wait for its connection with its outcome's failure, so the caller never waits for ever.
+        task.outcome.invokeOnCompletion { cause -> if (cause != null) acquired.completeExceptionally(cause) }
         try {
             if (!acquiredInTime(acquired) && state.compareAndSet(OneHop.Acquiring, OneHop.Abandoned)) throw ConnectionNotAcquired(poolState())
-            return running.await()
+            return task.outcome.await()
         } catch (cancellation: CancellationException) {
             if (state.compareAndSet(OneHop.Acquiring, OneHop.Abandoned)) throw cancellation
-            withContext(NonCancellable + dispatcher) { running.cancellingUntilDone(statements) }
+            toTheEnd(lastSteps) { task.running.cancellingUntilDone(statements) }
             throw cancellation
         }
     }
@@ -191,15 +186,15 @@ internal class PooledSqlClient private constructor(private val pool: HikariDataS
 
         startWarmUpIfNeeded()
         val slot = HandOver<Connection>()
-        val acquiring = tasks.async {
+        val acquiring = tasks.clientTask {
             val connection = pool.connection
             if (!slot.put(connection)) connection.close()
         }
         try {
-            val connection = if (acquiredInTime(acquiring)) slot.take() else slot.abandon() ?: throw ConnectionNotAcquired(poolState())
-            return HeldConnection(connection, tasks, dispatcher)
+            val connection = if (acquiredInTime(acquiring.outcome)) slot.take() else slot.abandon() ?: throw ConnectionNotAcquired(poolState())
+            return HeldConnection(connection, tasks, lastSteps)
         } catch (cancellation: CancellationException) {
-            withContext(NonCancellable + dispatcher) { slot.abandon()?.close() }
+            toTheEnd(lastSteps) { slot.abandon()?.close() }
             throw cancellation
         }
     }
@@ -217,7 +212,7 @@ internal class PooledSqlClient private constructor(private val pool: HikariDataS
      * Today's warm-up rule: when an acquisition finds no idle connection, and the one it opens leaves fewer than max(minimum idle, initial size) open, the pool opens the missing ones.
      * The warm-up holds no connection. It raises the pool's minimum idle to that target and queues one HikariCP connection opener per missing connection, before the acquisition's own wait:
      * HikariCP opens them one at a time, each only while fewer than the minimum are idle, lending each new or returned connection to whoever waits first, so the acquisition takes the first.
-     * HikariCP queues openers itself only for waiting callers and on its housekeeping pass, every 30s, so the warm-up queues them; its pool class is pinned by the catalog, and the warm-up tests show an upgrade that changes it.
+     * HikariCP queues openers itself only for waiting callers and on its housekeeping pass, every 30s, so the warm-up queues them; only the warm-up tests guard that hook, and the update flow moves HikariCP's version on its own.
      * The warm-up puts the configured minimum idle back once the pool holds the target, or after the login timeout, so a pool that can't grow (a connection limit, failing logins) stops trying while callers share what it has.
      */
     private fun startWarmUpIfNeeded() {
@@ -226,9 +221,10 @@ internal class PooledSqlClient private constructor(private val pool: HikariDataS
         val state = pool.hikariPoolMXBean as? HikariPool ?: return
         if (state.idleConnections > 0 || state.totalConnections + 1 >= target || !warmingUp.compareAndSet(false, true)) return
         pool.hikariConfigMXBean.minimumIdle = target
-        // addBagItem is HikariCP's own hook for queueing an opener, public on its pool class; the warm-up tests fail if an upgrade changes what it does.
+        // addBagItem is HikariCP's own hook for queueing an opener, public on its pool class but undocumented; only the warm-up tests catch an upgrade that changes what it does.
         repeat(target - state.totalConnections) { state.addBagItem(Int.MAX_VALUE) }
-        tasks.launch {
+        // Started atomically, so a dispatcher that refuses it still runs it, on kotlinx's fallback threads, where its next suspension ends it and its finally puts the minimum idle back.
+        tasks.launch(start = CoroutineStart.ATOMIC) {
             try {
                 val deadline = TimeSource.Monotonic.markNow() + settings.connection.loginTimeout
                 while (!closed && state.totalConnections < target && deadline.hasNotPassedNow()) delay(WARM_UP_CHECK_INTERVAL)

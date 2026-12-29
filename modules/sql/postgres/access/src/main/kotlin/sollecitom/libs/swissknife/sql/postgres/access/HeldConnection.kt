@@ -3,10 +3,8 @@ package sollecitom.libs.swissknife.sql.postgres.access
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
-import kotlinx.coroutines.withContext
 import org.postgresql.core.BaseConnection
 import org.postgresql.core.TransactionState
 import java.sql.Connection
@@ -16,7 +14,7 @@ import java.sql.Connection
  * Its mutex makes every driver call on it (statement, fetch, commit, rollback) run alone, so a cancel reaches only the statement it was meant for.
  * Its ended flag is set under the mutex when the scope ends, and every call checks it under the mutex, so a coroutine that inherited the scope can't use the connection after it's released.
  */
-internal class HeldConnection(val connection: Connection, private val tasks: CoroutineScope, private val dispatcher: CoroutineDispatcher) {
+internal class HeldConnection(val connection: Connection, private val tasks: CoroutineScope, private val lastSteps: CoroutineDispatcher) {
 
     private val mutex = Mutex()
 
@@ -34,15 +32,15 @@ internal class HeldConnection(val connection: Connection, private val tasks: Cor
     suspend fun <RESULT> step(check: () -> Unit, transaction: TransactionScope? = null, abandoned: (RESULT) -> Unit = {}, work: (Connection, StatementRegistry) -> RESULT): RESULT = mutex.withLock {
         check()
         try {
-            tasks.cancellableStep(dispatcher, abandoned) { statements -> work(connection, statements) }
+            tasks.cancellableStep(lastSteps, abandoned) { statements -> work(connection, statements) }
         } catch (cancellation: CancellationException) {
             if (transaction != null && transactionState() == TransactionState.FAILED) transaction.doom()
             throw cancellation
         }
     }
 
-    /** Runs [work] alone on this connection, not cancellable, on the client's threads: for the steps that end a scope. */
-    suspend fun <RESULT> finalStep(work: (Connection) -> RESULT): RESULT = withContext(NonCancellable) { mutex.withLock { withContext(dispatcher) { work(connection) } } }
+    /** Runs [work] alone on this connection, to its end, on [lastSteps], the client's threads or Dispatchers.IO should they refuse it: for the steps that end a scope. The lock is taken there too, so a contended lock's resumption can't be refused either. */
+    suspend fun <RESULT> finalStep(work: (Connection) -> RESULT): RESULT = toTheEnd(lastSteps) { mutex.withLock { work(connection) } }
 
     /** Ends the scope holding this connection, after any step in flight, and returns the connection to the pool. */
     suspend fun release() = finalStep { connection ->

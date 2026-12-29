@@ -25,7 +25,11 @@ internal class SqlCall private constructor(val sql: String, val valueSets: List<
     }
 }
 
-/** At most [limit] rows of [call], each parsed while it's readable; the server sends at most one row past the cap, and one past it fails. */
+/**
+ * At most [limit] rows of [call], each parsed while it's readable; the server sends at most one row past the cap, and one past it fails.
+ * Its statement has no fetch size (the client refuses `defaultRowFetchSize`), so the driver reads every row in `executeQuery`, which the statement's own cancel reaches, and moving through them never fetches:
+ * a session cancel here would only risk reaching another caller's statement once the connection is back in the pool.
+ */
 internal fun <ROW> Connection.boundedRead(statements: StatementRegistry, call: SqlCall, limit: RowLimit, parse: RowParser<ROW>, insideATransaction: Boolean): List<ROW> = statements.register(prepareStatement(call.sql)).use { statement ->
     statement.maxRows = limit.maximum + 1
     call.bindTo(statement, call.valueSets.single())
