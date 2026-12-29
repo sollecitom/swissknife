@@ -4,6 +4,7 @@ import assertk.assertThat
 import assertk.assertions.isEqualTo
 import assertk.assertions.isFailure
 import assertk.assertions.isInstanceOf
+import assertk.assertions.isNotEqualTo
 import assertk.assertions.isNotNull
 import sollecitom.libs.swissknife.core.domain.text.Name
 import org.junit.jupiter.api.Nested
@@ -151,6 +152,20 @@ class TenantAgnosticTopicTests {
             val result = runCatching { TenantAgnosticTopic.parse("persistent://a/b/c/d/e") }
 
             assertThat(result).isFailure().isInstanceOf<IllegalArgumentException>()
+        }
+    }
+
+    @Nested
+    @TestInstance(PER_CLASS)
+    inner class Equality {
+
+        @Test
+        fun `templates are equal when their kind, namespace name and name are`() {
+
+            assertThat(TenantAgnosticTopic.persistent(Name("ns1"), Name("orders"))).isEqualTo(TenantAgnosticTopic.of(Topic.Kind.Persistent, Name("ns1"), Name("orders")))
+            assertThat(TenantAgnosticTopic.persistent(Name("ns1"), Name("orders")).hashCode()).isEqualTo(TenantAgnosticTopic.of(Topic.Kind.Persistent, Name("ns1"), Name("orders")).hashCode())
+            assertThat(TenantAgnosticTopic.persistent(Name("ns1"), Name("orders"))).isNotEqualTo(TenantAgnosticTopic.scalable(Name("ns1"), Name("orders")))
+            assertThat(TenantAgnosticTopic.persistent(Name("ns1"), Name("orders"))).isNotEqualTo(TenantAgnosticTopic.persistent(Name("ns2"), Name("orders")))
         }
     }
 }

@@ -38,10 +38,10 @@ class Topic private constructor(val kind: Kind, val namespace: Namespace, val na
         companion object {
 
             /** Every kind this version knows. */
-            val known: List<Kind> = listOf(Persistent, NonPersistent, Scalable)
+            internal val known: Set<Kind> = setOf(Persistent, NonPersistent, Scalable)
 
             /** The kind whose protocol is [protocol]. Refuses a protocol no known kind has, naming the accepted ones. */
-            fun withProtocol(protocol: Name): Kind = known.firstOrNull { it.protocol == protocol } ?: error("Unknown topic protocol '${protocol.value}': accepts ${known.joinToString { "'${it.protocol.value}'" }}")
+            internal fun withProtocol(protocol: Name): Kind = known.firstOrNull { it.protocol == protocol } ?: error("Unknown topic protocol '${protocol.value}': accepts ${known.joinToString { "'${it.protocol.value}'" }}")
         }
     }
 
@@ -57,7 +57,7 @@ class Topic private constructor(val kind: Kind, val namespace: Namespace, val na
 
     companion object {
 
-        internal const val SEPARATOR = "/"
+        internal const val SEPARATOR = '/'
         private const val EXPECTED_PARTS_COUNT = 5
         private val PROTOCOL_GROUP = Kind.known.joinToString(separator = "|", prefix = "(", postfix = ")") { it.protocol.value }
         private const val TENANT_GROUP = "([\\w.=:\\-]+)"
@@ -69,7 +69,7 @@ class Topic private constructor(val kind: Kind, val namespace: Namespace, val na
         /** Parses a topic's full name, `<protocol>://<tenant>/<namespace>/<name>`. Refuses a protocol no known kind has, and anything else that doesn't match. */
         fun parse(rawTopic: String): Topic {
 
-            require(rawTopic.split(SEPARATOR).size <= EXPECTED_PARTS_COUNT) { "Invalid topic. Maximum $EXPECTED_PARTS_COUNT parts are expected." }
+            require(rawTopic.count { it == SEPARATOR } < EXPECTED_PARTS_COUNT) { "Invalid topic. Maximum $EXPECTED_PARTS_COUNT parts are expected." }
             val matcher = compiled.matcher(rawTopic)
             if (!matcher.matches()) {
                 error("Topic format '$rawTopic' does not match the expected pattern $PATTERN")
@@ -87,10 +87,13 @@ class Topic private constructor(val kind: Kind, val namespace: Namespace, val na
 
         fun fullRawName(protocol: Name, namespace: Namespace, name: Name): Name = Name("${protocol.value}://${namespace.tenant.value}/${namespace.name.value}/${name.value}")
 
+        /** The persistent topic [name] in [namespace]. */
         fun persistent(name: Name, namespace: Namespace = Namespace.default): Topic = of(Kind.Persistent, namespace, name)
 
+        /** The non-persistent topic [name] in [namespace]. */
         fun nonPersistent(name: Name, namespace: Namespace = Namespace.default): Topic = of(Kind.NonPersistent, namespace, name)
 
+        /** The scalable topic [name] in [namespace]. */
         fun scalable(name: Name, namespace: Namespace = Namespace.default): Topic = of(Kind.Scalable, namespace, name)
     }
 

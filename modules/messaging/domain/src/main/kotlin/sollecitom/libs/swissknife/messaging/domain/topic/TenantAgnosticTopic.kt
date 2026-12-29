@@ -4,7 +4,7 @@ import sollecitom.libs.swissknife.core.domain.text.Name
 import java.util.regex.Pattern
 
 /** A topic template without a tenant. Use [withTenant] to bind it to a specific tenant. Equal when its name, namespace name and kind are. */
-class TenantAgnosticTopic(val name: Name, val namespaceName: Name, val kind: Topic.Kind) {
+class TenantAgnosticTopic private constructor(val name: Name, val namespaceName: Name, val kind: Topic.Kind) {
 
     val protocol: Name get() = kind.protocol
     val fullName: Name = fullRawName(protocol, namespaceName, name)
@@ -29,7 +29,7 @@ class TenantAgnosticTopic(val name: Name, val namespaceName: Name, val kind: Top
         /** Parses `<protocol>://<namespace>/<name>`. Refuses a protocol no known kind has, and anything else that doesn't match. */
         fun parse(rawTopic: String): TenantAgnosticTopic {
 
-            require(rawTopic.split(Topic.SEPARATOR).size <= EXPECTED_PARTS_COUNT) { "Invalid topic. Maximum $EXPECTED_PARTS_COUNT parts are expected." }
+            require(rawTopic.count { it == Topic.SEPARATOR } < EXPECTED_PARTS_COUNT) { "Invalid topic. Maximum $EXPECTED_PARTS_COUNT parts are expected." }
             val matcher = compiled.matcher(rawTopic)
             if (!matcher.matches()) {
                 error("Topic format '$rawTopic' does not match the expected pattern $PATTERN")
@@ -37,11 +37,14 @@ class TenantAgnosticTopic(val name: Name, val namespaceName: Name, val kind: Top
             val kind = Topic.Kind.withProtocol(matcher.group(1).let(::Name))
             val namespaceName = matcher.group(2).let(::Name)
             val topicName = matcher.group(3).let(::Name)
-            return TenantAgnosticTopic(topicName, namespaceName, kind)
+            return of(kind, namespaceName, topicName)
         }
 
         /** The template of the kind whose protocol is [protocol]. Refuses a protocol no known kind has. */
-        fun of(protocol: Name, namespaceName: Name, name: Name): TenantAgnosticTopic = TenantAgnosticTopic(name, namespaceName, Topic.Kind.withProtocol(protocol))
+        fun of(protocol: Name, namespaceName: Name, name: Name): TenantAgnosticTopic = of(Topic.Kind.withProtocol(protocol), namespaceName, name)
+
+        /** The template of [kind] named [name] in the namespace [namespaceName]. */
+        fun of(kind: Topic.Kind, namespaceName: Name, name: Name): TenantAgnosticTopic = TenantAgnosticTopic(name, namespaceName, kind)
 
         fun fullRawName(protocol: Name, namespace: Name, name: Name): Name = buildString {
             append(protocol.value).append("://")
@@ -49,10 +52,13 @@ class TenantAgnosticTopic(val name: Name, val namespaceName: Name, val kind: Top
             append(name.value)
         }.let(::Name)
 
-        fun persistent(namespaceName: Name, name: Name): TenantAgnosticTopic = TenantAgnosticTopic(name, namespaceName, Topic.Kind.Persistent)
+        /** The persistent template named [name] in the namespace [namespaceName]. */
+        fun persistent(namespaceName: Name, name: Name): TenantAgnosticTopic = of(Topic.Kind.Persistent, namespaceName, name)
 
-        fun nonPersistent(namespaceName: Name, name: Name): TenantAgnosticTopic = TenantAgnosticTopic(name, namespaceName, Topic.Kind.NonPersistent)
+        /** The non-persistent template named [name] in the namespace [namespaceName]. */
+        fun nonPersistent(namespaceName: Name, name: Name): TenantAgnosticTopic = of(Topic.Kind.NonPersistent, namespaceName, name)
 
-        fun scalable(namespaceName: Name, name: Name): TenantAgnosticTopic = TenantAgnosticTopic(name, namespaceName, Topic.Kind.Scalable)
+        /** The scalable template named [name] in the namespace [namespaceName]. */
+        fun scalable(namespaceName: Name, name: Name): TenantAgnosticTopic = of(Topic.Kind.Scalable, namespaceName, name)
     }
 }
