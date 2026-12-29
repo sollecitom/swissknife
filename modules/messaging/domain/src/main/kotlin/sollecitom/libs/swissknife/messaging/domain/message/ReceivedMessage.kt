@@ -23,10 +23,16 @@ import kotlin.time.Instant
 interface ReceivedMessage<out VALUE> : Message<VALUE>, Comparable<ReceivedMessage<*>> {
 
     val id: Message.Id
+
+    /** When the producer published the message, by the producer's clock. */
     val publishedAt: Instant
     val producerName: Name
     val topic: Topic get() = id.topic
 
+    /** Where the messaging system's log appended the message, by the log's own clock, or null when the log doesn't record it. */
+    val logEntry: LogEntry? get() = null
+
+    /** Acknowledges this message. Depending on the messaging system, it may also acknowledge earlier messages received from the same topic, so acknowledge a message only once you're done with every earlier one. */
     suspend fun acknowledge()
 
     override fun compareTo(other: ReceivedMessage<*>) = id.compareTo(other.id)

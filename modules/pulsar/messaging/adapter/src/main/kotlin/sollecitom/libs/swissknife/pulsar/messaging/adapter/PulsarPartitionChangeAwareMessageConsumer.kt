@@ -3,7 +3,8 @@ package sollecitom.libs.swissknife.pulsar.messaging.adapter
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
 import org.apache.pulsar.client.api.*
-import sollecitom.libs.swissknife.core.domain.position.Index
+import sollecitom.libs.swissknife.messaging.domain.partitioning.TopicPartition
+import sollecitom.libs.swissknife.pulsar.messaging.adapter.protocol.asTopicWithoutPartition
 import sollecitom.libs.swissknife.logger.core.loggable.Loggable
 import sollecitom.libs.swissknife.messaging.domain.message.consumer.MessageConsumer
 import sollecitom.libs.swissknife.messaging.domain.message.consumer.PartitionAssignmentChangesAwareMessageConsumer
@@ -33,13 +34,15 @@ private class PulsarPartitionChangeAwareMessageConsumer<out VALUE>(override val 
 
         val changes = MutableSharedFlow<PartitionAssignmentChange>(extraBufferCapacity = Int.MAX_VALUE)
 
-        override fun becameActive(consumer: Consumer<*>, partitionId: Int) = emit(change = PartitionAssigned(partitionId.let(::Index), consumer.topic, consumer.consumerName))
+        override fun becameActive(consumer: Consumer<*>, partitionId: Int) = emit(change = PartitionAssigned(consumer.topicPartition(partitionId), consumer.consumerName))
 
-        override fun becameInactive(consumer: Consumer<*>, partitionId: Int) = emit(change = PartitionUnassigned(partitionId.let(::Index), consumer.topic, consumer.consumerName))
+        override fun becameInactive(consumer: Consumer<*>, partitionId: Int) = emit(change = PartitionUnassigned(consumer.topicPartition(partitionId), consumer.consumerName))
+
+        private fun Consumer<*>.topicPartition(partitionId: Int) = TopicPartition(topic.asTopicWithoutPartition(), Topic.Partition.of(partitionId.toLong()))
 
         private fun emit(change: PartitionAssignmentChange) {
 
-            logger.debug { "Partition with index ${change.topicPartition.partition.value} on topic '${change.topicPartition.topic}' was ${if (change is PartitionAssigned) "assigned to" else "unassigned from"} consumer '${change.consumerName}'" }
+            logger.debug { "Partition ${change.topicPartition.partition.id} of topic '${change.topicPartition.topic}' was ${if (change is PartitionAssigned) "assigned to" else "unassigned from"} consumer '${change.consumerName}'" }
             changes.tryEmit(change)
         }
 

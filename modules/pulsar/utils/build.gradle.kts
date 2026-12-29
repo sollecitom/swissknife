@@ -23,6 +23,7 @@ dependencies {
     implementation(projects.loggerCore)
 
     testImplementation(projects.coreTestUtils)
+    testImplementation(projects.kotlinExtensions)
     testImplementation(projects.pulsarTestUtils)
     testImplementation(projects.loggerTestUtils)
 }

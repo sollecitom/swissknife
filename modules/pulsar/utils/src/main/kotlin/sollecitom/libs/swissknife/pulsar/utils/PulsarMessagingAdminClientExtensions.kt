@@ -11,16 +11,19 @@ fun PulsarAdmin.ensureTenantAndNamespaceExistForTopic(topic: Topic, allowTopicCr
     ensureTenantAndNamespaceExist(tenant = topic.namespace.tenant.value, namespace = topic.namespace.name.value, allowTopicCreation = allowTopicCreation, isAllowAutoUpdateSchema = isAllowAutoUpdateSchema, schemaValidationEnforced = schemaValidationEnforced, schemaCompatibilityStrategy = schemaCompatibilityStrategy)
 }
 
+/** Ensures [topic] exists with its tenant and namespace. Refuses, before contacting the broker, a kind of topic this client can't address. */
 fun PulsarAdmin.ensureTopicExists(topic: Topic, partitionsCount: Int = 1, allowTopicCreation: Boolean = false, isAllowAutoUpdateSchema: Boolean = false, schemaValidationEnforced: Boolean = true, schemaCompatibilityStrategy: SchemaCompatibilityStrategy = SchemaCompatibilityStrategy.BACKWARD_TRANSITIVE) {
 
+    val topicName = topic.clientTopicName()
     ensureTenantAndNamespaceExistForTopic(topic = topic, allowTopicCreation = allowTopicCreation, isAllowAutoUpdateSchema = isAllowAutoUpdateSchema, schemaValidationEnforced = schemaValidationEnforced, schemaCompatibilityStrategy = schemaCompatibilityStrategy)
-    ensureTopicExists(fullyQualifiedTopic = topic.fullName.value, partitionsCount = partitionsCount)
+    ensureTopicExists(fullyQualifiedTopic = topicName, partitionsCount = partitionsCount)
 }
 
-/** Ensures a topic exists with its tenant, namespace, and Avro schema all provisioned. */
+/** Ensures a topic exists with its tenant, namespace, and Avro schema all provisioned. Refuses, before contacting the broker, a kind of topic this client can't address. */
 fun PulsarAdmin.ensureTopicExistsWithSchema(topic: Topic, schema: Schema, partitionsCount: Int = 1, allowTopicCreation: Boolean = false, isAllowAutoUpdateSchema: Boolean = false, schemaValidationEnforced: Boolean = true, schemaCompatibilityStrategy: SchemaCompatibilityStrategy = SchemaCompatibilityStrategy.BACKWARD_TRANSITIVE) {
 
+    val topicName = topic.clientTopicName()
     ensureTopicExists(topic = topic, partitionsCount = partitionsCount, allowTopicCreation = allowTopicCreation, isAllowAutoUpdateSchema = isAllowAutoUpdateSchema, schemaValidationEnforced = schemaValidationEnforced, schemaCompatibilityStrategy = schemaCompatibilityStrategy)
-    registerSchema(fullyQualifiedTopic = topic.fullName.value, schema = schema)
+    registerSchema(fullyQualifiedTopic = topicName, schema = schema)
 }
 

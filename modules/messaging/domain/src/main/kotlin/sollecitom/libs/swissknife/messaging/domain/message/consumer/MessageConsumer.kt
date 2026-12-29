@@ -10,7 +10,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.isActive
 
-/** Consumes messages from one or more topics. Call [receive] to get the next message. */
+/** Consumes messages from one or more topics. Call [receive] to get the next message. Acknowledging a received message may also acknowledge earlier messages from the same topic (see [ReceivedMessage.acknowledge]). */
 interface MessageConsumer<out VALUE> : Startable, Stoppable, AutoCloseable {
 
     val name: Name
