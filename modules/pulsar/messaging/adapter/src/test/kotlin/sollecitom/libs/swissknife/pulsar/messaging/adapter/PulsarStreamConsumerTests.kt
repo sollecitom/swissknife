@@ -593,9 +593,10 @@ class PulsarStreamConsumerTests : Generators by Generators.from() {
 
     // Acknowledges each message whose value is at most what [upTo] says when it arrives; one above it is kept unacknowledged.
     private suspend fun collectAcknowledging(consumer: MessageConsumer<Int>, into: MutableList<Int>, upTo: () -> Int = { Int.MAX_VALUE }) {
-        suspendCatchingFailures {
+        // receive() fails once the consumer is stopped, which ends the collection.
+        val _ = suspendCatchingFailures {
             while (true) consumer.receive().also { into += it.value }.let { message -> if (message.value <= upTo()) message.acknowledge() }
-        }.getOrElse { /* receive() fails once the consumer is stopped, which ends the collection */ }
+        }
     }
 
     // The messages of [subscription] the broker holds unacknowledged, so a test can wait until acknowledgements have gone out.
