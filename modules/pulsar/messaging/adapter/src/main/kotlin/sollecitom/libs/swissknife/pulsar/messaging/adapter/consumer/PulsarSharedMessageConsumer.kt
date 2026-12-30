@@ -115,7 +115,7 @@ internal class PulsarSharedMessageConsumer<RAW, DECODED : Any, VALUE>(
     private fun closeFailed(failure: Throwable) {
 
         closedWith = failure
-        health.closed(failure.message ?: failure::class.java.name)
+        health.closed(OutsideText.forLogs(failure.message ?: failure::class.java.name))
         logger.error(failure) { "Pulsar shared consumer '${name.value}' closes: ${failure.message}" }
         scope.cancel()
         streams.forEach { it.closeWithoutWaiting() }

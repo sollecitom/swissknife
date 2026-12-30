@@ -26,7 +26,7 @@ import org.apache.avro.Schema as AvroSchema
  * An ordered consumer of Avro values on [topics], one Stream consumer per topic, receiving under `Schema.autoConsume()`: Pulsar decodes each message with its writer's schema, and
  * [read] maps the message's bytes, given that writer schema, to a value when the value is first read. Undecodable messages are skipped, and anything that could decode later is
  * retried in place, under [options]. [customize] runs after the adapter's own settings. Refuses a topic of a kind this client can't address, and a client built without a
- * message size limit, as producers do: the consumer's memory bound assumes it.
+ * message size limit, as producers do: it's one term of the consumer's memory bound, with the broker's limit.
  */
 fun <VALUE> PulsarClient.newAvroMessageConsumer(topics: Set<Topic>, consumerName: Name, subscriptionName: Name, read: (bytes: ByteArray, writerSchema: AvroSchema) -> VALUE, options: PulsarStreamConsumerOptions = PulsarStreamConsumerOptions(), customize: StreamConsumerBuilder<GenericRecord>.() -> StreamConsumerBuilder<GenericRecord> = { defaultConsumerCustomization() }): ReadinessAwareMessageConsumer<VALUE> {
 
