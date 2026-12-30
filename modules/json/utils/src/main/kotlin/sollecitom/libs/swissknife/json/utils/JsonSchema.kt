@@ -91,8 +91,9 @@ data class JsonSchema(internal val value: Schema, internal val source: JSONObjec
         /**
          * How deeply objects and arrays may nest in JSON this validates. Validation recurses with the JSON's depth wherever the schema applies to nested values (a schema referring to itself does at every level),
          * several frames a level, so JSON parsing's own limit of 512 is too deep for a request thread's stack; a stack overflow while reading a request halts the process.
+         * On a 512 KiB stack, validation against a self-referring schema overflowed at about 100 levels, less after an earlier overflow, so the cap leaves room for the request path's own frames and for the JIT's state; the deepest nesting a schema in the workspace allows is 12.
          */
-        const val MAX_VALIDATED_NESTING_DEPTH = 64
+        const val MAX_VALIDATED_NESTING_DEPTH = 32
         const val ITEMS_PATH_SEGMENT = "[]"
         private const val OBJECT_TYPE = "object"
     }
