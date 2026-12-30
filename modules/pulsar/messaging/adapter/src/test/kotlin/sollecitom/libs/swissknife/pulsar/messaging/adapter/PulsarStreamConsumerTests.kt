@@ -320,7 +320,7 @@ class PulsarStreamConsumerTests : Generators by Generators.from() {
     }
 
     @Test
-    fun `a split mid-stream: the parent is drained before its children, and each child comes in full order`() = test(timeout = 180.seconds) {
+    fun `a split mid-stream drains the parent before its children, and each child comes in full order`() = test(timeout = 180.seconds) {
 
         val topic = newTopic()
         val producer = client.newMessageProducer(Name.random(), topic, Schema.string())
@@ -346,7 +346,7 @@ class PulsarStreamConsumerTests : Generators by Generators.from() {
     }
 
     @Test
-    fun `a skip as a segment's last message, then a split: the children start only once the skip is acknowledged`() = test(timeout = 180.seconds) {
+    fun `after a skip as a segment's last message and a split, the children start only once the skip is acknowledged`() = test(timeout = 180.seconds) {
 
         val topic = newTopic()
         produce(topic, json(1))

@@ -90,7 +90,7 @@ class PulsarPartitionAssignmentAwareConsumerTests {
 
         assertThat(unassignedWhileHeld).isEmpty()
         assertThat(first.messagesAfter("U$moved").map { it.first }).doesNotContain(moved)
-        assertThat(secondReceived.map { it.id.partition.id }.toSet()).containsOnly(moved)
+        assertThat(secondReceived.map { it.id.partition?.id }.toSet()).containsOnly(moved)
         second.assertAssignedBeforeItsMessages(moved)
     }
 
@@ -209,7 +209,7 @@ class PulsarPartitionAssignmentAwareConsumerTests {
 
     private class Watched(private val consumer: ReadinessAwarePartitionAssignmentAwareMessageConsumer<String>, private val log: MutableList<String>) {
 
-        suspend fun receive(): ReceivedMessage<String> = consumer.receive().also { log += "M${it.id.partition.id}:${it.value}" }
+        suspend fun receive(): ReceivedMessage<String> = consumer.receive().also { log += "M${it.id.partition?.id}:${it.value}" }
 
         suspend fun receiveAndAcknowledge(): ReceivedMessage<String> = receive().also { it.acknowledge() }
 

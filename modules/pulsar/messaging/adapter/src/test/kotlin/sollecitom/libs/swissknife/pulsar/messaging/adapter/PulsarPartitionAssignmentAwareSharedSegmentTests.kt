@@ -4,9 +4,10 @@ import assertk.all
 import assertk.assertThat
 import assertk.assertions.contains
 import assertk.assertions.isInstanceOf
+import assertk.assertions.isNotNull
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import org.apache.pulsar.client.api.v5.schema.Schema
 import org.junit.jupiter.api.AfterAll
 import org.junit.jupiter.api.Test
@@ -35,25 +36,26 @@ class PulsarPartitionAssignmentAwareSharedSegmentTests {
     @Test
     fun `a consumer given only a share of a segment closes and fails readiness, naming the segment and the settings`() = test(timeout = 120.seconds) {
 
-        val topic = Topic.scalable(Name(newName()), Topic.Namespace(Name(newName()), Name(newName()))).also { admin.ensureTopicExists(it, segmentsCount = 1) }
+        val topic = Topic.scalable(Name(newName()), Topic.Namespace(Name(newName()), Name(newName()))).also { admin.ensureTopicExists(it, segmentsCount = 1, isAllowAutoUpdateSchema = true) }
         val subscription = Name(newName())
         val first = client.newPartitionAssignmentAwareMessageConsumer(setOf(topic), consumerName = Name("b-${newName()}"), subscriptionName = subscription, schema = Schema.string())
         val second = client.newPartitionAssignmentAwareMessageConsumer(setOf(topic), consumerName = Name("a-${newName()}"), subscriptionName = subscription, schema = Schema.string())
         first.start()
         second.start()
 
-        val readiness = withTimeout(60.seconds) {
-            var result = first.check()
-            while (result is ReadinessCheckResult.Passed) {
+        val failed = withTimeoutOrNull(60.seconds) {
+            var failing = listOf(first, second).firstOrNull { it.check() is ReadinessCheckResult.Failed }
+            while (failing == null) {
                 delay(500)
-                result = first.check()
+                failing = listOf(first, second).firstOrNull { it.check() is ReadinessCheckResult.Failed }
             }
-            result
+            failing.check()
         }
+        val layout = "segments ${admin.scalableTopics().getMetadata(topic.fullName.value).segments.values.map { "${it.segmentId}: buckets split at ${it.entryBucketSplits}" }}, subscription ${admin.scalableTopics().getStats(topic.fullName.value).subscriptions}"
         first.stop()
         second.stop()
 
-        assertThat(readiness).isInstanceOf<ReadinessCheckResult.Failed>().transform { it.reason }.all {
+        assertThat(failed, "the first consumer to fail readiness, with $layout").isNotNull().isInstanceOf<ReadinessCheckResult.Failed>().transform { it.reason }.all {
             contains("segment 0")
             contains("scalableTopicEntryBucketBudget=1")
         }
