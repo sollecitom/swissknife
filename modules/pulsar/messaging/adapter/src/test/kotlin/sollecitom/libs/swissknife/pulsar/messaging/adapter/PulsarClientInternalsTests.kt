@@ -1,0 +1,5 @@
+package sollecitom.libs.swissknife.pulsar.messaging.adapter
+
+import sollecitom.libs.swissknife.pulsar.test.utils.PulsarClientInternalsSpecification
+
+class PulsarClientInternalsTests : PulsarClientInternalsSpecification

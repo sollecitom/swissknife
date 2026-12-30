@@ -23,38 +23,23 @@ class TenantAgnosticTopicTests {
     inner class Creation {
 
         @Test
-        fun `creating a persistent tenant-agnostic topic`() {
+        fun `creating a scalable tenant-agnostic topic`() {
 
-            val topic = TenantAgnosticTopic.persistent(Name("my-namespace"), Name("my-topic"))
+            val topic = TenantAgnosticTopic.scalable(Name("my-namespace"), Name("my-topic"))
 
-            assertThat(topic.kind).isEqualTo(Topic.Kind.Persistent)
+            assertThat(topic.kind).isEqualTo(Topic.Kind.Scalable)
             assertThat(topic.name).isEqualTo(Name("my-topic"))
             assertThat(topic.namespaceName).isEqualTo(Name("my-namespace"))
         }
 
         @Test
-        fun `creating a non-persistent tenant-agnostic topic`() {
+        fun `full name of a scalable tenant-agnostic topic`() {
 
-            val topic = TenantAgnosticTopic.nonPersistent(Name("my-namespace"), Name("my-topic"))
+            val topic = TenantAgnosticTopic.scalable(Name("ns1"), Name("events"))
 
-            assertThat(topic.kind).isEqualTo(Topic.Kind.NonPersistent)
+            assertThat(topic.fullName.value).isEqualTo("topic://ns1/events")
         }
 
-        @Test
-        fun `full name of a persistent tenant-agnostic topic`() {
-
-            val topic = TenantAgnosticTopic.persistent(Name("ns1"), Name("events"))
-
-            assertThat(topic.fullName.value).isEqualTo("persistent://ns1/events")
-        }
-
-        @Test
-        fun `full name of a non-persistent tenant-agnostic topic`() {
-
-            val topic = TenantAgnosticTopic.nonPersistent(Name("ns1"), Name("events"))
-
-            assertThat(topic.fullName.value).isEqualTo("non-persistent://ns1/events")
-        }
     }
 
     @Nested
@@ -62,29 +47,18 @@ class TenantAgnosticTopicTests {
     inner class WithTenant {
 
         @Test
-        fun `adding a tenant to a persistent topic`() {
+        fun `adding a tenant to a scalable topic keeps its parts`() {
 
-            val agnosticTopic = TenantAgnosticTopic.persistent(Name("ns1"), Name("orders"))
+            val agnosticTopic = TenantAgnosticTopic.scalable(Name("ns1"), Name("orders"))
             val tenant = Name("tenant-a")
 
             val topic = agnosticTopic.withTenant(tenant)
 
-            assertThat(topic.kind).isEqualTo(Topic.Kind.Persistent)
+            assertThat(topic.kind).isEqualTo(Topic.Kind.Scalable)
             assertThat(topic.name).isEqualTo(Name("orders"))
             assertThat(topic.namespace).isNotNull()
             assertThat(topic.namespace.tenant).isEqualTo(tenant)
             assertThat(topic.namespace.name).isEqualTo(Name("ns1"))
-        }
-
-        @Test
-        fun `adding a tenant to a non-persistent topic`() {
-
-            val agnosticTopic = TenantAgnosticTopic.nonPersistent(Name("ns1"), Name("orders"))
-            val tenant = Name("tenant-b")
-
-            val topic = agnosticTopic.withTenant(tenant)
-
-            assertThat(topic.kind).isEqualTo(Topic.Kind.NonPersistent)
         }
 
         @Test
@@ -109,31 +83,21 @@ class TenantAgnosticTopicTests {
     inner class Parsing {
 
         @Test
-        fun `parsing a valid persistent tenant-agnostic topic`() {
+        fun `parsing a valid scalable tenant-agnostic topic`() {
 
-            val rawTopic = "persistent://my-namespace/my-topic"
+            val rawTopic = "topic://my-namespace/my-topic"
 
             val topic = TenantAgnosticTopic.parse(rawTopic)
 
-            assertThat(topic.kind).isEqualTo(Topic.Kind.Persistent)
+            assertThat(topic.kind).isEqualTo(Topic.Kind.Scalable)
             assertThat(topic.namespaceName).isEqualTo(Name("my-namespace"))
             assertThat(topic.name).isEqualTo(Name("my-topic"))
         }
 
         @Test
-        fun `parsing a valid non-persistent tenant-agnostic topic`() {
-
-            val rawTopic = "non-persistent://my-namespace/my-topic"
-
-            val topic = TenantAgnosticTopic.parse(rawTopic)
-
-            assertThat(topic.kind).isEqualTo(Topic.Kind.NonPersistent)
-        }
-
-        @Test
         fun `parsing a tenant-agnostic topic with underscores in its namespace and name`() {
 
-            val rawTopic = "persistent://my_namespace/my_topic"
+            val rawTopic = "topic://my_namespace/my_topic"
 
             val topic = TenantAgnosticTopic.parse(rawTopic)
 
@@ -152,7 +116,7 @@ class TenantAgnosticTopicTests {
         @Test
         fun `parsing with too many parts`() {
 
-            val result = runCatching { TenantAgnosticTopic.parse("persistent://a/b/c/d/e") }
+            val result = runCatching { TenantAgnosticTopic.parse("topic://a/b/c/d/e") }
 
             assertThat(result).isFailure().isInstanceOf<IllegalArgumentException>()
         }
@@ -167,7 +131,7 @@ class TenantAgnosticTopicTests {
 
             Topic.reservedSequences.forEach { reserved ->
                 val partsAndTemplates = mapOf(
-                    "namespace" to { TenantAgnosticTopic.persistent(Name("a${reserved}b"), Name("orders")) },
+                    "namespace" to { TenantAgnosticTopic.scalable(Name("a${reserved}b"), Name("orders")) },
                     "name" to { TenantAgnosticTopic.scalable(Name("namespace"), Name("a${reserved}b")) },
                 )
                 partsAndTemplates.forEach { (part, template) ->
@@ -185,7 +149,7 @@ class TenantAgnosticTopicTests {
         @Test
         fun `binding a template to a tenant containing a reserved sequence is refused`() {
 
-            val result = catchingFailures { TenantAgnosticTopic.persistent(Name("namespace"), Name("orders")).withTenant(Name("a-:ID:b")) }
+            val result = catchingFailures { TenantAgnosticTopic.scalable(Name("namespace"), Name("orders")).withTenant(Name("a-:ID:b")) }
 
             assertThat(result).isFailure().isInstanceOf<IllegalArgumentException>()
         }
@@ -198,10 +162,10 @@ class TenantAgnosticTopicTests {
         @Test
         fun `templates are equal when their kind, namespace name and name are`() {
 
-            assertThat(TenantAgnosticTopic.persistent(Name("ns1"), Name("orders"))).isEqualTo(TenantAgnosticTopic.of(Topic.Kind.Persistent, Name("ns1"), Name("orders")))
-            assertThat(TenantAgnosticTopic.persistent(Name("ns1"), Name("orders")).hashCode()).isEqualTo(TenantAgnosticTopic.of(Topic.Kind.Persistent, Name("ns1"), Name("orders")).hashCode())
-            assertThat(TenantAgnosticTopic.persistent(Name("ns1"), Name("orders"))).isNotEqualTo(TenantAgnosticTopic.scalable(Name("ns1"), Name("orders")))
-            assertThat(TenantAgnosticTopic.persistent(Name("ns1"), Name("orders"))).isNotEqualTo(TenantAgnosticTopic.persistent(Name("ns2"), Name("orders")))
+            assertThat(TenantAgnosticTopic.scalable(Name("ns1"), Name("orders"))).isEqualTo(TenantAgnosticTopic.of(Topic.Kind.Scalable, Name("ns1"), Name("orders")))
+            assertThat(TenantAgnosticTopic.scalable(Name("ns1"), Name("orders")).hashCode()).isEqualTo(TenantAgnosticTopic.of(Topic.Kind.Scalable, Name("ns1"), Name("orders")).hashCode())
+            assertThat(TenantAgnosticTopic.scalable(Name("ns1"), Name("orders"))).isNotEqualTo(TenantAgnosticTopic.scalable(Name("ns1"), Name("orders")))
+            assertThat(TenantAgnosticTopic.scalable(Name("ns1"), Name("orders"))).isNotEqualTo(TenantAgnosticTopic.scalable(Name("ns2"), Name("orders")))
         }
     }
 }

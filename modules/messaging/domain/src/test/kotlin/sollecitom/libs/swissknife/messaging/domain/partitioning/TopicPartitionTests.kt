@@ -13,7 +13,7 @@ import org.junit.jupiter.api.TestInstance.Lifecycle.PER_CLASS
 @TestInstance(PER_CLASS)
 class TopicPartitionTests {
 
-    private val topic = Topic.persistent(Name("orders"))
+    private val topic = Topic.scalable(Name("orders"))
 
     @Nested
     @TestInstance(PER_CLASS)
@@ -31,10 +31,10 @@ class TopicPartitionTests {
         @Test
         fun `topic partitions are equal when their topic and partition are`() {
 
-            assertThat(TopicPartition(topic, Topic.Partition.of(1))).isEqualTo(TopicPartition(Topic.persistent(Name("orders")), Topic.Partition.of(1)))
-            assertThat(TopicPartition(topic, Topic.Partition.of(1)).hashCode()).isEqualTo(TopicPartition(Topic.persistent(Name("orders")), Topic.Partition.of(1)).hashCode())
+            assertThat(TopicPartition(topic, Topic.Partition.of(1))).isEqualTo(TopicPartition(Topic.scalable(Name("orders")), Topic.Partition.of(1)))
+            assertThat(TopicPartition(topic, Topic.Partition.of(1)).hashCode()).isEqualTo(TopicPartition(Topic.scalable(Name("orders")), Topic.Partition.of(1)).hashCode())
             assertThat(TopicPartition(topic, Topic.Partition.of(1))).isNotEqualTo(TopicPartition(topic, Topic.Partition.of(2)))
-            assertThat(TopicPartition(topic, Topic.Partition.of(1))).isNotEqualTo(TopicPartition(Topic.persistent(Name("payments")), Topic.Partition.of(1)))
+            assertThat(TopicPartition(topic, Topic.Partition.of(1))).isNotEqualTo(TopicPartition(Topic.scalable(Name("payments")), Topic.Partition.of(1)))
         }
     }
 

@@ -57,12 +57,6 @@ class TenantAgnosticTopic private constructor(val name: Name, val namespaceName:
             append(name.value)
         }.let(::Name)
 
-        /** The persistent template named [name] in the namespace [namespaceName]. Refuses a namespace or name containing `-:TOPIC:` or `-:ID:`. */
-        fun persistent(namespaceName: Name, name: Name): TenantAgnosticTopic = of(Topic.Kind.Persistent, namespaceName, name)
-
-        /** The non-persistent template named [name] in the namespace [namespaceName]. Refuses a namespace or name containing `-:TOPIC:` or `-:ID:`. */
-        fun nonPersistent(namespaceName: Name, name: Name): TenantAgnosticTopic = of(Topic.Kind.NonPersistent, namespaceName, name)
-
         /** The scalable template named [name] in the namespace [namespaceName]. Refuses a namespace or name containing `-:TOPIC:` or `-:ID:`. */
         fun scalable(namespaceName: Name, name: Name): TenantAgnosticTopic = of(Topic.Kind.Scalable, namespaceName, name)
     }

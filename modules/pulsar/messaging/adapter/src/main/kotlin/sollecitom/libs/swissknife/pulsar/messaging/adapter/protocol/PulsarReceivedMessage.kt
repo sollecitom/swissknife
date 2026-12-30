@@ -1,38 +1,38 @@
 package sollecitom.libs.swissknife.pulsar.messaging.adapter.protocol
 
+import org.apache.pulsar.client.api.v5.Message
 import sollecitom.libs.swissknife.core.domain.text.Name
-import sollecitom.libs.swissknife.kotlin.extensions.async.await
 import sollecitom.libs.swissknife.messaging.domain.message.LogEntry
-import sollecitom.libs.swissknife.messaging.domain.message.Message.Id
 import sollecitom.libs.swissknife.messaging.domain.message.ReceivedMessage
+import sollecitom.libs.swissknife.pulsar.messaging.adapter.protocol.ids.PulsarMessageId
 import kotlin.time.Instant
-import org.apache.pulsar.client.api.Consumer
-import org.apache.pulsar.client.api.Message
-import org.apache.pulsar.client.api.MessageIdAdv as PulsarMessageIdAdv
+import kotlin.time.toKotlinInstant
+import sollecitom.libs.swissknife.messaging.domain.message.Message as DomainMessage
 
-internal class PulsarReceivedMessage<out VALUE>(private val delegate: Message<VALUE>, private val consumer: Consumer<VALUE>) : ReceivedMessage<VALUE> {
+/**
+ * A message `receive()` handed over: decoded, with readable lineage. Its [value] is mapped from the decoded form when first read, so a mapping failure, a bug or a schema not
+ * yet understood, surfaces there, to be retried in place, and never as a decoding failure.
+ */
+internal class PulsarReceivedMessage<RAW, DECODED, out VALUE>(
+    override val id: PulsarMessageId,
+    private val message: Message<RAW>,
+    private val decoded: DECODED,
+    private val read: (Message<RAW>, DECODED) -> VALUE,
+    override val context: DomainMessage.Context,
+    override val logEntry: LogEntry?,
+    private val acknowledgement: suspend () -> Unit,
+) : ReceivedMessage<VALUE> {
 
-    override val id: Id by lazy { (delegate.messageId as PulsarMessageIdAdv).adapted(topic = delegate.topicName.asTopicWithoutPartition()) }
-    override val key: String? get() = delegate.key
-    override val rawData: ByteArray get() = delegate.data
-    override val value: VALUE get() = delegate.value
-    override val publishedAt: Instant by lazy { Instant.fromEpochMilliseconds(delegate.publishTime) }
-    override val properties by lazy { ProtocolProperties.removeFrom(delegate.properties) }
-    override val context by lazy { MessageContextPropertiesSerde.deserialize(delegate.properties) }
-    override val producerName by lazy { Name(delegate.producerName) }
-    override val logEntry by lazy { delegate.logEntry() }
+    override val key: String? get() = message.key().orElse(null)
+    override val rawData: ByteArray get() = message.data()
+    override val value: VALUE by lazy { read(message, decoded) }
+    override val publishedAt: Instant by lazy { message.publishTime().toKotlinInstant() }
+    override val properties by lazy { ProtocolProperties.removeFrom(message.properties()) }
 
-    override suspend fun acknowledge() = consumer.acknowledgeAsync(delegate).await()
+    // Every Pulsar message carries one, since producer_name is a required field of its metadata, so a missing one is loud.
+    override val producerName by lazy { Name(message.producerName().orElseThrow { IllegalStateException("Pulsar delivered message $id with no producer name, a required field of its metadata") }) }
+
+    override suspend fun acknowledge() = acknowledgement()
+
+    override fun toString() = "PulsarReceivedMessage(id: $id)"
 }
-
-/** The broker-entry metadata (PIP-70) the broker stamped on this message, in the log of its (partition) topic, or null when the broker stamps none. */
-private fun Message<*>.logEntry(): LogEntry? {
-
-    val index = index.orElse(null)
-    val appendedAt = brokerPublishTime.orElse(null)?.let(Instant::fromEpochMilliseconds)
-    if (index == null && appendedAt == null) return null
-    return LogEntry.of(log = Name(topicName), index = index, appendedAt = appendedAt)
-}
-
-context(consumer: Consumer<VALUE>)
-internal fun <VALUE> Message<VALUE>.toReceivedMessage(): ReceivedMessage<VALUE> = PulsarReceivedMessage(this, consumer)

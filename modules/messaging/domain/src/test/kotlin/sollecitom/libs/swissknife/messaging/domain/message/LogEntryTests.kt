@@ -16,7 +16,7 @@ import kotlin.time.Instant
 @TestInstance(PER_CLASS)
 class LogEntryTests {
 
-    private val log = Name("persistent://tenant/namespace/orders-partition-0")
+    private val log = Name("segment://tenant/namespace/orders/0")
     private val appendedAt = Instant.fromEpochMilliseconds(1_000)
 
     @Test
@@ -58,6 +58,6 @@ class LogEntryTests {
         assertThat(LogEntry.of(log, 1, appendedAt)).isEqualTo(LogEntry.of(Name(log.value), 1, appendedAt))
         assertThat(LogEntry.of(log, 1, appendedAt).hashCode()).isEqualTo(LogEntry.of(Name(log.value), 1, appendedAt).hashCode())
         assertThat(LogEntry.of(log, 1, appendedAt)).isNotEqualTo(LogEntry.of(log, 2, appendedAt))
-        assertThat(LogEntry.of(log, 1, appendedAt)).isNotEqualTo(LogEntry.of(Name("persistent://tenant/namespace/orders-partition-1"), 1, appendedAt))
+        assertThat(LogEntry.of(log, 1, appendedAt)).isNotEqualTo(LogEntry.of(Name("segment://tenant/namespace/orders/1"), 1, appendedAt))
     }
 }

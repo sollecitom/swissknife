@@ -11,12 +11,13 @@ import sollecitom.libs.swissknife.messaging.domain.message.converter.MessageConv
 import sollecitom.libs.swissknife.messaging.domain.topic.Topic
 import sollecitom.libs.swissknife.pulsar.messaging.adapter.configuration.defaultConsumerCustomization
 import sollecitom.libs.swissknife.pulsar.messaging.adapter.configuration.defaultProducerCustomization
-import org.apache.pulsar.client.api.ConsumerBuilder
-import org.apache.pulsar.client.api.ProducerBuilder
-import org.apache.pulsar.client.api.PulsarClient
+import org.apache.pulsar.client.api.v5.ProducerBuilder
+import org.apache.pulsar.client.api.v5.PulsarClient
+import org.apache.pulsar.client.api.v5.StreamConsumerBuilder
+import org.apache.pulsar.client.api.v5.schema.GenericRecord
 
 context(randomGenerator: RandomGenerator)
-fun <EVENT : Event> PulsarClient.messages(serde: AvroSerde<EVENT>, topic: Topic, messageConverter: MessageConverter<EVENT>, groupName: Name = Name.random(), nodeName: Name = Name.random(), customizeConsumer: ConsumerBuilder<EVENT>.() -> ConsumerBuilder<EVENT> = { defaultConsumerCustomization() }, customizeProducer: ProducerBuilder<EVENT>.() -> ProducerBuilder<EVENT> = { defaultProducerCustomization() }): Messages<EVENT, EVENT> {
+fun <EVENT : Event> PulsarClient.messages(serde: AvroSerde<EVENT>, topic: Topic, messageConverter: MessageConverter<EVENT>, groupName: Name = Name.random(), nodeName: Name = Name.random(), customizeConsumer: StreamConsumerBuilder<GenericRecord>.() -> StreamConsumerBuilder<GenericRecord> = { defaultConsumerCustomization() }, customizeProducer: ProducerBuilder<EVENT>.() -> ProducerBuilder<EVENT> = { defaultProducerCustomization() }): Messages<EVENT, EVENT> {
 
     val consumer = newMessageConsumer(serde = serde, topic = topic, groupName = groupName, nodeName = nodeName, customizeConsumer)
     val producer = newMessageProducer(serde = serde, topic = topic, groupName = groupName, nodeName = nodeName, customizeProducer)

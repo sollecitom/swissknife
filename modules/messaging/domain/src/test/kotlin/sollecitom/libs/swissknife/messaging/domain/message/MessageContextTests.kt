@@ -121,7 +121,7 @@ class MessageContextTests {
         }
     }
 
-    private val topic = Topic.persistent(Name("test-topic"))
+    private val topic = Topic.scalable(Name("test-topic"))
     private val messageId = TestMessageId("msg-1", topic)
     private val anotherMessageId = TestMessageId("msg-2", topic)
     private val yetAnotherMessageId = TestMessageId("msg-3", topic)

@@ -1,8 +1,10 @@
 package sollecitom.libs.swissknife.pulsar.messaging.adapter.protocol
 
 import sollecitom.libs.swissknife.messaging.domain.message.Message
+import sollecitom.libs.swissknife.pulsar.messaging.adapter.protocol.ids.LineageReading
 import sollecitom.libs.swissknife.pulsar.messaging.adapter.protocol.ids.SegmentPositionCodec
 
+/** Writes a message's lineage, its parent and originating IDs, as protocol properties, and reads them back. */
 internal object MessageContextPropertiesSerde {
 
     private val parentMessageIdProperty = ProtocolProperties.contextualize("MESSAGE-CONTEXT-PARENT-MESSAGE-ID")
@@ -18,10 +20,6 @@ internal object MessageContextPropertiesSerde {
         }
     }
 
-    fun deserialize(properties: Map<String, String>): Message.Context {
-
-        val parentMessageId = properties[parentMessageIdProperty]?.let(MessageIdStringSerde::deserialize)
-        val originatingMessageId = properties[originatingMessageIdProperty]?.let(MessageIdStringSerde::deserialize)
-        return Message.Context(parentMessageId = parentMessageId, originatingMessageId = originatingMessageId)
-    }
+    /** What the lineage properties among [properties] give: a readable context, or why no version can ever read them (rows L1 and L2). */
+    fun lineage(properties: Map<String, String>): LineageReading = LineageReading.of(parent = properties[parentMessageIdProperty], originating = properties[originatingMessageIdProperty])
 }

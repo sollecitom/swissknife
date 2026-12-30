@@ -49,7 +49,7 @@ class SegmentPositionCodecTests {
             val edges = listOf(
                 PulsarMessageId(topic, segment = 0, ledger = 0, entry = 0, batchIndex = -1),
                 PulsarMessageId(topic, segment = Long.MAX_VALUE, ledger = Long.MAX_VALUE, entry = Long.MAX_VALUE, batchIndex = Int.MAX_VALUE),
-                PulsarMessageId(Topic.persistent(Name("orders")), segment = 1, ledger = 2, entry = 3, batchIndex = 0),
+                PulsarMessageId(Topic.scalable(Name("orders")), segment = 1, ledger = 2, entry = 3, batchIndex = 0),
             )
 
             edges.forEach { edge -> assertThat(SegmentPositionCodec.read(SegmentPositionCodec.write(edge))).isInstanceOf<MessageIdReading.Recognised>().prop(MessageIdReading.Recognised::id).isEqualTo(edge) }

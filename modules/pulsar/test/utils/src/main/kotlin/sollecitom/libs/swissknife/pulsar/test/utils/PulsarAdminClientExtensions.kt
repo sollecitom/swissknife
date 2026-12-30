@@ -9,24 +9,13 @@ import org.apache.pulsar.common.policies.data.TenantInfo
 import org.apache.pulsar.common.policies.data.TopicType
 import org.apache.pulsar.common.schema.SchemaInfo
 import org.apache.pulsar.common.schema.SchemaType
-import org.apache.pulsar.client.api.Schema as PulsarSchema
+import org.apache.pulsar.client.api.v5.schema.Schema as PulsarSchema
 
-/** Creates a Pulsar topic with the given number of partitions. Use 0 for a non-partitioned topic. */
-fun PulsarAdmin.createTopic(fullyQualifiedTopic: String, numberOfPartitions: Int = 1) {
+/** Creates the scalable topic [fullyQualifiedTopic] (`topic://tenant/namespace/name`) with [numberOfSegments] initial segments. */
+fun PulsarAdmin.createTopic(fullyQualifiedTopic: String, numberOfSegments: Int = 1) {
 
-    require(numberOfPartitions >= 0) { "Number of partitions cannot be less than 0" }
-    when (numberOfPartitions) {
-        0 -> topics().createNonPartitionedTopic(fullyQualifiedTopic)
-        else -> updateTopicPartitions(fullyQualifiedTopic, numberOfPartitions).onFailure { topics().createPartitionedTopic(fullyQualifiedTopic, numberOfPartitions) }
-    }
-}
-
-private fun PulsarAdmin.updateTopicPartitions(fullyQualifiedTopic: String, numberOfPartitions: Int) = runCatching {
-
-    val existingMetadata = topics().getPartitionedTopicMetadata(fullyQualifiedTopic)
-    if (existingMetadata.partitions != numberOfPartitions) {
-        topics().updatePartitionedTopic(fullyQualifiedTopic, numberOfPartitions)
-    }
+    require(numberOfSegments >= 1) { "A scalable topic has at least one segment: $numberOfSegments" }
+    scalableTopics().createScalableTopic(fullyQualifiedTopic, numberOfSegments)
 }
 
 fun PulsarAdmin.createTenant(tenant: String) = tenants().createTenant(tenant, TenantInfo.builder().allowedClusters(clusters().clusters.toSet()).build())
@@ -82,9 +71,9 @@ fun PulsarAdmin.ensureNamespaceExists(tenantId: String, namespace: String): Bool
     false
 }
 
-/** Idempotently ensures a topic exists. Returns true if a new topic was created. */
-fun PulsarAdmin.ensureTopicExists(fullyQualifiedTopic: String, partitionsCount: Int = 1): Boolean = try {
-    createTopic(fullyQualifiedTopic, partitionsCount)
+/** Idempotently ensures the scalable topic exists, with [segmentsCount] initial segments if it's created. Returns true if a new topic was created. */
+fun PulsarAdmin.ensureTopicExists(fullyQualifiedTopic: String, segmentsCount: Int = 1): Boolean = try {
+    createTopic(fullyQualifiedTopic, segmentsCount)
     true
 } catch (error: PulsarAdminException.ConflictException) {
     false
@@ -93,25 +82,25 @@ fun PulsarAdmin.ensureTopicExists(fullyQualifiedTopic: String, partitionsCount: 
 /** Registers an Avro schema on a topic. Throws [PulsarIncompatibleSchemaChangeException] on compatibility violations. */
 fun PulsarAdmin.registerSchema(fullyQualifiedTopic: String, schema: Schema) = register(fullyQualifiedTopic, schema)
 
-/** Registers a Pulsar schema on a topic. Throws [PulsarIncompatibleSchemaChangeException] on compatibility violations. */
+/** Registers a Pulsar v5 schema on a topic. Throws [PulsarIncompatibleSchemaChangeException] on compatibility violations. */
 fun PulsarAdmin.registerSchema(fullyQualifiedTopic: String, schema: PulsarSchema<*>) = register(fullyQualifiedTopic, schema)
 
 /** Ensures a topic exists and registers an Avro schema on it. */
-fun PulsarAdmin.ensureSchemaOnTopic(schema: Schema, fullyQualifiedTopic: String, partitionsCount: Int = 1) {
+fun PulsarAdmin.ensureSchemaOnTopic(schema: Schema, fullyQualifiedTopic: String, segmentsCount: Int = 1) {
 
-    ensureTopicExists(fullyQualifiedTopic, partitionsCount)
+    ensureTopicExists(fullyQualifiedTopic, segmentsCount)
     registerSchema(fullyQualifiedTopic, schema)
 }
 
-fun PulsarAdmin.ensureSchemaOnTopic(schema: PulsarSchema<*>, fullyQualifiedTopic: String, partitionsCount: Int = 1) {
+fun PulsarAdmin.ensureSchemaOnTopic(schema: PulsarSchema<*>, fullyQualifiedTopic: String, segmentsCount: Int = 1) {
 
-    ensureTopicExists(fullyQualifiedTopic, partitionsCount)
+    ensureTopicExists(fullyQualifiedTopic, segmentsCount)
     registerSchema(fullyQualifiedTopic, schema)
 }
 
 private fun PulsarAdmin.register(topic: String, schema: Schema) = register(topic, schema.toPulsarSchemaInfo())
 
-private fun PulsarAdmin.register(topic: String, schema: PulsarSchema<*>) = register(topic, schema.schemaInfo)
+private fun PulsarAdmin.register(topic: String, schema: PulsarSchema<*>) = register(topic, schema.schemaInfo().let { SchemaInfo.builder().name(it.name()).type(SchemaType.valueOf(it.type().name)).schema(it.schema()).properties(it.properties()).build() })
 
 private fun PulsarAdmin.register(topic: String, schemaInfo: SchemaInfo) = try {
     schemas().createSchema(topic, schemaInfo)

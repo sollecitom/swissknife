@@ -1,0 +1,88 @@
+package sollecitom.libs.swissknife.pulsar.messaging.adapter.consumer
+
+import org.apache.pulsar.client.api.v5.PulsarClientException
+import sollecitom.libs.swissknife.messaging.domain.topic.Topic
+import sollecitom.libs.swissknife.readiness.domain.ReadinessCheckResult
+import java.util.concurrent.ConcurrentHashMap
+import kotlin.time.Duration
+import kotlin.time.TimeMark
+import kotlin.time.TimeSource
+
+/**
+ * What a consumer reports about itself: whether it's ready, and what it's retrying or warning about. Readiness fails only for what no retry can fix; everything retried stays
+ * ready, and is a line of detail. Thread-safe.
+ */
+internal class ConsumerHealth(private val consumerName: String, private val handOverLimit: Duration, private val timeSource: TimeSource = TimeSource.Monotonic) {
+
+    @Volatile private var unsupported: String? = null
+    private val subscribing = ConcurrentHashMap<Topic, SubscribeTrouble>()
+    private val decoding = ConcurrentHashMap<Topic, String>()
+    @Volatile private var logEntriesLost: String? = null
+
+    val readiness: ReadinessCheckResult
+        get() {
+            unsupported?.let { return ReadinessCheckResult.Failed(it) }
+            val refused = subscribing.values.firstNotNullOfOrNull { it.refusal } ?: return ReadinessCheckResult.Passed
+            return ReadinessCheckResult.Failed(refused)
+        }
+
+    val detail: List<String> get() = listOfNotNull(unsupported) + subscribing.values.map { it.describe() } + decoding.values + listOfNotNull(logEntriesLost)
+
+    /** The Pulsar client can't give the consumer what it needs: it fails readiness for good. */
+    fun unsupported(reason: String) {
+        unsupported = reason
+    }
+
+    /** A subscribe attempt on [topic] failed with [failure]; true when it has just passed the hand-over limit while busy, which the caller warns about once. */
+    fun subscribeFailed(topic: Topic, failure: Throwable): Boolean {
+
+        val previous = subscribing[topic]
+        val busySince = if (failure.isBusy()) previous?.busySince ?: timeSource.markNow() else null
+        val trouble = SubscribeTrouble(topic, failure, busySince, warned = busySince != null && previous?.warned == true)
+        val crossedLimit = busySince != null && busySince.elapsedNow() > handOverLimit && !trouble.warned
+        subscribing[topic] = if (crossedLimit) trouble.copyWarned() else trouble
+        return crossedLimit
+    }
+
+    fun subscribed(topic: Topic) {
+        subscribing.remove(topic)
+    }
+
+    fun decodeRetrying(topic: Topic, line: String) {
+        decoding[topic] = line
+    }
+
+    fun decodeSettled(topic: Topic) {
+        decoding.remove(topic)
+    }
+
+    fun logEntriesLost(reason: String) {
+        logEntriesLost = reason
+    }
+
+    private inner class SubscribeTrouble(val topic: Topic, val failure: Throwable, val busySince: TimeMark?, val warned: Boolean) {
+
+        // Only refusals no retry can fix fail readiness; the subscribe still retries, in case the topic is created or the setting changed.
+        val refusal: String? = when {
+            failure is PulsarClientException.NotFoundException -> "topic ${topic.fullName.value} does not exist; scalable topics must be created before use"
+            failure is PulsarClientException.AuthorizationException || failure is PulsarClientException.AuthenticationException -> "consumer '$consumerName' isn't authorised to subscribe to topic ${topic.fullName.value}"
+            failure.chain().any { it.message?.contains(SCALABLE_TOPICS_DISABLED) == true } -> "the broker doesn't serve scalable topics: it runs with scalableTopicsEnabled=false"
+            else -> null
+        }
+
+        fun copyWarned() = SubscribeTrouble(topic, failure, busySince, warned = true)
+
+        fun describe(): String = refusal ?: busySince?.takeIf { warned }?.let { "busy for ${it.elapsedNow().inWholeMinutes} minutes on topic ${topic.fullName.value}: another consumer holds the segment, or two live instances share the name '$consumerName'" }
+            ?: "subscribing to topic ${topic.fullName.value} failed, retrying: ${failure::class.java.simpleName}"
+    }
+
+    private fun Throwable.isBusy() = this is PulsarClientException.ConsumerBusyException || chain().any { it.javaClass.simpleName == CONSUMER_ASSIGN_EXCEPTION }
+
+    private fun Throwable.chain() = generateSequence(this) { it.cause }.take(MAX_CAUSES)
+
+    private companion object {
+        const val SCALABLE_TOPICS_DISABLED = "does not support scalable topics"
+        const val CONSUMER_ASSIGN_EXCEPTION = "ConsumerAssignException"
+        const val MAX_CAUSES = 16
+    }
+}

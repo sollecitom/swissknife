@@ -2,58 +2,94 @@ package sollecitom.libs.swissknife.pulsar.json.serialization
 
 import assertk.assertThat
 import assertk.assertions.isEqualTo
-import org.apache.pulsar.client.api.SchemaSerializationException
+import assertk.assertions.isFailure
+import assertk.assertions.isInstanceOf
+import sollecitom.libs.swissknife.pulsar.utils.ValueEncodingFailed
 import org.json.JSONObject
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.TestInstance
 import org.junit.jupiter.api.TestInstance.Lifecycle.PER_CLASS
 import sollecitom.libs.swissknife.json.utils.JsonSchema
-import sollecitom.libs.swissknife.json.utils.asSchema
-import sollecitom.libs.swissknife.json.parsing.parse
 import sollecitom.libs.swissknife.json.utils.serde.JsonSerde
-import sollecitom.libs.swissknife.test.utils.assertions.failedThrowing
+import sollecitom.libs.swissknife.kotlin.failure.policy.catchingFailures
+import org.apache.pulsar.client.api.v5.schema.Schema as PulsarSchema
 
 @TestInstance(PER_CLASS)
 class JsonPulsarSchemaTests {
 
-    private val schema = NameSerde.asPulsarSchema()
-
     @Test
-    fun `decoding a message`() {
+    fun `a value is written as its JSON in UTF-8 and read back`() {
+
+        val schema = TextSerde(text = { JSONObject().put("name", it).toString() }).asPulsarSchema()
 
         val bytes = schema.encode("Bruce")
 
-        val decoded = schema.decode(bytes)
-
-        assertThat(decoded).isEqualTo("Bruce")
+        assertThat(bytes.decodeToString()).isEqualTo("""{"name":"Bruce"}""")
+        assertThat(schema.decode(bytes)).isEqualTo("Bruce")
     }
 
     @Test
-    fun `attempting to decode a message with content after its JSON object`() {
+    fun `it declares what Pulsar's own string schema declares`() {
 
-        val bytes = """{"name":"Bruce"} trailing""".encodeToByteArray()
+        val declared = TextSerde(text = { "{}" }).asPulsarSchema().schemaInfo()
+        val pulsars = PulsarSchema.string().schemaInfo()
 
-        val attempt = runCatching { schema.decode(bytes) }
-
-        assertThat(attempt).failedThrowing<SchemaSerializationException>()
+        assertThat(declared.name()).isEqualTo(pulsars.name())
+        assertThat(declared.type()).isEqualTo(pulsars.type())
+        assertThat(declared.schema().toList()).isEqualTo(pulsars.schema().toList())
+        assertThat(declared.properties()).isEqualTo(pulsars.properties())
     }
 
     @Test
-    fun `attempting to decode a message that isn't UTF-8`() {
+    fun `JSON our consumers wouldn't hand over is refused before it's sent, one case per kind`() {
 
-        val bytes = "{\"name\":\"Bru".encodeToByteArray() + byteArrayOf(0xC3.toByte()) + "\"}".encodeToByteArray()
+        val refusedTexts = listOf(
+            """{"name":"a","name":"b"}""",
+            """{"name":"${"\\"}ud800"}""",
+            """["not","an","object"]""",
+            """{"deep":${"[".repeat(600)}${"]".repeat(600)}}""",
+        )
 
-        val attempt = runCatching { schema.decode(bytes) }
+        refusedTexts.forEach { text ->
 
-        assertThat(attempt).failedThrowing<SchemaSerializationException>()
+            val result = catchingFailures { TextSerde(text = { text }).asPulsarSchema().encode("ignored") }
+
+            assertThat(result).isFailure().isInstanceOf<ValueEncodingFailed>()
+        }
     }
 
-    private object NameSerde : JsonSerde.SchemaAware<String> {
+    @Test
+    fun `a lone surrogate is refused, never sent with a replacement character`() {
 
-        override val schema: JsonSchema = JSONObject.parse("""{"type":"object","required":["name"],"properties":{"name":{"type":"string"}}}""").asSchema()
+        val schema = ObjectSerde(json = { JSONObject().put("s", "a\uD800b") }).asPulsarSchema()
 
-        override fun serialize(value: String) = JSONObject().put("name", value)
+        val result = catchingFailures { schema.encode("ignored") }
+
+        assertThat(result).isFailure().isInstanceOf<ValueEncodingFailed>()
+    }
+
+    /* A serde whose JSON object is whatever [json] builds. */
+    private class ObjectSerde(private val json: () -> JSONObject) : JsonSerde.SchemaAware<String> {
+
+        override val schema: JsonSchema get() = throw UnsupportedOperationException("not needed")
+
+        override fun serialize(value: String): JSONObject = json()
+
+        override fun deserialize(value: JSONObject): String = value.getString("s")
+    }
+
+    /* A serde whose JSON is whatever [text] writes, so a test can make it write JSON that's off. */
+    private class TextSerde(private val text: (String) -> String) : JsonSerde.SchemaAware<String> {
+
+        override val schema: JsonSchema get() = throw UnsupportedOperationException("not needed")
+
+        override fun serialize(value: String): JSONObject = RawJsonObject(text(value))
 
         override fun deserialize(value: JSONObject): String = value.getString("name")
+    }
+
+    /* A JSONObject whose text is fixed, as a serde with a bug could produce. */
+    private class RawJsonObject(private val text: String) : JSONObject() {
+        override fun toString() = text
     }
 }

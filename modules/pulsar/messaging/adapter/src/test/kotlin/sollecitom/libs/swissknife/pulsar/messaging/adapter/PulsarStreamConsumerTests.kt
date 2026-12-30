@@ -1,0 +1,275 @@
+package sollecitom.libs.swissknife.pulsar.messaging.adapter
+
+import assertk.assertThat
+import assertk.assertions.contains
+import assertk.assertions.containsExactly
+import assertk.assertions.isEqualTo
+import assertk.assertions.isInstanceOf
+import assertk.assertions.isNotNull
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withTimeout
+import org.apache.avro.SchemaBuilder
+import org.apache.avro.generic.GenericData
+import org.apache.avro.generic.GenericDatumWriter
+import org.apache.avro.io.EncoderFactory
+import org.apache.pulsar.client.api.v5.schema.Schema
+import org.apache.pulsar.client.api.v5.schema.SchemaInfo
+import org.apache.pulsar.client.api.v5.schema.SchemaType
+import org.junit.jupiter.api.AfterAll
+import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.TestInstance
+import org.junit.jupiter.api.TestInstance.Lifecycle.PER_CLASS
+import sollecitom.libs.swissknife.core.domain.text.Name
+import sollecitom.libs.swissknife.core.test.utils.text.random
+import sollecitom.libs.swissknife.core.utils.Generators
+import sollecitom.libs.swissknife.core.utils.from
+import sollecitom.libs.swissknife.kotlin.failure.policy.catchingFailures
+import sollecitom.libs.swissknife.messaging.domain.message.Message
+import sollecitom.libs.swissknife.messaging.domain.message.consumer.MessageConsumer
+import sollecitom.libs.swissknife.messaging.domain.message.forkContext
+import sollecitom.libs.swissknife.messaging.domain.topic.KeepsUnrecognisedTopicKinds
+import sollecitom.libs.swissknife.messaging.domain.topic.Topic
+import sollecitom.libs.swissknife.messaging.test.utils.message.outboundMessage
+import sollecitom.libs.swissknife.pulsar.messaging.adapter.protocol.ids.PulsarMessageId
+import sollecitom.libs.swissknife.pulsar.messaging.adapter.protocol.ids.SegmentPositionCodec
+import sollecitom.libs.swissknife.pulsar.test.utils.admin
+import sollecitom.libs.swissknife.pulsar.test.utils.client
+import sollecitom.libs.swissknife.pulsar.test.utils.createTenantAndNamespace
+import sollecitom.libs.swissknife.pulsar.test.utils.ensureTopicExists
+import sollecitom.libs.swissknife.pulsar.test.utils.newPulsarContainer
+import sollecitom.libs.swissknife.readiness.domain.ReadinessCheckResult
+import sollecitom.libs.swissknife.test.utils.assertions.failedThrowing
+import sollecitom.libs.swissknife.test.utils.execution.utils.test
+import java.io.ByteArrayOutputStream
+import kotlin.time.Duration.Companion.seconds
+
+/*
+ * The ordered consumer against a broker with one entry bucket per segment: receive-order acknowledgement, skips that never acknowledge what the caller hasn't, lineage rows,
+ * and readiness. JSON values make corrupt messages easy to write: any text that isn't JSON is one.
+ */
+@TestInstance(PER_CLASS)
+class PulsarStreamConsumerTests : Generators by Generators.from() {
+
+    private val pulsar = newPulsarContainer().apply { start() }
+    private val client = pulsar.client()
+    private val admin = pulsar.admin()
+
+    @Test
+    fun `a message arrives with the ID producing it returned, and its partition is its segment`() = test {
+
+        val topic = newTopic()
+        val produced = produce(topic, json(1))
+
+        val received = consuming(topic) { it.receive() }
+
+        assertThat(received.id).isEqualTo(produced)
+        assertThat(received.id.partition).isEqualTo(Topic.Partition.of((produced as PulsarMessageId).segment))
+    }
+
+    @Test
+    fun `acknowledging the third of five, the fourth comes next after reopening`() = test(timeout = 60.seconds) {
+
+        val topic = newTopic()
+        (1..5).forEach { produce(topic, json(it)) }
+        val subscription = Name.random()
+
+        consuming(topic, subscription) { consumer -> (1..3).map { consumer.receive() }.last().acknowledge() }
+        val next = consuming(topic, subscription) { it.receive() }
+
+        assertThat(next.value).isEqualTo(4)
+    }
+
+    @Test
+    fun `an undecodable message is skipped, and the next one is handed over`() = test {
+
+        val topic = newTopic()
+        produce(topic, "not json")
+        produce(topic, json(2))
+
+        val received = consuming(topic) { it.receive() }
+
+        assertThat(received.value).isEqualTo(2)
+    }
+
+    @Test
+    fun `a message not acknowledged before a corrupt one is redelivered after a restart`() = test(timeout = 60.seconds) {
+
+        val topic = newTopic()
+        produce(topic, json(1))
+        produce(topic, "not json")
+        produce(topic, json(3))
+        val subscription = Name.random()
+
+        consuming(topic, subscription) { consumer -> consumer.receive().also { consumer.receive() } }
+        val redelivered = consuming(topic, subscription) { it.receive() }
+
+        assertThat(redelivered.value).isEqualTo(1)
+    }
+
+    @Test
+    fun `two messages received without acknowledging, then a corrupt one: both are redelivered after a restart`() = test(timeout = 60.seconds) {
+
+        val topic = newTopic()
+        produce(topic, json(1))
+        produce(topic, json(2))
+        produce(topic, "not json")
+        produce(topic, json(4))
+        val subscription = Name.random()
+
+        consuming(topic, subscription) { consumer -> repeat(3) { consumer.receive() } }
+        val redelivered = consuming(topic, subscription) { consumer -> listOf(consumer.receive().value, consumer.receive().value) }
+
+        assertThat(redelivered).containsExactly(1, 2)
+    }
+
+    @Test
+    fun `lineage our producer writes reads back`() = test {
+
+        val topic = newTopic()
+        val parentId = produce(topic, json(1))
+        val parent = consuming(topic) { it.receive() }
+        val child = client.newMessageProducer(Name.random(), topic, Schema.string())
+        child.produce(outboundMessage(key = "key", value = json(2), context = parent.forkContext()))
+        child.stop()
+
+        val received = consuming(topic) { consumer -> consumer.receive().let { consumer.receive() } }
+
+        assertThat(received.context).isEqualTo(Message.Context(parentMessageId = parentId, originatingMessageId = parentId))
+    }
+
+    @Test
+    fun `a broken lineage envelope is skipped (row L1)`() = test {
+
+        val topic = newTopic()
+        produceRaw(topic, json(1), properties = mapOf(PARENT to "broken", ORIGINATING to "broken"))
+        produce(topic, json(2))
+
+        val received = consuming(topic) { it.receive() }
+
+        assertThat(received.value).isEqualTo(2)
+    }
+
+    @Test
+    fun `a one-sided lineage is skipped (row L2)`() = test {
+
+        val topic = newTopic()
+        val parent = produce(topic, json(1))
+        produceRaw(topic, json(2), properties = mapOf(PARENT to SegmentPositionCodec.write(parent)))
+        produce(topic, json(3))
+
+        val received = consuming(topic) { consumer -> consumer.receive().let { consumer.receive() } }
+
+        assertThat(received.value).isEqualTo(3)
+    }
+
+    @Test
+    fun `a message whose writer schema was deleted is skipped (row 1)`() = test {
+
+        val topic = newTopic()
+        val schema = SchemaBuilder.record("Paint").namespace("sollecitom.consumer.test").fields().requiredString("colour").endRecord()
+        val raw = RawSchema(SchemaInfo.of(schema.fullName, SchemaType.AVRO, schema.toString().encodeToByteArray(), emptyMap()))
+        val record = { colour: String -> ByteArrayOutputStream().also { out -> EncoderFactory.get().binaryEncoder(out, null).also { GenericDatumWriter<Any>(schema).write(GenericData.Record(schema).apply { put("colour", colour) }, it); it.flush() } }.toByteArray() }
+        client.newProducer(raw).topic(topic.fullName.value).create().use { it.newMessage().value(record("red")).send() }
+        admin.schemas().deleteSchema(topic.fullName.value, true)
+        client.newProducer(raw).topic(topic.fullName.value).create().use { it.newMessage().value(record("blue")).send() }
+        val consumer = client.newAvroMessageConsumer(setOf(topic), consumerName = Name.random(), subscriptionName = Name.random(), read = { bytes, writer -> writer.fullName + ":" + bytes.size })
+        consumer.start()
+
+        val received = withTimeout(30.seconds) { consumer.receive() }
+        consumer.stop()
+
+        assertThat(received.value).isEqualTo("${schema.fullName}:5")
+    }
+
+    @Test
+    fun `a consumer of a topic that doesn't exist fails readiness, naming the topic`() = test(timeout = 60.seconds) {
+
+        val namespace = Topic.Namespace(Name.random(), Name.random())
+        admin.createTenantAndNamespace(namespace.tenant.value, namespace.name.value, allowTopicCreation = false)
+        val missing = Topic.scalable(Name.random(), namespace)
+        val consumer = client.newJsonMessageConsumer(setOf(missing), consumerName = Name.random(), subscriptionName = Name.random(), read = { it.getInt("n") })
+        consumer.start()
+
+        var readiness = consumer.check()
+        while (readiness is ReadinessCheckResult.Passed) readiness = consumer.check().also { delay(200) }
+        consumer.stop()
+
+        assertThat(readiness).isInstanceOf<ReadinessCheckResult.Failed>().transform { it.reason }.contains(missing.fullName.value)
+    }
+
+    @OptIn(KeepsUnrecognisedTopicKinds::class)
+    @Test
+    fun `consuming from a topic of an unrecognised kind is refused by name`() {
+
+        val unrecognised = Topic.parse("future://public/default/orders", unrecognisedKinds = Topic.UnrecognisedKinds.Keep)
+
+        val attempt = catchingFailures { client.newJsonMessageConsumer(setOf(unrecognised), consumerName = Name.random(), subscriptionName = Name.random(), read = { it }) }
+
+        assertThat(attempt).failedThrowing<IllegalArgumentException>().transform { it.message }.isNotNull().contains("future://public/default/orders")
+    }
+
+    @Test
+    fun `the shared consumer: messages a consumer leaves unacknowledged go to another`() = test(timeout = 60.seconds) {
+
+        val topic = newTopic()
+        (1..3).forEach { produce(topic, json(it)) }
+        val subscription = Name.random()
+        val first = client.newSharedJsonMessageConsumer(setOf(topic), consumerName = Name.random(), subscriptionName = subscription, read = { it.getInt("n") })
+        first.start()
+        repeat(3) { withTimeout(30.seconds) { first.receive() } }
+        first.stop()
+
+        val second = client.newSharedJsonMessageConsumer(setOf(topic), consumerName = Name.random(), subscriptionName = subscription, read = { it.getInt("n") })
+        second.start()
+        val redelivered = (1..3).map { withTimeout(30.seconds) { second.receive() }.also { message -> message.acknowledge() }.value }.sorted()
+        second.stop()
+
+        assertThat(redelivered).containsExactly(1, 2, 3)
+    }
+
+    @AfterAll
+    fun stopPulsar() {
+        client.close()
+        admin.close()
+        pulsar.stop()
+    }
+
+    private fun newTopic(): Topic = Topic.scalable(Name.random(), Topic.Namespace(Name.random(), Name.random())).also { admin.ensureTopicExists(it, isAllowAutoUpdateSchema = true) }
+
+    private suspend fun produce(topic: Topic, value: String): Message.Id {
+
+        val producer = client.newMessageProducer(Name.random(), topic, Schema.string())
+        return producer.produce(outboundMessage(key = "key", value = value)).also { producer.stop() }
+    }
+
+    private fun produceRaw(topic: Topic, value: String, properties: Map<String, String>) {
+        client.newProducer(Schema.string()).topic(topic.fullName.value).create().use { it.newMessage().value(value).properties(properties).send() }
+    }
+
+    private suspend fun <RESULT> consuming(topic: Topic, subscription: Name = Name.random(), action: suspend (MessageConsumer<Int>) -> RESULT): RESULT {
+
+        val consumer = client.newJsonMessageConsumer(setOf(topic), consumerName = Name.random(), subscriptionName = subscription, read = { it.getInt("n") })
+        consumer.start()
+        return try {
+            withTimeout(30.seconds) { action(consumer) }
+        } finally {
+            consumer.stop()
+        }
+    }
+
+    private suspend fun ReadinessAwareMessageConsumer<*>.check(): ReadinessCheckResult = kotlinx.coroutines.coroutineScope { readinessCheck() }
+
+    private fun json(n: Int) = """{"n":$n}"""
+
+    /* Writes its bytes as they are, under whatever schema it declares. */
+    private class RawSchema(private val info: SchemaInfo) : Schema<ByteArray> {
+        override fun encode(message: ByteArray) = message
+        override fun decode(bytes: ByteArray) = bytes
+        override fun schemaInfo() = info
+    }
+
+    private companion object {
+        const val PARENT = "swissknife-protocol-MESSAGE-CONTEXT-PARENT-MESSAGE-ID"
+        const val ORIGINATING = "swissknife-protocol-MESSAGE-CONTEXT-ORIGINATING-MESSAGE-ID"
+    }
+}

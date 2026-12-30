@@ -21,42 +21,42 @@ class TopicTests {
 
     @Nested
     @TestInstance(PER_CLASS)
-    inner class PersistentTopic {
+    inner class ScalableTopic {
 
         @Test
-        fun `creating a persistent topic`() {
+        fun `creating a scalable topic`() {
 
             val name = Name("orders")
-            val topic = Topic.persistent(name)
+            val topic = Topic.scalable(name)
 
-            assertThat(topic.kind).isEqualTo(Topic.Kind.Persistent)
+            assertThat(topic.kind).isEqualTo(Topic.Kind.Scalable)
             assertThat(topic.name).isEqualTo(name)
             assertThat(topic.namespace).isEqualTo(Topic.Namespace.default)
         }
 
         @Test
-        fun `creating a persistent topic with namespace`() {
+        fun `creating a scalable topic with namespace`() {
 
             val name = Name("orders")
             val namespace = Topic.Namespace(Name("my-tenant"), Name("my-namespace"))
-            val topic = Topic.persistent(name, namespace)
+            val topic = Topic.scalable(name, namespace)
 
-            assertThat(topic.kind).isEqualTo(Topic.Kind.Persistent)
+            assertThat(topic.kind).isEqualTo(Topic.Kind.Scalable)
             assertThat(topic.namespace).isEqualTo(namespace)
         }
 
         @Test
-        fun `a persistent topic without namespace is in public default`() {
+        fun `a scalable topic without namespace is in public default`() {
 
-            val topic = Topic.persistent(Name("orders"))
+            val topic = Topic.scalable(Name("orders"))
 
-            assertThat(topic.fullName.value).isEqualTo("persistent://public/default/orders")
+            assertThat(topic.fullName.value).isEqualTo("topic://public/default/orders")
         }
 
         @Test
         fun `a topic without namespace round-trips through its full name`() {
 
-            val topic = Topic.persistent(Name("orders"))
+            val topic = Topic.scalable(Name("orders"))
 
             val parsed = Topic.parse(topic.fullName.value)
 
@@ -64,35 +64,12 @@ class TopicTests {
         }
 
         @Test
-        fun `persistent topic full name with namespace`() {
+        fun `scalable topic full name with namespace`() {
 
             val namespace = Topic.Namespace(Name("tenant1"), Name("ns1"))
-            val topic = Topic.persistent(Name("orders"), namespace)
+            val topic = Topic.scalable(Name("orders"), namespace)
 
-            assertThat(topic.fullName.value).isEqualTo("persistent://tenant1/ns1/orders")
-        }
-    }
-
-    @Nested
-    @TestInstance(PER_CLASS)
-    inner class NonPersistentTopic {
-
-        @Test
-        fun `creating a non-persistent topic`() {
-
-            val name = Name("events")
-            val topic = Topic.nonPersistent(name)
-
-            assertThat(topic.kind).isEqualTo(Topic.Kind.NonPersistent)
-            assertThat(topic.name).isEqualTo(name)
-        }
-
-        @Test
-        fun `non-persistent topic full name`() {
-
-            val topic = Topic.nonPersistent(Name("events"))
-
-            assertThat(topic.fullName.value).isEqualTo("non-persistent://public/default/events")
+            assertThat(topic.fullName.value).isEqualTo("topic://tenant1/ns1/orders")
         }
     }
 
@@ -101,28 +78,11 @@ class TopicTests {
     inner class Parsing {
 
         @Test
-        fun `parsing a persistent topic with namespace`() {
+        fun `a protocol of Pulsar's earlier topics is refused`() {
 
-            val rawTopic = "persistent://my-tenant/my-namespace/my-topic"
+            val results = listOf("persistent://my-tenant/my-namespace/my-topic", "non-persistent://my-tenant/my-namespace/my-topic").map { catchingFailures { Topic.parse(it) } }
 
-            val topic = Topic.parse(rawTopic)
-
-            assertThat(topic.kind).isEqualTo(Topic.Kind.Persistent)
-            assertThat(topic.name).isEqualTo(Name("my-topic"))
-            assertThat(topic.namespace).isNotNull()
-            assertThat(topic.namespace.tenant).isEqualTo(Name("my-tenant"))
-            assertThat(topic.namespace.name).isEqualTo(Name("my-namespace"))
-        }
-
-        @Test
-        fun `parsing a non-persistent topic with namespace`() {
-
-            val rawTopic = "non-persistent://my-tenant/my-namespace/my-topic"
-
-            val topic = Topic.parse(rawTopic)
-
-            assertThat(topic.kind).isEqualTo(Topic.Kind.NonPersistent)
-            assertThat(topic.name).isEqualTo(Name("my-topic"))
+            results.forEach { assertThat(it).isFailure().isInstanceOf<IllegalStateException>() }
         }
 
         @Test
@@ -140,17 +100,13 @@ class TopicTests {
 
             val result = catchingFailures { Topic.of(Name("unknown"), name = Name("test")) }
 
-            assertThat(result).isFailure().isInstanceOf<IllegalStateException>().transform { it.message }.isNotNull().all {
-                contains("'persistent'")
-                contains("'non-persistent'")
-                contains("'topic'")
-            }
+            assertThat(result).isFailure().isInstanceOf<IllegalStateException>().transform { it.message }.isNotNull().contains("'topic'")
         }
 
         @Test
         fun `topics of different kinds with the same namespace and name differ`() {
 
-            assertThat(Topic.scalable(Name("orders"))).isNotEqualTo(Topic.persistent(Name("orders")))
+            assertThat(Topic.scalable(Name("orders"))).isNotEqualTo(Topic.parse("future://public/default/orders", unrecognisedKinds = Topic.UnrecognisedKinds.Keep))
         }
 
         @Test
@@ -185,7 +141,7 @@ class TopicTests {
         @Test
         fun `parsing a topic with underscores in its tenant, namespace and name`() {
 
-            val rawTopic = "persistent://my_tenant/my_namespace/my_topic"
+            val rawTopic = "topic://my_tenant/my_namespace/my_topic"
 
             val topic = Topic.parse(rawTopic)
 
@@ -196,9 +152,9 @@ class TopicTests {
         @Test
         fun `parsing a topic with trailing characters outside the allowed alphabet`() {
 
-            val invalidTopic = "persistent://my-tenant/my-namespace/my-topic?"
+            val invalidTopic = "topic://my-tenant/my-namespace/my-topic?"
 
-            val result = runCatching { Topic.parse(invalidTopic) }
+            val result = catchingFailures { Topic.parse(invalidTopic) }
 
             assertThat(result).isFailure().isInstanceOf<IllegalStateException>()
         }
@@ -208,7 +164,7 @@ class TopicTests {
 
             val invalidTopic = "not-a-valid-topic"
 
-            val result = runCatching { Topic.parse(invalidTopic) }
+            val result = catchingFailures { Topic.parse(invalidTopic) }
 
             assertThat(result).isFailure().isInstanceOf<IllegalStateException>()
         }
@@ -216,18 +172,18 @@ class TopicTests {
         @Test
         fun `parsing a topic with too many parts`() {
 
-            val invalidTopic = "persistent://a/b/c/d/e/f"
+            val invalidTopic = "topic://a/b/c/d/e/f"
 
-            val result = runCatching { Topic.parse(invalidTopic) }
+            val result = catchingFailures { Topic.parse(invalidTopic) }
 
             assertThat(result).isFailure().isInstanceOf<IllegalArgumentException>()
         }
 
         @Test
-        fun `round-trip parsing of a persistent topic`() {
+        fun `round-trip parsing of a scalable topic`() {
 
             val namespace = Topic.Namespace(Name("tenant1"), Name("ns1"))
-            val original = Topic.persistent(Name("orders"), namespace)
+            val original = Topic.scalable(Name("orders"), namespace)
 
             val parsed = Topic.parse(original.fullName.value)
 
@@ -240,25 +196,17 @@ class TopicTests {
     inner class OfFactory {
 
         @Test
-        fun `creating a topic with persistent protocol name`() {
+        fun `creating a topic with the scalable protocol name`() {
 
-            val topic = Topic.of(Topic.Kind.Persistent.protocol, name = Name("test"))
+            val topic = Topic.of(Topic.Kind.Scalable.protocol, name = Name("test"))
 
-            assertThat(topic.kind).isEqualTo(Topic.Kind.Persistent)
-        }
-
-        @Test
-        fun `creating a topic with non-persistent protocol name`() {
-
-            val topic = Topic.of(Topic.Kind.NonPersistent.protocol, name = Name("test"))
-
-            assertThat(topic.kind).isEqualTo(Topic.Kind.NonPersistent)
+            assertThat(topic.kind).isEqualTo(Topic.Kind.Scalable)
         }
 
         @Test
         fun `creating a topic with unknown protocol`() {
 
-            val result = runCatching { Topic.of(Name("unknown"), name = Name("test")) }
+            val result = catchingFailures { Topic.of(Name("unknown"), name = Name("test")) }
 
             assertThat(result).isFailure().isInstanceOf<IllegalStateException>()
         }
@@ -273,9 +221,9 @@ class TopicTests {
 
             Topic.reservedSequences.forEach { reserved ->
                 val partsAndTopics = mapOf(
-                    "tenant" to { Topic.persistent(Name("orders"), Topic.Namespace(Name("a${reserved}b"), Name("namespace"))) },
-                    "namespace" to { Topic.persistent(Name("orders"), Topic.Namespace(Name("tenant"), Name("a${reserved}b"))) },
-                    "name" to { Topic.persistent(Name("a${reserved}b"), Topic.Namespace(Name("tenant"), Name("namespace"))) },
+                    "tenant" to { Topic.scalable(Name("orders"), Topic.Namespace(Name("a${reserved}b"), Name("namespace"))) },
+                    "namespace" to { Topic.scalable(Name("orders"), Topic.Namespace(Name("tenant"), Name("a${reserved}b"))) },
+                    "name" to { Topic.scalable(Name("a${reserved}b"), Topic.Namespace(Name("tenant"), Name("namespace"))) },
                 )
                 partsAndTopics.forEach { (part, topic) ->
 
@@ -292,7 +240,7 @@ class TopicTests {
         @Test
         fun `parsing a topic whose name contains a reserved sequence is refused`() {
 
-            val result = catchingFailures { Topic.parse("persistent://tenant/namespace/orders-:ID:01") }
+            val result = catchingFailures { Topic.parse("topic://tenant/namespace/orders-:ID:01") }
 
             assertThat(result).isFailure().isInstanceOf<IllegalArgumentException>()
         }
@@ -300,7 +248,7 @@ class TopicTests {
         @Test
         fun `parts may contain the separators' characters on their own`() {
 
-            val topic = Topic.parse("persistent://tenant/name-space/orders:v1-TOPIC")
+            val topic = Topic.parse("topic://tenant/name-space/orders:v1-TOPIC")
 
             assertThat(topic.name).isEqualTo(Name("orders:v1-TOPIC"))
         }
@@ -342,8 +290,8 @@ class TopicTests {
         @Test
         fun `two topics with same properties are equal`() {
 
-            val topic1 = Topic.persistent(Name("orders"))
-            val topic2 = Topic.persistent(Name("orders"))
+            val topic1 = Topic.scalable(Name("orders"))
+            val topic2 = Topic.scalable(Name("orders"))
 
             assertThat(topic1).isEqualTo(topic2)
         }
@@ -351,8 +299,8 @@ class TopicTests {
         @Test
         fun `two topics with same properties have same hash code`() {
 
-            val topic1 = Topic.persistent(Name("orders"))
-            val topic2 = Topic.persistent(Name("orders"))
+            val topic1 = Topic.scalable(Name("orders"))
+            val topic2 = Topic.scalable(Name("orders"))
 
             assertThat(topic1.hashCode()).isEqualTo(topic2.hashCode())
         }

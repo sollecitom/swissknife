@@ -76,11 +76,12 @@ kotlin-reflect = { module = "org.jetbrains.kotlin:kotlin-reflect", version.ref =
 test-containers-junit-jupiter = { module = "org.testcontainers:testcontainers-junit-jupiter", version.ref = "test-containers" }
 test-containers-pulsar = { module = "org.testcontainers:testcontainers-pulsar", version.ref = "test-containers" }
 test-containers-postgres = { module = "org.testcontainers:testcontainers-postgresql", version.ref = "test-containers" }
+test-containers-toxiproxy = { module = "org.testcontainers:testcontainers-toxiproxy", version.ref = "test-containers" }
 keycloak-authz-client = { module = "org.keycloak:keycloak-authz-client", version.ref = "keycloak" }
 test-containers-kycloak = { module = "com.github.dasniko:testcontainers-keycloak", version.ref = "test-containers-keycloak" }
 swagger-parser = { module = "io.swagger.parser.v3:swagger-parser-v3", version.ref = "swagger-parser" }
 openapi-request-validator = { module = "com.atlassian.oai:openapi-request-validator-core", version.ref = "atlassian-openapi-request-validator" }
-pulsar-client-admin = { module = "org.apache.pulsar:pulsar-client-admin", version.ref = "pulsar" }
+pulsar-client-admin-original = { module = "org.apache.pulsar:pulsar-client-admin-original", version.ref = "pulsar" }
 pulsar-client-v5 = { module = "org.apache.pulsar:pulsar-client-v5", version.ref = "pulsar" }
 acme-avro-element-example = { module = "sollecitom.acme-schema-catalogue:avro-element-example", version.ref = "acme-schema-catalogue" }
 acme-avro-modulith-example = { module = "sollecitom.acme-schema-catalogue:avro-modulith-example", version.ref = "acme-schema-catalogue" }

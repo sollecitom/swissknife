@@ -7,7 +7,7 @@ import sollecitom.libs.swissknife.messaging.domain.topic.TenantAgnosticTopic
 import sollecitom.libs.swissknife.messaging.domain.topic.Topic
 
 context(randomGenerator: RandomGenerator)
-fun Topic.Companion.create(kind: Topic.Kind = Topic.Kind.Persistent, tenant: Name = Name.random(), namespaceName: Name = Name.random(), namespace: Topic.Namespace = Topic.Namespace(tenant = tenant, name = namespaceName), name: Name = Name.random()): Topic = of(kind, namespace, name)
+fun Topic.Companion.create(kind: Topic.Kind = Topic.Kind.Scalable, tenant: Name = Name.random(), namespaceName: Name = Name.random(), namespace: Topic.Namespace = Topic.Namespace(tenant = tenant, name = namespaceName), name: Name = Name.random()): Topic = of(kind, namespace, name)
 
 context(randomGenerator: RandomGenerator)
-fun TenantAgnosticTopic.Companion.create(kind: Topic.Kind = Topic.Kind.Persistent, namespaceName: Name = Name.random(), name: Name = Name.random()) = TenantAgnosticTopic.of(kind = kind, namespaceName = namespaceName, name = name)
+fun TenantAgnosticTopic.Companion.create(kind: Topic.Kind = Topic.Kind.Scalable, namespaceName: Name = Name.random(), name: Name = Name.random()) = TenantAgnosticTopic.of(kind = kind, namespaceName = namespaceName, name = name)

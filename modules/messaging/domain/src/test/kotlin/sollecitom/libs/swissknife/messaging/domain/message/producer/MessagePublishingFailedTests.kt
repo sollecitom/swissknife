@@ -15,7 +15,7 @@ import org.junit.jupiter.api.TestInstance.Lifecycle.PER_CLASS
 @TestInstance(PER_CLASS)
 class MessagePublishingFailedTests {
 
-    private val topic = Topic.persistent(Name("orders"))
+    private val topic = Topic.scalable(Name("orders"))
 
     @Test
     fun `the failure says which topic, what went wrong and whether the message may have been published`() {

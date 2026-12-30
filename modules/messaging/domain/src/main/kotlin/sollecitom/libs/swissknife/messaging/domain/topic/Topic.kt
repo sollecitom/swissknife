@@ -20,16 +20,6 @@ class Topic private constructor(val kind: Kind, val namespace: Namespace, val na
 
         val protocol: Name
 
-        /** A partitioned topic whose messages are stored. */
-        data object Persistent : Kind {
-            override val protocol = Name("persistent")
-        }
-
-        /** A partitioned topic whose messages aren't stored. */
-        data object NonPersistent : Kind {
-            override val protocol = Name("non-persistent")
-        }
-
         /** A topic that splits and merges segments with load, keeping each segment in order. */
         data object Scalable : Kind {
             override val protocol = Name("topic")
@@ -57,7 +47,7 @@ class Topic private constructor(val kind: Kind, val namespace: Namespace, val na
         companion object {
 
             /** Every kind this version knows. */
-            internal val known: Set<Kind> = setOf(Persistent, NonPersistent, Scalable)
+            internal val known: Set<Kind> = setOf(Scalable)
 
             /** The kind whose protocol is [protocol]. Refuses a protocol no known kind has, naming the accepted ones. */
             internal fun withProtocol(protocol: Name): Kind = known.firstOrNull { it.protocol == protocol } ?: error("Unknown topic protocol '${protocol.value}': accepts ${known.joinToString { "'${it.protocol.value}'" }}")
@@ -81,7 +71,7 @@ class Topic private constructor(val kind: Kind, val namespace: Namespace, val na
 
             val default = Namespace(tenant = Name("public"), name = Name("default"))
 
-            fun parse(namespace: String): Namespace = Topic.parse("${Kind.Persistent.protocol.value}://$namespace/some-topic").namespace
+            fun parse(namespace: String): Namespace = Topic.parse("${Kind.Scalable.protocol.value}://$namespace/some-topic").namespace
         }
     }
 
@@ -140,12 +130,6 @@ class Topic private constructor(val kind: Kind, val namespace: Namespace, val na
         }
 
         fun fullRawName(protocol: Name, namespace: Namespace, name: Name): Name = Name("${protocol.value}://${namespace.tenant.value}/${namespace.name.value}/${name.value}")
-
-        /** The persistent topic [name] in [namespace]. Refuses a tenant, namespace or name containing `-:TOPIC:` or `-:ID:`. */
-        fun persistent(name: Name, namespace: Namespace = Namespace.default): Topic = of(Kind.Persistent, namespace, name)
-
-        /** The non-persistent topic [name] in [namespace]. Refuses a tenant, namespace or name containing `-:TOPIC:` or `-:ID:`. */
-        fun nonPersistent(name: Name, namespace: Namespace = Namespace.default): Topic = of(Kind.NonPersistent, namespace, name)
 
         /** The scalable topic [name] in [namespace]. Refuses a tenant, namespace or name containing `-:TOPIC:` or `-:ID:`. */
         fun scalable(name: Name, namespace: Namespace = Namespace.default): Topic = of(Kind.Scalable, namespace, name)

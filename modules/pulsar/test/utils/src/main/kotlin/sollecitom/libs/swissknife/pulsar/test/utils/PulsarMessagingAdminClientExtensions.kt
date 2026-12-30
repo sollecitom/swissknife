@@ -12,19 +12,19 @@ fun PulsarAdmin.ensureTenantAndNamespaceExistForTopic(topic: Topic, allowTopicCr
     ensureTenantAndNamespaceExist(tenant = topic.namespace.tenant.value, namespace = topic.namespace.name.value, allowTopicCreation = allowTopicCreation, isAllowAutoUpdateSchema = isAllowAutoUpdateSchema, schemaValidationEnforced = schemaValidationEnforced, schemaCompatibilityStrategy = schemaCompatibilityStrategy)
 }
 
-/** Ensures [topic] exists with its tenant and namespace. Refuses, before contacting the broker, a kind of topic this client can't address. */
-fun PulsarAdmin.ensureTopicExists(topic: Topic, partitionsCount: Int = 1, allowTopicCreation: Boolean = false, isAllowAutoUpdateSchema: Boolean = false, schemaValidationEnforced: Boolean = true, schemaCompatibilityStrategy: SchemaCompatibilityStrategy = SchemaCompatibilityStrategy.BACKWARD_TRANSITIVE) {
+/** Ensures the scalable [topic] exists with its tenant and namespace, with [segmentsCount] initial segments if it's created. Refuses, before contacting the broker, a kind of topic this client can't address. */
+fun PulsarAdmin.ensureTopicExists(topic: Topic, segmentsCount: Int = 1, allowTopicCreation: Boolean = false, isAllowAutoUpdateSchema: Boolean = false, schemaValidationEnforced: Boolean = true, schemaCompatibilityStrategy: SchemaCompatibilityStrategy = SchemaCompatibilityStrategy.BACKWARD_TRANSITIVE) {
 
     val topicName = topic.clientTopicName()
     ensureTenantAndNamespaceExistForTopic(topic = topic, allowTopicCreation = allowTopicCreation, isAllowAutoUpdateSchema = isAllowAutoUpdateSchema, schemaValidationEnforced = schemaValidationEnforced, schemaCompatibilityStrategy = schemaCompatibilityStrategy)
-    ensureTopicExists(fullyQualifiedTopic = topicName, partitionsCount = partitionsCount)
+    ensureTopicExists(fullyQualifiedTopic = topicName, segmentsCount = segmentsCount)
 }
 
 /** Ensures a topic exists with its tenant, namespace, and Avro schema all provisioned. Refuses, before contacting the broker, a kind of topic this client can't address. */
-fun PulsarAdmin.ensureTopicExistsWithSchema(topic: Topic, schema: Schema, partitionsCount: Int = 1, allowTopicCreation: Boolean = false, isAllowAutoUpdateSchema: Boolean = false, schemaValidationEnforced: Boolean = true, schemaCompatibilityStrategy: SchemaCompatibilityStrategy = SchemaCompatibilityStrategy.BACKWARD_TRANSITIVE) {
+fun PulsarAdmin.ensureTopicExistsWithSchema(topic: Topic, schema: Schema, segmentsCount: Int = 1, allowTopicCreation: Boolean = false, isAllowAutoUpdateSchema: Boolean = false, schemaValidationEnforced: Boolean = true, schemaCompatibilityStrategy: SchemaCompatibilityStrategy = SchemaCompatibilityStrategy.BACKWARD_TRANSITIVE) {
 
     val topicName = topic.clientTopicName()
-    ensureTopicExists(topic = topic, partitionsCount = partitionsCount, allowTopicCreation = allowTopicCreation, isAllowAutoUpdateSchema = isAllowAutoUpdateSchema, schemaValidationEnforced = schemaValidationEnforced, schemaCompatibilityStrategy = schemaCompatibilityStrategy)
+    ensureTopicExists(topic = topic, segmentsCount = segmentsCount, allowTopicCreation = allowTopicCreation, isAllowAutoUpdateSchema = isAllowAutoUpdateSchema, schemaValidationEnforced = schemaValidationEnforced, schemaCompatibilityStrategy = schemaCompatibilityStrategy)
     registerSchema(fullyQualifiedTopic = topicName, schema = schema)
 }
 
