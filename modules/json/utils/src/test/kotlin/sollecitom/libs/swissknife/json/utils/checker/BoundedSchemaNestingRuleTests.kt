@@ -38,6 +38,8 @@ class BoundedSchemaNestingRuleTests {
         "through a property" to """{"type": "object", "properties": {"next": {"${'$'}ref": "#"}}}""",
         "through a definition referring to another" to """{"${'$'}defs": {"a": {"type": "object", "properties": {"b": {"${'$'}ref": "#/${'$'}defs/b"}}}, "b": {"type": "array", "items": {"${'$'}ref": "#/${'$'}defs/a"}}}, "${'$'}ref": "#/${'$'}defs/a"}""",
         "through allOf, at the same level" to """{"allOf": [{"${'$'}ref": "#"}]}""",
+        "through unevaluatedProperties" to """{"${'$'}defs": {"n": {"type": "object", "unevaluatedProperties": {"${'$'}ref": "#/${'$'}defs/n"}}}, "${'$'}ref": "#/${'$'}defs/n"}""",
+        "through unevaluatedItems" to """{"${'$'}defs": {"n": {"type": "array", "unevaluatedItems": {"${'$'}ref": "#/${'$'}defs/n"}}}, "${'$'}ref": "#/${'$'}defs/n"}""",
         "through anyOf in a property" to """{"type": "object", "properties": {"x": {"anyOf": [{"type": "string"}, {"${'$'}ref": "#"}]}}}""",
     )
 
@@ -100,6 +102,35 @@ class BoundedSchemaNestingRuleTests {
         val result = schema.checkAgainstRules(BoundedSchemaNestingRule)
 
         assertThat(result).isNotCompliantWithOnlyViolation<BoundedSchemaNestingRule.TooLong, JsonSchema> { violation -> assertThat(violation.steps).isGreaterThan(BoundedSchemaNestingRule.MAXIMUM_PATH_LENGTH) }
+    }
+
+    @Test
+    fun `a schema with more paths than allowed, though short, is refused`() {
+
+        val schema = branchingLevels(branches = 4, levels = 8).asSchema()
+
+        val result = schema.checkAgainstRules(BoundedSchemaNestingRule)
+
+        assertThat(result).isNotCompliantWithOnlyViolation<BoundedSchemaNestingRule.TooBroad, JsonSchema> { violation -> assertThat(violation.paths).isGreaterThan(BoundedSchemaNestingRule.MAXIMUM_PATHS) }
+    }
+
+    @Test
+    fun `a schema with thousands of paths, within the cap, is accepted`() {
+
+        val schema = branchingLevels(branches = 4, levels = 7).asSchema()
+
+        val result = schema.checkAgainstRules(BoundedSchemaNestingRule)
+
+        assertThat(result).isCompliant()
+    }
+
+    // Each level but the last a oneOf of [branches] references to the next, so the paths multiply by [branches] a level: [branches] to the power of [levels] - 1.
+    private fun branchingLevels(branches: Int, levels: Int): JSONObject {
+        val definitions = (1..levels).fold(JSONObject()) { all, level ->
+            val next = if (level == levels) JSONObject().put("type", "string") else JSONObject().put("oneOf", (1..branches).map { JSONObject().put("\$ref", "#/\$defs/level${level + 1}") })
+            all.put("level$level", next)
+        }
+        return JSONObject().put("\$defs", definitions).put("\$ref", "#/\$defs/level1")
     }
 
     @ParameterizedTest

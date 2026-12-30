@@ -68,16 +68,22 @@ class NestedUserAgentTests {
         "brackets of every kind, one deeper than the cap" to BROWSER_PREFIX + "(a/1 [b/2 {c/3 ".repeat(3),
     )
 
-    @Test
-    fun `a user agent with more separators than the cap isn't analysed, quickly, so its client is unknown`() {
+    @ParameterizedTest
+    @MethodSource("userAgentsWithMorePunctuationThanTheCap")
+    fun `a user agent with more punctuation than the cap isn't analysed, quickly, so its client is unknown`(userAgent: TestArgument<String>) {
 
-        val userAgent = "Mozilla" + "/a".repeat((MAXIMUM_PARSED_USER_AGENT_LENGTH - "Mozilla".length) / 2)
-
-        val (clientInfo, elapsed) = measureTimedValue { onASmallStack { analyzer(userAgent) } }
+        val (clientInfo, elapsed) = measureTimedValue { onASmallStack { analyzer(userAgent.value) } }
 
         assertThat(clientInfo).isEqualTo(ClientInfo.unknown)
         assertThat(elapsed).isLessThan(ANALYSIS_TIME_LIMIT)
     }
+
+    // The costliest shapes probed: slashes multiplied by other tokens, spaces or brackets.
+    private fun userAgentsWithMorePunctuationThanTheCap() = parameterizedTestArguments(
+        "repeated slashes" to "Mozilla" + "/a".repeat((MAXIMUM_PARSED_USER_AGENT_LENGTH - "Mozilla".length) / 2),
+        "slashes, then spaces" to ("Mozilla" + "/a".repeat(32) + " 1".repeat(MAXIMUM_PARSED_USER_AGENT_LENGTH)).take(MAXIMUM_PARSED_USER_AGENT_LENGTH),
+        "product groups nested as deep as the cap, then brackets closed and opened" to (BROWSER_PREFIX + PRODUCT_GROUP.repeat(MAXIMUM_PARSED_USER_AGENT_NESTING_DEPTH) + ")(a".repeat(MAXIMUM_PARSED_USER_AGENT_LENGTH)).take(MAXIMUM_PARSED_USER_AGENT_LENGTH),
+    )
 
     @ParameterizedTest
     @MethodSource("realUserAgents")
@@ -92,6 +98,7 @@ class NestedUserAgentTests {
         "Chrome on Windows" to REAL_BROWSER_USER_AGENT,
         "Chrome on Android" to "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.6099.144 Mobile Safari/537.36",
         "Safari on iOS" to "Mozilla/5.0 (iPhone; CPU iPhone OS 17_2 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.2 Mobile/15E148 Safari/604.1",
+        "an app's embedded browser, with nearly as much punctuation as the cap allows" to "Mozilla/5.0 (Linux; Android 4.4.2; Build/KVT49L) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/30.0.0.0 Safari/537.36 Instagram 41.0.0.13.92 Android (19/4.4.2; 200dpi; 800x1280; samsung; SM-T310; lt01wifi; smdk4x12; nl_NL; 103516643)",
     )
 
     @ParameterizedTest
@@ -111,23 +118,23 @@ class NestedUserAgentTests {
 
     private fun paddedTo(length: Int): String = (REAL_BROWSER_USER_AGENT + " a".repeat(length)).take(length)
 
-    // A browser's prefix, then product groups (`(a/1`) nested [depth] deep and closed, repeated as often as the separator cap allows, padded without separators up to [length] characters.
+    // A browser's prefix, then product groups (`(a/1`) nested [depth] deep and closed, repeated as often as the punctuation cap allows, padded with letters up to [length] characters.
     private fun closedProductGroups(depth: Int, length: Int): String {
         val groupDepth = minOf(depth, (length - BROWSER_PREFIX.length) / (PRODUCT_GROUP.length + 1))
         val group = PRODUCT_GROUP.repeat(groupDepth) + ")".repeat(groupDepth)
-        val groups = minOf((length - BROWSER_PREFIX.length) / group.length, maxOf(1, SEPARATORS_AFTER_THE_PREFIX / groupDepth))
-        return paddedWithoutSeparators(BROWSER_PREFIX + group.repeat(groups), length)
+        val groups = minOf((length - BROWSER_PREFIX.length) / group.length, maxOf(1, PUNCTUATION_AFTER_THE_PREFIX / (3 * groupDepth)))
+        return paddedWithLetters(BROWSER_PREFIX + group.repeat(groups), length)
     }
 
-    // A browser's prefix, then product groups (`(a/1`) nested [depth] deep and left open, then flat products as the separator cap allows, padded without separators up to [length] characters.
+    // A browser's prefix, then product groups (`(a/1`) nested [depth] deep and left open, then flat products as the punctuation cap allows, padded with letters up to [length] characters.
     private fun unclosedProductGroups(depth: Int, length: Int): String {
         val groupDepth = minOf(depth, (length - BROWSER_PREFIX.length) / PRODUCT_GROUP.length)
         val opened = BROWSER_PREFIX + PRODUCT_GROUP.repeat(groupDepth)
-        val flatProducts = minOf((length - opened.length) / FLAT_PRODUCT.length, maxOf(0, SEPARATORS_AFTER_THE_PREFIX - groupDepth))
-        return paddedWithoutSeparators(opened + FLAT_PRODUCT.repeat(flatProducts), length)
+        val flatProducts = minOf((length - opened.length) / FLAT_PRODUCT.length, maxOf(0, (PUNCTUATION_AFTER_THE_PREFIX - 2 * groupDepth) / 2))
+        return paddedWithLetters(opened + FLAT_PRODUCT.repeat(flatProducts), length)
     }
 
-    private fun paddedWithoutSeparators(text: String, length: Int): String = (text + " x".repeat(length)).take(length)
+    private fun paddedWithLetters(text: String, length: Int): String = (text + "x".repeat(length)).take(length)
 
     private companion object {
         const val BROWSER_PREFIX = "Mozilla/5.0 "
@@ -136,8 +143,8 @@ class NestedUserAgentTests {
         const val YAUAA_DEFAULT_MAXIMUM_LENGTH = 2_048
         const val PRODUCT_GROUP = "(a/1"
         const val FLAT_PRODUCT = " a/1"
-        // The separators a value may hold after the browser prefix's own, so the values at the caps are analysed rather than skipped.
-        const val SEPARATORS_AFTER_THE_PREFIX = MAXIMUM_PARSED_USER_AGENT_SEPARATORS - 1
+        // The punctuation a value may hold after the browser prefix's own (its slash and space), so the values at the caps are analysed rather than skipped.
+        const val PUNCTUATION_AFTER_THE_PREFIX = MAXIMUM_PARSED_USER_AGENT_PUNCTUATION - 2
         // Jetty's default limit on the size of a request's headers, which bounds any one header's value.
         const val REQUEST_HEADER_SIZE_LIMIT = 8 * 1024
         // Far above the tens of milliseconds a value at the caps takes, and far below the seconds of CPU a deeply nested one took before the nesting cap.

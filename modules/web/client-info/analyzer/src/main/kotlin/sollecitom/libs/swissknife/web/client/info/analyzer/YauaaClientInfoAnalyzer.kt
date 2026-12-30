@@ -6,8 +6,9 @@ import sollecitom.libs.swissknife.web.client.info.domain.*
 import nl.basjes.parse.useragent.AgentField
 import nl.basjes.parse.useragent.UserAgent
 import nl.basjes.parse.useragent.UserAgentAnalyzer
+import java.util.concurrent.Semaphore
 
-val ClientInfoAnalyzer.Companion.instance: ClientInfoAnalyzer get() = YauaaClientInfoAnalyzer
+val ClientInfoAnalyzer.Companion.instance: ClientInfoAnalyzer get() = YauaaClientInfoAnalyzer.ofTheProcess
 
 /**
  * The longest User-Agent the analyzer parses; a longer one isn't parsed, so its client is unknown.
@@ -25,27 +26,44 @@ const val MAXIMUM_PARSED_USER_AGENT_LENGTH = 256
 const val MAXIMUM_PARSED_USER_AGENT_NESTING_DEPTH = 8
 
 /**
- * The most separators (`/`, `;` and `,`, combined) a User-Agent the analyzer parses may have; one with more isn't parsed, so its client is unknown.
- * Yauaa's parsing time grows with the square of the number of separators: 256 characters of `/a` took about a third of a second, a few such requests a second keeping a core busy, while real User-Agents have about ten and take a millisecond or two.
+ * The most punctuation characters (anything but a letter, a digit, `.`, `_` or `-`; spaces, `/`, `;`, `,` and brackets included) a User-Agent the analyzer parses may have; one with more isn't parsed, so its client is unknown.
+ * Yauaa's parsing time grows with the number of `/` multiplied by the other tokens: 256 characters of `/a` took about a third of a second, and `(a/1` groups followed by `)(a` as long. Across Yauaa's own 3,766 real test User-Agents of at most 256 characters,
+ * the median has 22 such characters and 99.58% have at most 48; parsing one takes 0.2 ms at the median and 6 ms at most, and the costliest shapes within this cap took about 55 ms, against 300 ms without it.
  */
-const val MAXIMUM_PARSED_USER_AGENT_SEPARATORS = 32
+const val MAXIMUM_PARSED_USER_AGENT_PUNCTUATION = 48
 
-private object YauaaClientInfoAnalyzer : Loggable(), ClientInfoAnalyzer {
-
-    private const val SEPARATORS = "/;,"
-
-    private val analyzer = UserAgentAnalyzer.newBuilder().hideMatcherLoadStats().withAllFields().withUserAgentMaxLength(MAXIMUM_PARSED_USER_AGENT_LENGTH).build()
+/**
+ * Analyses User-Agents with Yauaa, at most [concurrentAnalyses]' permits at once: a request that finds none free gets an unknown client at once, so however costly the values clients send, analysis can't take more of the machine than those permits.
+ * The process's one, [ofTheProcess], allows half the available processors (at least one).
+ */
+internal class YauaaClientInfoAnalyzer(private val concurrentAnalyses: Semaphore) : ClientInfoAnalyzer {
 
     override fun invoke(userAgentValue: String): ClientInfo {
 
-        if (userAgentValue.length > MAXIMUM_PARSED_USER_AGENT_LENGTH || userAgentValue.bracketNestingDepth() > MAXIMUM_PARSED_USER_AGENT_NESTING_DEPTH || userAgentValue.count { it in SEPARATORS } > MAXIMUM_PARSED_USER_AGENT_SEPARATORS) {
+        if (userAgentValue.length > MAXIMUM_PARSED_USER_AGENT_LENGTH || userAgentValue.bracketNestingDepth() > MAXIMUM_PARSED_USER_AGENT_NESTING_DEPTH || userAgentValue.count { it.isPunctuation() } > MAXIMUM_PARSED_USER_AGENT_PUNCTUATION) {
             return ClientInfo.unknown
         }
-        val userAgent = analyzer.parse(userAgentValue)
+        if (!concurrentAnalyses.tryAcquire()) return ClientInfo.unknown
+        val userAgent = try {
+            analyzer.parse(userAgentValue)
+        } finally {
+            concurrentAnalyses.release()
+        }
         if (userAgent.hasSyntaxError()) {
             logger.warn { "User agent has syntax error! Value is ${userAgentValue.asLoggedText()}" } // TODO throw here instead?
         }
         return userAgent.adapted().data()
+    }
+
+    companion object : Loggable() {
+
+        /** The process's analyzer, allowing half the available processors' worth of analyses at once, at least one. */
+        val ofTheProcess: ClientInfoAnalyzer by lazy { YauaaClientInfoAnalyzer(Semaphore(maxOf(1, Runtime.getRuntime().availableProcessors() / 2))) }
+
+        // Built once, on first use, for every instance: building it loads Yauaa's rules, which takes seconds and much memory.
+        private val analyzer by lazy { UserAgentAnalyzer.newBuilder().hideMatcherLoadStats().withAllFields().withUserAgentMaxLength(MAXIMUM_PARSED_USER_AGENT_LENGTH).build() }
+
+        private fun Char.isPunctuation(): Boolean = !isLetterOrDigit() && this != '.' && this != '_' && this != '-'
     }
 
     // The most brackets of any kind open at once, read in one pass; a closing bracket with none open is ignored.
