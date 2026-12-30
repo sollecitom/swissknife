@@ -4,6 +4,7 @@ import kotlin.time.Instant
 import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
+import sollecitom.libs.swissknife.json.parsing.JsonParsing
 import java.math.BigDecimal
 import java.math.BigInteger
 import java.util.*
@@ -14,7 +15,7 @@ fun JSONObject.getRequiredLong(field: String): Long = getLongOrNull(field) ?: mi
 
 // org.json truncates a decimal to an integer outside its own catch, so a value too small for that throws an ArithmeticException.
 // A decimal whose magnitude is below one truncates to zero; answered first, since org.json's truncation of one like 1e-600000000 builds a power of ten for minutes.
-// A number written as text longer than MAXIMUM_LENGTH_OF_A_NUMBER_AS_TEXT reads as absent, like any value of the wrong type: parsing it takes time growing with the square of its length.
+// A number written as text longer than JsonParsing.MAX_NUMBER_LENGTH reads as absent, like any value of the wrong type: parsing it takes time growing with the square of its length.
 fun JSONObject.getBigIntegerOrNull(field: String): BigInteger? = if (isNumberAsTextTooLong(field)) null else if (isMagnitudeBelowOne(field)) BigInteger.ZERO else try {
     getBigInteger(field)
 } catch (_: JSONException) {
@@ -143,9 +144,7 @@ private fun Number.toBigDecimalOrNull(): BigDecimal? = when (this) {
     else -> null
 }
 
-private fun JSONObject.isNumberAsTextTooLong(field: String): Boolean = (opt(field) as? String)?.let { it.length > MAXIMUM_LENGTH_OF_A_NUMBER_AS_TEXT } ?: false
-
-// Far longer than any number written as text for its precision, and short enough to parse at once.
-private const val MAXIMUM_LENGTH_OF_A_NUMBER_AS_TEXT = 1_000
+// The same bound JSON parsing puts on a number, so a number written as text reads only if it could have been sent as a number.
+private fun JSONObject.isNumberAsTextTooLong(field: String): Boolean = (opt(field) as? String)?.let { it.length > JsonParsing.MAX_NUMBER_LENGTH } ?: false
 
 private fun missingField(key: String): Nothing = error("Required JSON field '$key' is missing or null")
