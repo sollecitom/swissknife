@@ -104,11 +104,9 @@ class AvroDecodeFuzzingTests {
         return result!!.getOrThrow()
     }
 
-    private fun reportingSeedOnFailure(test: () -> Unit) = try {
-        test()
-    } catch (failure: AssertionError) {
-        throw AssertionError("Fuzzing failed with seed $seed; rerun it with -D$FUZZ_SEED_PROPERTY=$seed", failure)
-    } catch (failure: Exception) {
+    // A failed assertion or an exception is reported naming the seed; any other error passes on as itself.
+    private fun reportingSeedOnFailure(test: () -> Unit) = catchingFailures(test).getOrElse { failure ->
+        if (failure !is AssertionError && failure !is Exception) throw failure
         throw AssertionError("Fuzzing failed with seed $seed; rerun it with -D$FUZZ_SEED_PROPERTY=$seed", failure)
     }
 
