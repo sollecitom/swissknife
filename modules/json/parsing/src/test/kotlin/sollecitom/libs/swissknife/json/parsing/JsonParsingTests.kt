@@ -8,6 +8,7 @@ import assertk.assertions.doesNotContain
 import assertk.assertions.each
 import assertk.assertions.isEqualTo
 import assertk.assertions.isInstanceOf
+import assertk.assertions.isNotNull
 import assertk.assertions.isSameInstanceAs
 import assertk.assertions.isSuccess
 import assertk.assertions.prop
@@ -322,7 +323,7 @@ class JsonParsingTests {
             thread.start()
             thread.join()
 
-            if (failure != null) assertThat(failure).isInstanceOf<StackOverflowError>() else assertThat(outcome).isInstanceOf<JsonParsing.Parsed<JSONObject>>()
+            if (failure != null) assertThat(failure).isNotNull().isInstanceOf<StackOverflowError>() else assertThat(outcome).isNotNull().isInstanceOf<JsonParsing.Parsed<JSONObject>>()
         }
 
         @Test
