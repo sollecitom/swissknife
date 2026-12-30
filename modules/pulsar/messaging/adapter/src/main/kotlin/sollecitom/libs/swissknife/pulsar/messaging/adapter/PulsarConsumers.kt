@@ -73,7 +73,7 @@ fun <VALUE : Any> PulsarClient.newPartitionAssignmentAwareMessageConsumer(topics
 
 /**
  * A shared consumer of Avro values on [topics], one Queue consumer per topic: unordered, each message acknowledged on its own, for callers that share work rather than keep order.
- * Each topic's consumer prefetches 10 messages unless [customize] says otherwise. Decoding, skipping and retrying are the ordered consumer's.
+ * Each topic's consumer prefetches the [options]' [receive queue][PulsarStreamConsumerOptions.receiveQueueSize] unless [customize] says otherwise. Decoding, skipping and retrying are the ordered consumer's.
  */
 fun <VALUE> PulsarClient.newSharedAvroMessageConsumer(topics: Set<Topic>, consumerName: Name, subscriptionName: Name, read: (bytes: ByteArray, writerSchema: AvroSchema) -> VALUE, options: PulsarStreamConsumerOptions = PulsarStreamConsumerOptions(), customize: QueueConsumerBuilder<GenericRecord>.() -> QueueConsumerBuilder<GenericRecord> = { defaultConsumerCustomization() }): ReadinessAwareMessageConsumer<VALUE> {
 

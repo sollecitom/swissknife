@@ -3,7 +3,7 @@ package sollecitom.libs.swissknife.pulsar.messaging.adapter
 import assertk.assertThat
 import assertk.assertions.contains
 import assertk.assertions.doesNotContain
-import assertk.assertions.isTrue
+import assertk.assertions.isLessThan
 import assertk.assertions.isSameInstanceAs
 import assertk.assertions.startsWith
 import org.junit.jupiter.api.Test
@@ -16,19 +16,26 @@ import sollecitom.libs.swissknife.core.domain.text.OutsideText
 class PulsarClientUnsupportedTests {
 
     @Test
-    fun `the message keeps the need whole and escapes and caps the cause's text`() {
+    fun `describing an unsupported client whose cause carries outside text`() {
 
         val need = "report partition assignment changes (read a segment's key buckets)"
         val cause = IllegalStateException("segment descriptor from the broker\nforged line " + "x".repeat(2 * OutsideText.MAX_LENGTH))
 
         val unsupported = PulsarClientUnsupported(need, cause)
 
-        val prefix = "The Pulsar client in use doesn't let this adapter $need: "
-        val message = unsupported.message.orEmpty()
-        assertThat(message).startsWith(prefix)
-        assertThat(message).doesNotContain("\n")
-        assertThat(message).contains("\\u000aforged line")
-        assertThat(message.removePrefix(prefix).length < cause.toString().length).isTrue()
+        val describedNeed = "$NEEDING_PREFIX$need: "
+        val described = unsupported.message.orEmpty()
+        val describedCause = described.removePrefix(describedNeed)
+        val causeText = cause.toString()
+        assertThat(described).startsWith(describedNeed)
+        assertThat(described).doesNotContain("\n")
+        assertThat(describedCause).contains("\\u000aforged line")
+        assertThat(describedCause.length).isLessThan(causeText.length)
         assertThat(unsupported.cause).isSameInstanceAs(cause)
+    }
+
+    private companion object {
+        // How the failure's message starts, before the need it names.
+        const val NEEDING_PREFIX = "The Pulsar client in use doesn't let this adapter "
     }
 }
