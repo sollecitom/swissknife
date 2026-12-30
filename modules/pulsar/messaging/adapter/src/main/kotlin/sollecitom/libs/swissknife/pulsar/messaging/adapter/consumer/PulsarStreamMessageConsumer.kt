@@ -104,7 +104,7 @@ internal class PulsarStreamMessageConsumer<RAW, DECODED : Any, VALUE>(
             val watching = reportAssignment?.let { AssignmentWatching.resolve().orUnsupported(REPORT_ASSIGNMENTS) }
             streams = topics.map { topic ->
                 val builder = newBuilder(topic)
-                builder.boundReceiveQueue(RECEIVE_QUEUE_SIZE).orUnsupported("bound its receive queue")
+                builder.boundReceiveQueue(options.receiveQueueSize).orUnsupported("bound its receive queue")
                 TopicStream(topic, builder, acknowledgement, watching)
             }
             streams.forEach { stream -> scope.launch { stream.pump() } }
@@ -177,7 +177,7 @@ internal class PulsarStreamMessageConsumer<RAW, DECODED : Any, VALUE>(
         val assignments: PartitionAssignments? = reportAssignment?.let { report -> PartitionAssignments(topic, name.value, emit = report, fail = ::closeFailed) }
         @Volatile private var consumer: StreamConsumer<RAW>? = null
         private val bookkeeping = TopicAcknowledgements<ConsumedPosition>()
-        private val consumed = HandedOverIds<SegmentPosition>()
+        private val consumed = HandedOverIds<SegmentPosition>(idsPerSegment = HandedOverIds.idsPerSegmentFor(options.receiveQueueSize))
         private val guard = Mutex()
 
         suspend fun pump() {
@@ -304,8 +304,6 @@ internal class PulsarStreamMessageConsumer<RAW, DECODED : Any, VALUE>(
     private data class Admitted(val id: PulsarMessageId, val place: Consumed<ConsumedPosition>)
 
     companion object : Loggable() {
-        /** Each segment prefetches this many messages, and v5's buffer is sized from it, so the memory a topic consumer holds has a bound. Not a caller option: the bound depends on it. */
-        const val RECEIVE_QUEUE_SIZE = 10
         private val RECEIVE_RETRY_WAIT = 1.seconds
         private val RELEASE_CHECK_INTERVAL = 1.seconds
         private const val REPORT_ASSIGNMENTS = "report partition assignment changes"

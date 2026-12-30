@@ -25,8 +25,11 @@ internal class HandedOverIds<ID : Any>(private val idsPerSegment: Int = DEFAULT_
     val segmentsTracked: Int get() = bySegment.size
 
     companion object {
-        /** Many times what a segment's receive queues can hold: 10 in its queue, and 10 plus one per segment in v5's buffer. */
+        /** At the default receive queue of 1,000, twice what a segment's receive queue holds: a reconnect redelivers what was queued and what was handed over unacknowledged. */
         const val DEFAULT_IDS_PER_SEGMENT = 2_000
+
+        /** The window for a receive queue of [receiveQueueSize]: twice the queue, and never below the default, so a smaller queue keeps the default's reach. */
+        fun idsPerSegmentFor(receiveQueueSize: Int): Int = maxOf(DEFAULT_IDS_PER_SEGMENT, 2 * receiveQueueSize)
         /** Splits keep adding segments over a consumer's life; this bounds a topic consumer at 128,000 IDs, a few megabytes. */
         const val DEFAULT_SEGMENTS = 64
         private const val INITIAL_CAPACITY = 16

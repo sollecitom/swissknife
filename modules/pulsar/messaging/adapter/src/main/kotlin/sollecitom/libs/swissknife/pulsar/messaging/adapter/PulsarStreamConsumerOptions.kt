@@ -7,25 +7,36 @@ import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 
 /**
- * How a Pulsar consumer behaves where its caller decides: how it waits before re-attempting a decode that must be retried, and how long its subscribe may be refused as busy
- * before it warns, [consumerHandOverLimit], which follows the broker's consumer session grace period. Services fill the limit from their client settings, with
- * [PulsarClientSettings.consumerOptions]. Refuses a limit that isn't positive. Equal when every option is.
+ * How a Pulsar consumer behaves where its caller decides: how it waits before re-attempting a decode that must be retried; how long its subscribe may be refused as busy
+ * before it warns, [consumerHandOverLimit], which follows the broker's consumer session grace period; and how many messages each segment prefetches, [receiveQueueSize].
+ * Services fill the limit from their client settings, with [PulsarClientSettings.consumerOptions]. Refuses a limit that isn't positive and a queue below one message. Equal
+ * when every option is.
+ *
+ * The queue bounds what a consumer holds: up to (Q + 2)·L of payloads per segment, at the client's message size limit L. Its default, [DEFAULT_RECEIVE_QUEUE_SIZE], is
+ * Pulsar's own, which the v4 adapter ran with, so throughput and memory exposure match it; a smaller queue holds less and costs throughput (a queue of 10 kept 1% to 3% of the
+ * default's throughput with 1 ms to 5 ms of network latency), and a smaller L sized to a service's events lowers the exposure without that cost.
  */
-class PulsarStreamConsumerOptions(val decodeRetry: DecodeRetry = DecodeRetry(), val consumerHandOverLimit: Duration = PulsarClientConfiguration.defaultConsumerHandOverLimit) {
+class PulsarStreamConsumerOptions(val decodeRetry: DecodeRetry = DecodeRetry(), val consumerHandOverLimit: Duration = PulsarClientConfiguration.defaultConsumerHandOverLimit, val receiveQueueSize: Int = DEFAULT_RECEIVE_QUEUE_SIZE) {
 
     init {
         require(consumerHandOverLimit.isPositive()) { "The consumer hand-over limit must be positive: $consumerHandOverLimit" }
+        require(receiveQueueSize >= 1) { "A receive queue holds at least one message: $receiveQueueSize" }
     }
 
-    override fun equals(other: Any?) = this === other || other is PulsarStreamConsumerOptions && decodeRetry == other.decodeRetry && consumerHandOverLimit == other.consumerHandOverLimit
+    override fun equals(other: Any?) = this === other || other is PulsarStreamConsumerOptions && decodeRetry == other.decodeRetry && consumerHandOverLimit == other.consumerHandOverLimit && receiveQueueSize == other.receiveQueueSize
 
-    override fun hashCode() = 31 * decodeRetry.hashCode() + consumerHandOverLimit.hashCode()
+    override fun hashCode() = 31 * (31 * decodeRetry.hashCode() + consumerHandOverLimit.hashCode()) + receiveQueueSize
 
-    override fun toString() = "PulsarStreamConsumerOptions(decodeRetry: $decodeRetry, consumerHandOverLimit: $consumerHandOverLimit)"
+    override fun toString() = "PulsarStreamConsumerOptions(decodeRetry: $decodeRetry, consumerHandOverLimit: $consumerHandOverLimit, receiveQueueSize: $receiveQueueSize)"
+
+    companion object {
+        /** Pulsar's own receive queue, the one the v4 adapter ran with. */
+        const val DEFAULT_RECEIVE_QUEUE_SIZE = 1_000
+    }
 }
 
-/** Consumer options with these settings' consumer hand-over limit, and [decodeRetry]. */
-fun PulsarClientSettings.consumerOptions(decodeRetry: DecodeRetry = DecodeRetry()): PulsarStreamConsumerOptions = PulsarStreamConsumerOptions(decodeRetry = decodeRetry, consumerHandOverLimit = consumerHandOverLimit)
+/** Consumer options with these settings' consumer hand-over limit, [decodeRetry] and [receiveQueueSize]. */
+fun PulsarClientSettings.consumerOptions(decodeRetry: DecodeRetry = DecodeRetry(), receiveQueueSize: Int = PulsarStreamConsumerOptions.DEFAULT_RECEIVE_QUEUE_SIZE): PulsarStreamConsumerOptions = PulsarStreamConsumerOptions(decodeRetry = decodeRetry, consumerHandOverLimit = consumerHandOverLimit, receiveQueueSize = receiveQueueSize)
 
 /**
  * How long `receive()` waits before re-attempting a decode that must be retried: [initialDelay] first, then doubling, up to [maximumDelay]. It never runs out, so a message that

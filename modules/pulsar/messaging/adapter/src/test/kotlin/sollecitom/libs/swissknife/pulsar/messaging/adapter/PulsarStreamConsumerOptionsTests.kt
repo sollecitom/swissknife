@@ -35,6 +35,19 @@ class PulsarStreamConsumerOptionsTests {
     }
 
     @Test
+    fun `each segment prefetches 1,000 messages by default, as the v4 adapter's consumers did, and a caller can choose fewer`() {
+
+        assertThat(PulsarStreamConsumerOptions().receiveQueueSize).isEqualTo(1_000)
+        assertThat(PulsarStreamConsumerOptions(receiveQueueSize = 25).receiveQueueSize).isEqualTo(25)
+    }
+
+    @Test
+    fun `a receive queue below one message is refused`() {
+
+        assertThat(catchingFailures { PulsarStreamConsumerOptions(receiveQueueSize = 0) }).failedThrowing<IllegalArgumentException>()
+    }
+
+    @Test
     fun `a hand-over limit that isn't positive is refused`() {
 
         assertThat(catchingFailures { PulsarStreamConsumerOptions(consumerHandOverLimit = Duration.ZERO) }).failedThrowing<IllegalArgumentException>()

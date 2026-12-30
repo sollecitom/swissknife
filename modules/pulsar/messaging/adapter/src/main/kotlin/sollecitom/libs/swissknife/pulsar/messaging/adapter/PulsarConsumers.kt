@@ -107,7 +107,7 @@ private fun <RAW, DECODED : Any, VALUE> PulsarClient.sharedConsumer(topics: Set<
     topics.forEach { it.clientTopicName() }
     requiredMessageSizeLimit()
     return PulsarSharedMessageConsumer(topics = topics, name = consumerName, subscriptionName = subscriptionName, options = options, decode = decode, read = read, newBuilder = { topic ->
-        newQueueConsumer(schema).topic(topic.clientTopicName()).subscriptionName(subscriptionName.value).consumerName(consumerName.value).acknowledgmentGroupTime(Duration.ZERO).receiverQueueSize(SHARED_RECEIVE_QUEUE_SIZE).customize()
+        newQueueConsumer(schema).topic(topic.clientTopicName()).subscriptionName(subscriptionName.value).consumerName(consumerName.value).acknowledgmentGroupTime(Duration.ZERO).receiverQueueSize(options.receiveQueueSize).customize()
     })
 }
 
@@ -116,4 +116,3 @@ private suspend fun <VALUE : Any> decodedByPulsar(message: Message<VALUE>): Puls
     onFailure = { PulsarDecoding.Unmatched(it) },
 )
 
-private const val SHARED_RECEIVE_QUEUE_SIZE = 10

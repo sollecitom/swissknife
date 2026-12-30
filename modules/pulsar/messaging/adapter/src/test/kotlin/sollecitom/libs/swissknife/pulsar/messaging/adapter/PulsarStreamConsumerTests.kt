@@ -40,7 +40,6 @@ import sollecitom.libs.swissknife.messaging.domain.message.forkContext
 import sollecitom.libs.swissknife.messaging.domain.topic.KeepsUnrecognisedTopicKinds
 import sollecitom.libs.swissknife.messaging.domain.topic.Topic
 import sollecitom.libs.swissknife.messaging.test.utils.message.outboundMessage
-import sollecitom.libs.swissknife.pulsar.messaging.adapter.consumer.PulsarStreamMessageConsumer
 import sollecitom.libs.swissknife.pulsar.messaging.adapter.protocol.ids.PulsarMessageId
 import sollecitom.libs.swissknife.pulsar.messaging.internals.boundReceiveQueue
 import sollecitom.libs.swissknife.pulsar.messaging.adapter.protocol.ids.SegmentPositionCodec
@@ -390,11 +389,11 @@ class PulsarStreamConsumerTests : Generators by Generators.from() {
     }
 
     @Test
-    fun `each segment consumer's receive queue is at most 10`() = test(timeout = 60.seconds) {
+    fun `each segment consumer's receive queue is the options' size, 1,000 by default, as the v4 adapter's was`() = test(timeout = 60.seconds) {
 
         val topic = Topic.scalable(Name.random(), Topic.Namespace(Name.random(), Name.random())).also { admin.ensureTopicExists(it, segmentsCount = 3, isAllowAutoUpdateSchema = true) }
         val builder = client.newStreamConsumer(Schema.string()).topic(topic.fullName.value).subscriptionName(Name.random().value)
-        builder.boundReceiveQueue(PulsarStreamMessageConsumer.RECEIVE_QUEUE_SIZE)
+        builder.boundReceiveQueue(PulsarStreamConsumerOptions().receiveQueueSize)
 
         val consumer = builder.subscribe()
         val queues = consumer.segmentReceiveQueues()
@@ -402,7 +401,7 @@ class PulsarStreamConsumerTests : Generators by Generators.from() {
 
         assertThat(queues).all {
             transform { it.keys }.isEqualTo(setOf(0L, 1L, 2L))
-            transform { it.values.all { size -> size <= 10 } }.isTrue()
+            transform { it.values.toSet() }.isEqualTo(setOf(1_000))
         }
     }
 
