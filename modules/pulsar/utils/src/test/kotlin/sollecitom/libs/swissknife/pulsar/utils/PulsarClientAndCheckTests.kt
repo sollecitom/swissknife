@@ -66,7 +66,7 @@ class PulsarClientAndCheckTests : LifecycleManager by LifecycleManager.standard 
 
         val readiness = client.checkReadiness(timeout = LONGER_THAN_OPERATION_TIMEOUT)
 
-        assertThat(readiness).isEqualTo(ReadinessCheckResult.Failed("failed to reach 'Apache Pulsar' as part of a readiness check"))
+        assertThat(readiness).isEqualTo(ReadinessCheckResult.Failed("failed to reach 'Apache Pulsar' at $UNREACHABLE_BROKER_URL as part of a readiness check"))
         stopAll { client.shutdown() }
     }
 
@@ -77,7 +77,7 @@ class PulsarClientAndCheckTests : LifecycleManager by LifecycleManager.standard 
 
         val readiness = client.withReadinessCheck().checkReadiness(timeout = LONG_ENOUGH)
 
-        assertThat(readiness).isEqualTo(ReadinessCheckResult.Failed("failed to reach 'Apache Pulsar' as part of a readiness check"))
+        assertThat(readiness).isEqualTo(ReadinessCheckResult.Failed("failed to reach 'Apache Pulsar' at ${pulsar.pulsarBrokerUrl} as part of a readiness check"))
     }
 
     @AfterAll

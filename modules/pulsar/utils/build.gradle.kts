@@ -16,6 +16,8 @@ dependencies {
 
     implementation(projects.loggerCore)
     implementation(projects.kotlinFailurePolicy)
+    // The broker URL a client connects to, which v5 can't be asked for, for the readiness check to name.
+    implementation(projects.pulsarMessagingInternals)
 
     testImplementation(projects.coreTestUtils)
     testImplementation(projects.pulsarTestUtils)

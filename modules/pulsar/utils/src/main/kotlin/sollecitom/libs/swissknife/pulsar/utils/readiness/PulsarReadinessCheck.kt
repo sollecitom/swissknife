@@ -9,13 +9,15 @@ import sollecitom.libs.swissknife.core.domain.text.Name
 import sollecitom.libs.swissknife.kotlin.failure.policy.exceptionsOnly
 import sollecitom.libs.swissknife.kotlin.failure.policy.suspendCatchingFailures
 import sollecitom.libs.swissknife.logger.core.loggable.Loggable
+import sollecitom.libs.swissknife.pulsar.messaging.internals.Reached
+import sollecitom.libs.swissknife.pulsar.messaging.internals.serviceUrl
 import sollecitom.libs.swissknife.readiness.domain.ReadinessAware
 import sollecitom.libs.swissknife.readiness.domain.ReadinessCheckResult
 
 /**
  * A readiness check that reaches Pulsar by creating a producer on a tenant that doesn't exist: the broker answering that the topic isn't there means it's reachable and serving
- * scalable topics. A broker with scalable topics disabled fails it, naming the setting; any other failure fails it as unreachable. A producer created after all, because someone
- * made that tenant, is closed again, and the check passes.
+ * scalable topics. A broker with scalable topics disabled fails it, naming the setting; any other failure fails it as unreachable, naming the broker URL the client connects to. A
+ * producer created after all, because someone made that tenant, is closed again, and the check passes.
  */
 class PulsarReadinessCheck(private val pulsar: PulsarClient, private val adapterName: Name = defaultAdapterName) : ReadinessAware {
 
@@ -30,7 +32,7 @@ class PulsarReadinessCheck(private val pulsar: PulsarClient, private val adapter
         logger.debug(failure) { "Failed to reach '${adapterName.value}'" }
         return when {
             failure.isScalableTopicsDisabled() -> ReadinessCheckResult.Failed("'${adapterName.value}' doesn't serve scalable topics: the broker runs with scalableTopicsEnabled=false")
-            else -> ReadinessCheckResult.Failed("failed to reach '${adapterName.value}' as part of a readiness check")
+            else -> ReadinessCheckResult.Failed("failed to reach '${adapterName.value}'${brokerUrl()} as part of a readiness check")
         }
     }
 
@@ -42,6 +44,12 @@ class PulsarReadinessCheck(private val pulsar: PulsarClient, private val adapter
             return
         }
         producer.async().close().await()
+    }
+
+    // The URL is read from the client, so it's the one in use; if it can't be read, the failure is named without it.
+    private fun brokerUrl(): String = when (val reached = pulsar.serviceUrl()) {
+        is Reached.Applied -> " at ${reached.value}"
+        is Reached.Refused -> ""
     }
 
     // v5 has no type for this refusal, so it's matched by the broker's message, which a test against a broker with the setting off pins.
