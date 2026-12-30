@@ -255,6 +255,46 @@ class OpenApiRulesTests {
             }
         }
 
+        @Test
+        fun `refuses an example of another JSON type under an inline OpenAPI 3_1 string schema`() {
+
+            val api = apiWithResponseMediaType {
+                schema = SwaggerJsonSchema().types(setOf("string"))
+                example = 42
+            }
+
+            val result = api.checkAgainstRules(rule)
+
+            assertThat(result).isNotCompliantWithOnlyViolation<ExamplesSchemaComplianceRule.IncompatibleJsonSchemaViolation, OpenAPI> { violation ->
+                assertThat(violation.example.name).isEqualTo("<unnamed single example>")
+            }
+        }
+
+        @Test
+        fun `accepts a string example under an inline OpenAPI 3_1 string schema`() {
+
+            val api = apiWithResponseMediaType {
+                schema = SwaggerJsonSchema().types(setOf("string"))
+                example = "abc"
+            }
+
+            val result = api.checkAgainstRules(rule)
+
+            assertThat(result).isCompliant()
+        }
+
+        @Test
+        fun `refuses a parameter example of another JSON type under an inline OpenAPI 3_1 string schema`() {
+
+            val api = apiWithHeaderParameter(examples = mapOf("Valid" to Example().value("abc"), "Number" to Example().value(42)))
+
+            val result = api.checkAgainstRules(rule)
+
+            assertThat(result).isNotCompliantWithOnlyViolation<ExamplesSchemaComplianceRule.IncompatibleJsonSchemaViolation, OpenAPI> { violation ->
+                assertThat(violation.example.name).isEqualTo("Number")
+            }
+        }
+
         private fun apiWithHeaderParameter(examples: Map<String, Example>) = buildOpenApi {
             path("/things") {
                 get {

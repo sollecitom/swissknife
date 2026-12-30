@@ -3,6 +3,8 @@ package sollecitom.libs.swissknife.openapi.checking.checker.rules
 import com.fasterxml.jackson.databind.JsonNode
 import com.fasterxml.jackson.databind.node.ObjectNode
 import io.swagger.v3.core.util.Json
+import io.swagger.v3.core.util.Json31
+import io.swagger.v3.oas.models.SpecVersion
 import io.swagger.v3.oas.models.OpenAPI
 import io.swagger.v3.oas.models.media.Content
 import io.swagger.v3.oas.models.media.MediaType
@@ -142,9 +144,12 @@ class ExamplesSchemaComplianceRule(private val mediaTypesToCheck: Set<String>, p
 
     private fun Schema<*>.asJsonSchema() = jsonObject(this).asSchema()
 
+    // An OpenAPI 3.1 schema is JSON Schema, written by the 3.1 mapper: the 3.0 one drops its `type` (held as `types`), so an example of any JSON type would pass it.
+    // An OpenAPI 3.0 schema keeps the 3.0 mapper, whose keywords (a boolean `exclusiveMaximum`, `nullable`) differ from JSON Schema's.
     private fun jsonObject(schema: Schema<*>): JSONObject {
 
-        val node = Json.mapper().convertValue(schema, ObjectNode::class.java) // TODO this removes "const" from the schema for some reason - fix it when you have time
+        val mapper = if (schema.specVersion == SpecVersion.V31) Json31.mapper() else Json.mapper()
+        val node = mapper.convertValue(schema, ObjectNode::class.java) // TODO the 3.0 mapper removes "const" from the schema - fix it when you have time
         return JSONObject.parse(node.toString())
     }
 
