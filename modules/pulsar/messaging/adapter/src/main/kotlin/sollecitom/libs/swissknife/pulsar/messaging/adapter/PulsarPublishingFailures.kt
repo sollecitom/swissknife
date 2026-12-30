@@ -41,12 +41,15 @@ internal object PulsarPublishingFailures {
         return when {
             chain.any { it is ValueTooLarge } -> Refused.TooLarge
             chain.any { it is ValueEncodingFailed } -> Refused.NotEncodable
-            chain.any { it.javaClass.name == V4_INVALID_MESSAGE } -> Refused.TooLarge
+            isPulsarSizeRefusal(failure) -> Refused.TooLarge
             failure is PulsarClientException.NotFoundException -> Refused.MissingTopic
             failure is PulsarClientException.IncompatibleSchemaException -> Refused.IncompatibleSchema
             else -> null
         }
     }
+
+    /** Whether [failure] is, or wraps, Pulsar's own refusal of a message's size after compression: v4's InvalidMessageException, matched by name. */
+    fun isPulsarSizeRefusal(failure: Exception): Boolean = (sequenceOf(failure) + failure.causes).any { it.javaClass.name == V4_INVALID_MESSAGE }
 
     private fun unavailabilityOf(failure: Exception): Unavailable = when (failure) {
         is PulsarClientException.MemoryBufferIsFullException, is PulsarClientException.ProducerQueueIsFullException -> Unavailable.MemoryLimitFull

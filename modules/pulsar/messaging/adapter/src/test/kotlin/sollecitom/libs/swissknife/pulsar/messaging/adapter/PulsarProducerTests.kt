@@ -86,6 +86,20 @@ class PulsarProducerTests {
         assertThat(result).isRefusedAs(Problem.Refused.TooLarge)
     }
 
+    // A client whose limit is above the broker's lets the value through its own check, and Pulsar refuses it against the broker's limit.
+    @Test
+    fun `a value under the client's limit but over the broker's is refused as too large, not published`() = test(timeout = 60.seconds) {
+
+        clientWithLimit("32MiB").use { generous ->
+            val producer = generous.newMessageProducer(newName(), newTopic(), Schema.bytes())
+
+            val result = suspendCatchingFailures { producer.produce(outboundMessage(key = "key", value = Random.nextBytes(EIGHTEEN_MIB))) }
+            producer.stop()
+
+            assertThat(result).isRefusedAs(Problem.Refused.TooLarge)
+        }
+    }
+
     @Test
     fun `the limit applies before compression`() = test(timeout = 60.seconds) {
 
@@ -183,5 +197,6 @@ class PulsarProducerTests {
 
     private companion object {
         const val SIXTEEN_MIB = 16 * 1024 * 1024
+        const val EIGHTEEN_MIB = 18 * 1024 * 1024
     }
 }

@@ -16,8 +16,6 @@ import sollecitom.libs.swissknife.messaging.domain.message.producer.MessagePubli
 import sollecitom.libs.swissknife.messaging.domain.message.producer.MessagePublishingFailed.Problem.Refused
 import sollecitom.libs.swissknife.messaging.domain.topic.Topic
 import sollecitom.libs.swissknife.pulsar.messaging.adapter.configuration.defaultProducerCustomization
-import sollecitom.libs.swissknife.pulsar.messaging.internals.Reached
-import sollecitom.libs.swissknife.pulsar.messaging.internals.messageSizeLimit
 import sollecitom.libs.swissknife.pulsar.utils.ValueEncodingFailed
 import sollecitom.libs.swissknife.pulsar.utils.clientTopicName
 
@@ -54,7 +52,8 @@ private class PulsarMessageProducer<VALUE>(override val name: Name, override val
 
     private fun stoppedFailure() = MessagePublishingFailed.refused(topic, Refused.ProducerClosed, IllegalStateException("Producer '${name.value}' was stopped"))
 
-    // Pulsar's failures, and our schemas' refusals, which v5 passes on as the schema threw them; anything else is a bug, and passes through as itself.
+    // Pulsar's failures, our schemas' refusals, which v5 passes on as the schema threw them, and Pulsar's own size refusal, which can arrive as v4's exception unwrapped; anything
+    // else is a bug, and passes through as itself.
     private inline fun <RESULT> translatingFailures(classify: (Topic, Exception) -> MessagePublishingFailed, action: () -> RESULT): RESULT = try {
         action()
     } catch (failure: PulsarClientException) {
@@ -63,6 +62,8 @@ private class PulsarMessageProducer<VALUE>(override val name: Name, override val
         throw classify(topic, failure)
     } catch (failure: ValueTooLarge) {
         throw classify(topic, failure)
+    } catch (failure: Exception) {
+        throw if (PulsarPublishingFailures.isPulsarSizeRefusal(failure)) classify(topic, failure) else failure
     }
 }
 
@@ -74,9 +75,6 @@ private class PulsarMessageProducer<VALUE>(override val name: Name, override val
  */
 fun <VALUE> PulsarClient.newMessageProducer(name: Name, topic: Topic, schema: Schema<VALUE>, customize: ProducerBuilder<VALUE>.() -> ProducerBuilder<VALUE> = { defaultProducerCustomization() }): MessageProducer<VALUE> {
 
-    val limit = when (val reached = messageSizeLimit()) {
-        is Reached.Applied -> requireNotNull(reached.value) { "This Pulsar client has no message size limit, so its producers can't keep to what its consumers accept: build it with PulsarClientConfiguration.newClient, or set maxMessageUncompressedSize" }
-        is Reached.Refused -> throw PulsarClientUnsupported("read its message size limit", reached.cause)
-    }
+    val limit = requiredMessageSizeLimit()
     return PulsarMessageProducer(name, topic, newProducer(SizeLimitedSchema(schema, limit)).blockIfQueueFull(false).customize())
 }
