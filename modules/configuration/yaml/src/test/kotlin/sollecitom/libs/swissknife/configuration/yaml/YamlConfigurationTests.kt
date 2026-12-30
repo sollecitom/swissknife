@@ -266,6 +266,25 @@ class YamlConfigurationTests {
         }
 
         @Test
+        fun `a file of two documents is read as its first document`() {
+
+            val environment = StandardEnvironment.fromYaml("a: 1\n---\nb: 2\n".byteInputStream(), source = "two-documents.yml")
+
+            assertThat(environment["a"]).isEqualTo("1")
+            assertThat(environment["b"]).isEqualTo(null)
+        }
+
+        @Test
+        fun `attempting to read a file of two documents whose second takes it over the parser's code-point limit`() {
+
+            val document = "a: 1\n---\nb: ${"x".repeat(3_145_728)}\n"
+
+            val attempt = catchingFailures { StandardEnvironment.fromYaml(document.byteInputStream(), source = "two-documents.yml") }
+
+            assertThat(attempt).failedThrowing<ConfigurationRefused>().prop(ConfigurationRefused::problems).single().isEqualTo(UnreadableSource(source = "two-documents.yml", reason = Reason.TOO_LARGE))
+        }
+
+        @Test
         fun `attempting to read a document over the parser's limit of 3,145,728 code points`() {
 
             val document = "a: ${"x".repeat(3_145_728)}\n"

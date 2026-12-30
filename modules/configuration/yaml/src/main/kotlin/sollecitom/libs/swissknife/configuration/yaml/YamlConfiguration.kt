@@ -53,7 +53,8 @@ private fun readYaml(source: String, open: () -> InputStream): Environment {
     } catch (_: IOException) {
         refuse(source, Reason.CANNOT_OPEN)
     }
-    // SnakeYAML refuses a document over its code-point limit as it reads, as if it weren't YAML: counted first, it's refused as too large.
+    // The whole text is counted against SnakeYAML's code-point limit before parsing, so going over it is refused as too large, where SnakeYAML would say it isn't YAML.
+    // That's stricter than SnakeYAML, which counts only what it reads: only a file's first document is read, yet later documents count too, so a file whose later documents take it over is refused.
     if (text.codePointCount(0, text.length) > MAXIMUM_CODE_POINTS) refuse(source, Reason.TOO_LARGE)
     return when (val document = parse(text, source)) {
         null -> Environment.EMPTY
