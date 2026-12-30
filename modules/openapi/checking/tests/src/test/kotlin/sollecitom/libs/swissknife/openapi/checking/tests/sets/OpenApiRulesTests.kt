@@ -21,6 +21,9 @@ import sollecitom.libs.swissknife.openapi.checking.checker.rules.MandatoryReques
 import sollecitom.libs.swissknife.openapi.checking.checker.rules.MandatoryVersioningPathPrefixRule
 import io.swagger.v3.oas.models.OpenAPI
 import org.junit.jupiter.api.Nested
+import sollecitom.libs.swissknife.openapi.parser.OpenApiReader
+import java.nio.file.Files
+import kotlin.io.path.writeText
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.TestInstance
 import org.junit.jupiter.api.TestInstance.Lifecycle.PER_CLASS
@@ -309,6 +312,90 @@ class OpenApiRulesTests {
 
             assertThat(result).isNotCompliantWithOnlyViolation<ExamplesSchemaComplianceRule.IncompatibleJsonSchemaViolation, OpenAPI> { violation ->
                 assertThat(violation.example.name).isEqualTo("Number")
+            }
+        }
+
+        @Test
+        fun `refuses an example other than the constant an inline OpenAPI 3_1 schema requires`() {
+
+            val api = apiWithResponseMediaType {
+                schema = SwaggerJsonSchema().apply { setConst("expected") }
+                example = "another"
+            }
+
+            val result = api.checkAgainstRules(rule)
+
+            assertThat(result).isNotCompliantWithOnlyViolation<ExamplesSchemaComplianceRule.IncompatibleJsonSchemaViolation, OpenAPI> { violation ->
+                assertThat(violation.example.name).isEqualTo("<unnamed single example>")
+            }
+        }
+
+        @Test
+        fun `refuses an example of none of the JSON types an inline OpenAPI 3_1 schema allows`() {
+
+            val api = apiWithResponseMediaType {
+                schema = SwaggerJsonSchema().types(setOf("string", "null"))
+                example = 42
+            }
+
+            val result = api.checkAgainstRules(rule)
+
+            assertThat(result).isNotCompliantWithOnlyViolation<ExamplesSchemaComplianceRule.IncompatibleJsonSchemaViolation, OpenAPI> { violation ->
+                assertThat(violation.example.name).isEqualTo("<unnamed single example>")
+            }
+        }
+
+        @Test
+        fun `checks an example against an external schema the parser resolved into an OpenAPI 3_1 one`() {
+
+            val api = parsedApiReferencingAnExternalSchema(exampleText = "42")
+
+            val result = api.checkAgainstRules(rule)
+
+            assertThat(result).isNotCompliantWithOnlyViolation<ExamplesSchemaComplianceRule.IncompatibleJsonSchemaViolation, OpenAPI> { violation ->
+                assertThat(violation.location).isEqualTo(ExamplesSchemaComplianceRule.Location.ResponseBody("200"))
+            }
+        }
+
+        @Test
+        fun `accepts an example that complies with an external schema the parser resolved into an OpenAPI 3_1 one`() {
+
+            val api = parsedApiReferencingAnExternalSchema(exampleText = "\"hello\"")
+
+            val result = api.checkAgainstRules(rule)
+
+            assertThat(result).isCompliant()
+        }
+
+        // An OpenAPI 3.1 specification whose response schema is an external `$ref`, parsed as services parse theirs (fully resolved), so the rule sees the resolved schema, not the reference.
+        private fun parsedApiReferencingAnExternalSchema(exampleText: String): OpenAPI {
+
+            val directory = Files.createTempDirectory("openapi-external-schema")
+            directory.resolve("Greeting.json").writeText("""{ "${'$'}schema": "https://json-schema.org/draft/2020-12/schema", "type": "object", "additionalProperties": false, "required": ["text"], "properties": { "text": { "type": "string" } } }""")
+            val specification = directory.resolve("api.yaml")
+            specification.writeText(
+                """
+                openapi: 3.1.0
+                info:
+                  title: Greetings
+                  version: 1.0.0
+                paths:
+                  /greetings:
+                    get:
+                      responses:
+                        "200":
+                          description: A greeting.
+                          content:
+                            application/json:
+                              schema:
+                                ${'$'}ref: './Greeting.json'
+                              example: { "text": $exampleText }
+                """.trimIndent()
+            )
+            return try {
+                OpenApiReader.parse(specification.toString())
+            } finally {
+                directory.toFile().deleteRecursively()
             }
         }
 
