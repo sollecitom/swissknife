@@ -29,13 +29,18 @@ internal class PulsarReceivedMessage<RAW, DECODED, out VALUE>(
     override val publishedAt: Instant by lazy { message.publishTime().toKotlinInstant() }
     override val properties by lazy { ProtocolProperties.removeFrom(message.properties()) }
 
-    // Every Pulsar message carries one, since producer_name is a required field of its metadata, so a missing one is loud. v5 names each segment's producer after the producer,
-    // with `-seg-<segment>` added, so that suffix is dropped to give the name the producer was given.
-    override val producerName by lazy { Name(message.producerName().orElseThrow { IllegalStateException("Pulsar delivered message $id with no producer name, a required field of its metadata") }.replace(segmentProducerSuffix, "")) }
+    // Every Pulsar message carries one, since producer_name is a required field of its metadata, so a missing one is loud.
+    override val producerName by lazy { producerNameOf(message.producerName().orElseThrow { IllegalStateException("Pulsar delivered message $id with no producer name, a required field of its metadata") }) }
 
     override suspend fun acknowledge() = acknowledgement()
 
     override fun toString() = "PulsarReceivedMessage(id: $id)"
 }
+
+/*
+ * The name a producer was given, from the name Pulsar delivered: v5 names each segment's producer after the producer, with `-seg-<segment>` added, so that suffix is dropped. A
+ * name that is nothing but the suffix stays as it was delivered.
+ */
+internal fun producerNameOf(delivered: String): Name = Name(delivered.replace(segmentProducerSuffix, "").ifBlank { delivered })
 
 private val segmentProducerSuffix = Regex("-seg-\\d+$")
