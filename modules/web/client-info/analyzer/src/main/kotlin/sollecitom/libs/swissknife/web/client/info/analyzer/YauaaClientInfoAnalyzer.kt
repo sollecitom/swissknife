@@ -7,6 +7,14 @@ import nl.basjes.parse.useragent.AgentField
 import nl.basjes.parse.useragent.UserAgent
 import nl.basjes.parse.useragent.UserAgentAnalyzer
 import java.util.concurrent.Semaphore
+import java.util.concurrent.TimeUnit.NANOSECONDS
+import java.util.concurrent.atomic.AtomicLong
+import java.util.concurrent.atomic.AtomicReference
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.minutes
+import kotlin.time.TimeMark
+import kotlin.time.TimeSource
 
 val ClientInfoAnalyzer.Companion.instance: ClientInfoAnalyzer get() = YauaaClientInfoAnalyzer.ofTheProcess
 
@@ -28,22 +36,32 @@ const val MAXIMUM_PARSED_USER_AGENT_NESTING_DEPTH = 8
 /**
  * The most punctuation characters (anything but a letter, a digit, `.`, `_` or `-`; spaces, `/`, `;`, `,` and brackets included) a User-Agent the analyzer parses may have; one with more isn't parsed, so its client is unknown.
  * Yauaa's parsing time grows with the number of `/` multiplied by the other tokens: 256 characters of `/a` took about a third of a second, and `(a/1` groups followed by `)(a` as long. Across Yauaa's own 3,766 real test User-Agents of at most 256 characters,
- * the median has 22 such characters and 99.58% have at most 48; parsing one takes 0.2 ms at the median and 6 ms at most, and the costliest shapes within this cap took about 55 ms, against 300 ms without it.
+ * the median has 22 such characters and 99.58% have at most 48; parsing one takes 0.2 ms at the median and 6 ms at most, and the costliest shapes within this cap took about 55 to 70 ms, against 300 ms without it.
  */
 const val MAXIMUM_PARSED_USER_AGENT_PUNCTUATION = 48
 
 /**
- * Analyses User-Agents with Yauaa, at most [concurrentAnalyses]' permits at once: a request that finds none free gets an unknown client at once, so however costly the values clients send, analysis can't take more of the machine than those permits.
- * The process's one, [ofTheProcess], allows half the available processors (at least one).
+ * Analyses User-Agents with Yauaa, at most [concurrentAnalyses]' permits at once: a request that finds none free within [permitWait] gets an unknown client, so however costly the values clients send, analysis can't take more of the machine than those permits.
+ * The process's one, [ofTheProcess], has a permit per available processor (at least two) and waits [PERMIT_WAIT]: real parses take 0.2 ms and crafted ones within the caps about 60 ms at most, so ordinary traffic finds a permit, and a flood of costly values gets unknown clients.
+ * Each skipped analysis is counted, and the count logged at most once every [REJECTIONS_REPORT_INTERVAL] while it rises, so an operator sees when clients go unanalysed.
  */
-internal class YauaaClientInfoAnalyzer(private val concurrentAnalyses: Semaphore) : ClientInfoAnalyzer {
+internal class YauaaClientInfoAnalyzer(private val concurrentAnalyses: Semaphore, private val permitWait: Duration = PERMIT_WAIT) : ClientInfoAnalyzer {
+
+    private val skipped = AtomicLong()
+    private val lastReport = AtomicReference<TimeMark?>(null)
+
+    /** How many analyses found no permit within [permitWait], so far. */
+    val skippedAnalyses: Long get() = skipped.get()
 
     override fun invoke(userAgentValue: String): ClientInfo {
 
         if (userAgentValue.length > MAXIMUM_PARSED_USER_AGENT_LENGTH || userAgentValue.bracketNestingDepth() > MAXIMUM_PARSED_USER_AGENT_NESTING_DEPTH || userAgentValue.count { it.isPunctuation() } > MAXIMUM_PARSED_USER_AGENT_PUNCTUATION) {
             return ClientInfo.unknown
         }
-        if (!concurrentAnalyses.tryAcquire()) return ClientInfo.unknown
+        if (!concurrentAnalyses.tryAcquire(permitWait.inWholeNanoseconds, NANOSECONDS)) {
+            recordASkippedAnalysis()
+            return ClientInfo.unknown
+        }
         val userAgent = try {
             analyzer.parse(userAgentValue)
         } finally {
@@ -55,10 +73,30 @@ internal class YauaaClientInfoAnalyzer(private val concurrentAnalyses: Semaphore
         return userAgent.adapted().data()
     }
 
+    // Logs the count when the last report is older than the interval, or there's none; when calls race, the one that moves the report on logs.
+    private fun recordASkippedAnalysis() {
+
+        val count = skipped.incrementAndGet()
+        val last = lastReport.get()
+        if (last != null && last.elapsedNow() < REJECTIONS_REPORT_INTERVAL) return
+        if (lastReport.compareAndSet(last, TimeSource.Monotonic.markNow())) {
+            logger.warn { "$count User-Agent analyses so far found every analysis permit busy for $permitWait, so their clients are unknown" }
+        }
+    }
+
     companion object : Loggable() {
 
-        /** The process's analyzer, allowing half the available processors' worth of analyses at once, at least one. */
-        val ofTheProcess: ClientInfoAnalyzer by lazy { YauaaClientInfoAnalyzer(Semaphore(maxOf(1, Runtime.getRuntime().availableProcessors() / 2))) }
+        /** How long an analysis waits for a permit before its client is unknown. */
+        val PERMIT_WAIT = 5.milliseconds
+
+        /** The least time between two logs of the count of skipped analyses. */
+        val REJECTIONS_REPORT_INTERVAL = 1.minutes
+
+        /** The process's analyzer: a permit per available processor, at least two. */
+        val ofTheProcess: ClientInfoAnalyzer by lazy { withAPermitPerProcessor() }
+
+        /** An analyzer with a permit per available processor, at least two, as the process's has. */
+        fun withAPermitPerProcessor(): YauaaClientInfoAnalyzer = YauaaClientInfoAnalyzer(Semaphore(maxOf(2, Runtime.getRuntime().availableProcessors())))
 
         // Built once, on first use, for every instance: building it loads Yauaa's rules, which takes seconds and much memory.
         private val analyzer by lazy { UserAgentAnalyzer.newBuilder().hideMatcherLoadStats().withAllFields().withUserAgentMaxLength(MAXIMUM_PARSED_USER_AGENT_LENGTH).build() }
