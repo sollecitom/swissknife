@@ -27,7 +27,7 @@ import sollecitom.libs.swissknife.openapi.checking.checker.model.allOperations
 import sollecitom.libs.swissknife.openapi.checking.checker.model.allResponses
 import io.swagger.v3.oas.models.media.JsonSchema as SwaggerJsonSchema
 
-// TODO doesn't work when 'const' is specified in the schemata (use 'enum' instead)
+// TODO an OpenAPI 3.0 schema loses 'const' (use 'enum' instead); an OpenAPI 3.1 schema keeps it
 class ExamplesSchemaComplianceRule(private val mediaTypesToCheck: Set<String>, private val jsonSchemasDirectoryName: String = defaultJsonSchemasDirectory) : ComplianceRule<OpenAPI> {
 
     init {
