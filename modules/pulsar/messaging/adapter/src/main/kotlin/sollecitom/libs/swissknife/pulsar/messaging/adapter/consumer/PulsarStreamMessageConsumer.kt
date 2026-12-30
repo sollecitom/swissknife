@@ -34,6 +34,8 @@ import sollecitom.libs.swissknife.pulsar.messaging.adapter.protocol.PulsarReceiv
 import sollecitom.libs.swissknife.pulsar.messaging.adapter.protocol.ids.LineageReading
 import sollecitom.libs.swissknife.pulsar.messaging.adapter.protocol.ids.OutsideText
 import sollecitom.libs.swissknife.pulsar.messaging.adapter.protocol.ids.PulsarMessageId
+import sollecitom.libs.swissknife.messaging.domain.partitioning.PartitionAssignmentChange
+import sollecitom.libs.swissknife.pulsar.messaging.internals.AssignmentWatching
 import sollecitom.libs.swissknife.pulsar.messaging.internals.ConsumedPosition
 import sollecitom.libs.swissknife.pulsar.messaging.internals.Reached
 import sollecitom.libs.swissknife.pulsar.messaging.internals.SegmentPosition
@@ -58,6 +60,10 @@ import sollecitom.libs.swissknife.messaging.domain.message.Message as DomainMess
  *
  * Fails closed: if the Pulsar client can't bound the receive queue or take the acknowledgement vector, `start()` fails with [PulsarClientUnsupported]; if a received message's
  * position can't be read, the consumer closes, fails readiness, and `receive()` throws it.
+ *
+ * Given [reportAssignment], it also reports each topic's partitions, its segments, as [PartitionAssignments] describes, through v5's internal assignment listener: if that can't
+ * be resolved, `start()` fails with [PulsarClientUnsupported]; if it can't be installed or read once running, or a segment is held only in part, the consumer closes and fails
+ * readiness, naming the cause.
  */
 internal class PulsarStreamMessageConsumer<RAW, DECODED : Any, VALUE>(
     override val topics: Set<Topic>,
@@ -68,6 +74,7 @@ internal class PulsarStreamMessageConsumer<RAW, DECODED : Any, VALUE>(
     private val decode: suspend (Message<RAW>) -> PulsarDecoding<DECODED>,
     private val read: (Message<RAW>, DECODED) -> VALUE,
     private val logEntries: LogEntries = LogEntries(),
+    private val reportAssignment: ((PartitionAssignmentChange) -> Unit)? = null,
 ) : ReadinessAwareMessageConsumer<VALUE> {
 
     private val health = ConsumerHealth(consumerName = name.value, handOverLimit = options.consumerHandOverLimit)
@@ -91,12 +98,14 @@ internal class PulsarStreamMessageConsumer<RAW, DECODED : Any, VALUE>(
             check(!stopped) { "Pulsar consumer '${name.value}' was stopped" }
             if (streams.isNotEmpty()) return
             val acknowledgement = VectorAcknowledgement.resolve().orUnsupported("acknowledge only what it has handed over")
+            val watching = reportAssignment?.let { AssignmentWatching.resolve().orUnsupported(REPORT_ASSIGNMENTS) }
             streams = topics.map { topic ->
                 val builder = newBuilder(topic)
                 builder.boundReceiveQueue(RECEIVE_QUEUE_SIZE).orUnsupported("bound its receive queue")
-                TopicStream(topic, builder, acknowledgement)
+                TopicStream(topic, builder, acknowledgement, watching)
             }
             streams.forEach { stream -> scope.launch { stream.pump() } }
+            streams.forEach { stream -> stream.assignments?.let { assignments -> scope.launch { checkingReleases(assignments) } } }
         }
     }
 
@@ -118,6 +127,7 @@ internal class PulsarStreamMessageConsumer<RAW, DECODED : Any, VALUE>(
             scope.coroutineContext.job.cancelAndJoin()
             streams.forEach { it.close() }
             deliveries.close()
+            streams.forEach { it.assignments?.stopped() }
         }
     }
 
@@ -143,13 +153,21 @@ internal class PulsarStreamMessageConsumer<RAW, DECODED : Any, VALUE>(
         streams.forEach { it.closeWithoutWaiting() }
     }
 
+    private suspend fun checkingReleases(assignments: PartitionAssignments) {
+        while (scope.isActive) {
+            delay(RELEASE_CHECK_INTERVAL)
+            assignments.check()
+        }
+    }
+
     private fun failClosed(failure: RuntimeException): Nothing {
         closeFailed(failure)
         throw failure
     }
 
-    private inner class TopicStream(val topic: Topic, private val builder: StreamConsumerBuilder<RAW>, private val acknowledgement: VectorAcknowledgement) {
+    private inner class TopicStream(val topic: Topic, private val builder: StreamConsumerBuilder<RAW>, private val acknowledgement: VectorAcknowledgement, private val watching: AssignmentWatching?) {
 
+        val assignments: PartitionAssignments? = reportAssignment?.let { report -> PartitionAssignments(topic, name.value, emit = report, fail = ::closeFailed) }
         @Volatile private var consumer: StreamConsumer<RAW>? = null
         private val bookkeeping = TopicAcknowledgements<ConsumedPosition>()
         private val consumed = HandedOverIds<SegmentPosition>()
@@ -161,7 +179,19 @@ internal class PulsarStreamMessageConsumer<RAW, DECODED : Any, VALUE>(
                 val subscribed = subscribe() ?: return
                 consumer = subscribed
                 if (!acknowledgement.accepts(subscribed)) return closeFailed(PulsarClientUnsupported("acknowledge only what it has handed over", IllegalStateException("The subscribed Stream consumer is a ${subscribed.javaClass.name}, not the class whose acknowledgement was resolved")))
+                if (!watchAssignments(subscribed)) return
                 receiveFrom(subscribed)
+            }
+        }
+
+        // Installs the assignment report on a new subscription, before anything is received from it; false when it can't, and the consumer has closed.
+        private fun watchAssignments(subscribed: StreamConsumer<RAW>): Boolean {
+
+            val assignments = assignments ?: return true
+            val watching = watching ?: return true
+            return when (val installed = watching.install(subscribed, changed = assignments::changed, broken = { closeFailed(PulsarClientUnsupported(REPORT_ASSIGNMENTS, it)) })) {
+                is Reached.Applied -> true.also { assignments.watching(installed.value) }
+                is Reached.Refused -> false.also { closeFailed(PulsarClientUnsupported(REPORT_ASSIGNMENTS, installed.cause)) }
             }
         }
 
@@ -213,6 +243,8 @@ internal class PulsarStreamMessageConsumer<RAW, DECODED : Any, VALUE>(
         private suspend fun handOver(message: Message<RAW>, id: PulsarMessageId, place: Consumed<ConsumedPosition>, decoded: DECODED, context: DomainMessage.Context): ReceivedMessage<VALUE> {
 
             val received = PulsarReceivedMessage(id = id, message = message, decoded = decoded, read = read, context = context, logEntry = logEntries.of(message, health)) { acknowledge(place) }
+            assignments?.handingOver(id.segment, place.sequence)
+            ensureRunning()
             guard.withLock { bookkeeping.handedOver(place) }
             return received
         }
@@ -235,6 +267,7 @@ internal class PulsarStreamMessageConsumer<RAW, DECODED : Any, VALUE>(
                 plan.vectors.forEach { send(it) }
                 bookkeeping.acknowledged(plan)
             }
+            assignments?.acknowledged(place.sequence)
         }
 
         private fun send(vector: List<ConsumedPosition>) {
@@ -265,5 +298,7 @@ internal class PulsarStreamMessageConsumer<RAW, DECODED : Any, VALUE>(
         /** Each segment prefetches this many messages, and v5's buffer is sized from it, so the memory a topic consumer holds has a bound. Not a caller option: the bound depends on it. */
         const val RECEIVE_QUEUE_SIZE = 10
         private val RECEIVE_RETRY_WAIT = 1.seconds
+        private val RELEASE_CHECK_INTERVAL = 1.seconds
+        private const val REPORT_ASSIGNMENTS = "report partition assignment changes"
     }
 }

@@ -1,5 +1,9 @@
 package sollecitom.libs.swissknife.messaging.domain.message.consumer
 
-import sollecitom.libs.swissknife.messaging.domain.partitioning.PartitionAssignmentChangesAware
+import sollecitom.libs.swissknife.messaging.domain.partitioning.PartitionedAwareMessageConsumer
 
-interface PartitionAssignmentChangesAwareMessageConsumer<out VALUE> : MessageConsumer<VALUE>, PartitionAssignmentChangesAware
+/**
+ * A consumer that reports which partitions of its topics it holds, through [partitionAssignmentChanges]. It is a [PartitionedAwareMessageConsumer], so a caller asking for
+ * either gets it.
+ */
+interface PartitionAssignmentChangesAwareMessageConsumer<out VALUE> : PartitionedAwareMessageConsumer<VALUE>

@@ -15,6 +15,7 @@ import org.apache.pulsar.client.api.v5.schema.Schema
 import org.apache.pulsar.client.impl.BatchMessageIdImpl
 import org.apache.pulsar.client.impl.v5.MessageIdV5
 import org.junit.jupiter.api.Test
+import sollecitom.libs.swissknife.pulsar.messaging.internals.AssignmentWatching
 import sollecitom.libs.swissknife.pulsar.messaging.internals.BUILT_AGAINST_PULSAR_VERSION
 import sollecitom.libs.swissknife.pulsar.messaging.internals.Reached
 import sollecitom.libs.swissknife.pulsar.messaging.internals.SegmentPosition
@@ -59,6 +60,12 @@ interface PulsarClientInternalsSpecification {
     fun `the acknowledgement vector's path resolves`() {
 
         assertThat(VectorAcknowledgement.resolve()).isInstanceOf<Reached.Applied<VectorAcknowledgement>>()
+    }
+
+    @Test
+    fun `the assignment listener and the release check resolve`() {
+
+        assertThat(AssignmentWatching.resolve()).isInstanceOf<Reached.Applied<AssignmentWatching>>()
     }
 
     @Test

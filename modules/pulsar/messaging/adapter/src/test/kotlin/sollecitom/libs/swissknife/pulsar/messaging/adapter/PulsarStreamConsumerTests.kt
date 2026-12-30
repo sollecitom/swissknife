@@ -1,11 +1,13 @@
 package sollecitom.libs.swissknife.pulsar.messaging.adapter
 
+import assertk.all
 import assertk.assertThat
 import assertk.assertions.contains
 import assertk.assertions.containsExactly
 import assertk.assertions.isEqualTo
 import assertk.assertions.isInstanceOf
 import assertk.assertions.isEmpty
+import assertk.assertions.isNotEqualTo
 import assertk.assertions.isNotNull
 import assertk.assertions.isNull
 import assertk.assertions.isTrue
@@ -36,7 +38,11 @@ import sollecitom.libs.swissknife.messaging.domain.message.forkContext
 import sollecitom.libs.swissknife.messaging.domain.topic.KeepsUnrecognisedTopicKinds
 import sollecitom.libs.swissknife.messaging.domain.topic.Topic
 import sollecitom.libs.swissknife.messaging.test.utils.message.outboundMessage
+import sollecitom.libs.swissknife.pulsar.messaging.adapter.consumer.PulsarStreamMessageConsumer
 import sollecitom.libs.swissknife.pulsar.messaging.adapter.protocol.ids.PulsarMessageId
+import sollecitom.libs.swissknife.pulsar.messaging.internals.Reached
+import sollecitom.libs.swissknife.pulsar.messaging.internals.boundReceiveQueue
+import sollecitom.libs.swissknife.pulsar.messaging.internals.segmentReceiveQueues
 import sollecitom.libs.swissknife.pulsar.messaging.adapter.protocol.ids.SegmentPositionCodec
 import sollecitom.libs.swissknife.pulsar.test.utils.admin
 import sollecitom.libs.swissknife.pulsar.test.utils.client
@@ -311,6 +317,90 @@ class PulsarStreamConsumerTests : Generators by Generators.from() {
 
         assertThat(received.value).isEqualTo(1)
         assertThat(detail).isEmpty()
+    }
+
+    @Test
+    fun `a split mid-stream: the parent is drained before its children, and each child comes in full order`() = test(timeout = 180.seconds) {
+
+        val topic = newTopic()
+        val producer = client.newMessageProducer(Name.random(), topic, Schema.string())
+        (1..20).forEach { n -> producer.produce(outboundMessage(key = "key-$n", value = json(n))) }
+        val consumer = client.newJsonMessageConsumer(setOf(topic), consumerName = Name.random(), subscriptionName = Name.random(), read = { it.getInt("n") })
+        consumer.start()
+        val beforeSplit = (1..10).map { withTimeout(30.seconds) { consumer.receive() }.also { it.acknowledge() } }
+
+        admin.scalableTopics().splitSegment(topic.fullName.value, 0)
+        (21..60).forEach { n -> producer.produce(outboundMessage(key = "key-$n", value = json(n))) }
+        val afterSplit = (11..60).map { withTimeout(60.seconds) { consumer.receive() }.also { it.acknowledge() } }
+        producer.stop()
+        consumer.stop()
+
+        val received = beforeSplit + afterSplit
+        val parent = received.takeWhile { it.id.partition == Topic.Partition.of(0) }
+        assertThat(parent.map { it.value }).isEqualTo((1..20).toList())
+        received.drop(parent.size).groupBy { it.id.partition }.forEach { (partition, messages) ->
+            assertThat(partition).isNotEqualTo(Topic.Partition.of(0))
+            assertThat(messages.map { it.value }).isEqualTo(messages.map { it.value }.sorted())
+        }
+        assertThat(received.map { it.value }.sorted()).isEqualTo((1..60).toList())
+    }
+
+    @Test
+    fun `a skip as a segment's last message, then a split: the children start only once the skip is acknowledged`() = test(timeout = 180.seconds) {
+
+        val topic = newTopic()
+        produce(topic, json(1))
+        produce(topic, "not json")
+        val consumer = client.newJsonMessageConsumer(setOf(topic), consumerName = Name.random(), subscriptionName = Name.random(), read = { it.getInt("n") })
+        consumer.start()
+        val first = withTimeout(30.seconds) { consumer.receive() }
+
+        admin.scalableTopics().splitSegment(topic.fullName.value, 0)
+        produce(topic, json(3))
+        val whileSkipHeld = withTimeoutOrNull(10.seconds) { consumer.receive() }
+        first.acknowledge()
+        val afterSkipAcknowledged = withTimeout(60.seconds) { consumer.receive() }
+        consumer.stop()
+
+        assertThat(whileSkipHeld).isNull()
+        assertThat(afterSkipAcknowledged.value).isEqualTo(3)
+        assertThat(afterSkipAcknowledged.id.partition).isNotEqualTo(Topic.Partition.of(0))
+    }
+
+    // Dedup keeps the IDs of the 64 segments that delivered most recently, so a consumer holding 65 loses dedup for one, never a message.
+    @Test
+    fun `a consumer holding more segments than dedup tracks receives every message`() = test(timeout = 240.seconds) {
+
+        val topic = Topic.scalable(Name.random(), Topic.Namespace(Name.random(), Name.random())).also { admin.ensureTopicExists(it, segmentsCount = 65, isAllowAutoUpdateSchema = true) }
+        val producer = client.newMessageProducer(Name.random(), topic, Schema.string())
+        val values = (1..1_300).toList()
+        values.forEach { n -> producer.produce(outboundMessage(key = "key-$n", value = json(n))) }
+        producer.stop()
+        val consumer = client.newJsonMessageConsumer(setOf(topic), consumerName = Name.random(), subscriptionName = Name.random(), read = { it.getInt("n") })
+        consumer.start()
+
+        val received = values.map { withTimeout(60.seconds) { consumer.receive() }.also { it.acknowledge() } }
+        consumer.stop()
+
+        assertThat(received.map { it.value }.sorted()).isEqualTo(values)
+        assertThat(received.map { it.id.partition }.toSet().size).isEqualTo(65)
+    }
+
+    @Test
+    fun `each segment consumer's receive queue is at most 10`() = test(timeout = 60.seconds) {
+
+        val topic = Topic.scalable(Name.random(), Topic.Namespace(Name.random(), Name.random())).also { admin.ensureTopicExists(it, segmentsCount = 3, isAllowAutoUpdateSchema = true) }
+        val builder = client.newStreamConsumer(Schema.string()).topic(topic.fullName.value).subscriptionName(Name.random().value)
+        builder.boundReceiveQueue(PulsarStreamMessageConsumer.RECEIVE_QUEUE_SIZE)
+
+        val consumer = builder.subscribe()
+        val queues = consumer.segmentReceiveQueues()
+        consumer.close()
+
+        assertThat(queues).isInstanceOf<Reached.Applied<Map<Long, Int>>>().transform { it.value }.all {
+            transform { it.keys }.isEqualTo(setOf(0L, 1L, 2L))
+            transform { it.values.all { size -> size <= 10 } }.isTrue()
+        }
     }
 
     @AfterAll

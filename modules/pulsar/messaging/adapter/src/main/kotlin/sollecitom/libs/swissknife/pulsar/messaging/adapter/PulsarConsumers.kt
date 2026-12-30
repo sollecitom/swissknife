@@ -11,6 +11,8 @@ import sollecitom.libs.swissknife.core.domain.text.Name
 import sollecitom.libs.swissknife.kotlin.failure.policy.suspendCatchingFailures
 import sollecitom.libs.swissknife.messaging.domain.topic.Topic
 import sollecitom.libs.swissknife.pulsar.messaging.adapter.configuration.defaultConsumerCustomization
+import sollecitom.libs.swissknife.messaging.domain.partitioning.PartitionAssignmentChange
+import sollecitom.libs.swissknife.pulsar.messaging.adapter.consumer.PulsarPartitionAssignmentAwareMessageConsumer
 import sollecitom.libs.swissknife.pulsar.messaging.adapter.consumer.PulsarSharedMessageConsumer
 import sollecitom.libs.swissknife.pulsar.messaging.adapter.consumer.PulsarStreamMessageConsumer
 import sollecitom.libs.swissknife.pulsar.messaging.adapter.decoding.DecodeRow
@@ -50,6 +52,26 @@ fun <VALUE : Any> PulsarClient.newMessageConsumer(topics: Set<Topic>, consumerNa
 }
 
 /**
+ * An ordered consumer of [schema]'s values on [topics], as [newMessageConsumer], that also reports which partitions it holds; on a scalable topic a partition is a segment. Its
+ * promises, for each partition:
+ * 1. events alternate, starting with `PartitionAssigned`;
+ * 2. `PartitionAssigned` is emitted before `receive()` hands over any message of the partition that follows it. That's emission order only: a collector on another coroutine can
+ *    see the event after the message, so load per-partition state lazily, keyed by the message's `id.partition`, and treat the events as hints to drop state;
+ * 3. `PartitionUnassigned` comes once the partition has left this consumer and every message of it `receive()` handed over is acknowledged, at most a second later, and no
+ *    message of it is handed over after, until it's assigned again. A message Pulsar still delivers after that is assigned again first, and unassigned again once acknowledged;
+ * 4. `stop()` unassigns every partition still held, once the consumer is closed.
+ *
+ * The flow has no replay: collect it before `start()`. It needs a broker that gives each segment one consumer (`scalableTopicEntryBucketBudget=1` and
+ * `scalableTopicEntryBucketMaxPerSegment=1`): assigned only some of a segment's key buckets, it closes and fails readiness, naming the segment and the settings. It reaches
+ * Pulsar's internal assignment listener, so if that can't be resolved `start()` fails with [PulsarClientUnsupported], and if it fails once running the consumer closes and fails
+ * readiness, naming the cause. On a broker that shares segments by key, caches kept per partition need keying by key.
+ */
+fun <VALUE : Any> PulsarClient.newPartitionAssignmentAwareMessageConsumer(topics: Set<Topic>, consumerName: Name, subscriptionName: Name, schema: Schema<VALUE>, options: PulsarStreamConsumerOptions = PulsarStreamConsumerOptions(), customize: StreamConsumerBuilder<VALUE>.() -> StreamConsumerBuilder<VALUE> = { defaultConsumerCustomization() }): ReadinessAwarePartitionAssignmentAwareMessageConsumer<VALUE> {
+
+    return PulsarPartitionAssignmentAwareMessageConsumer.of { report -> streamConsumer(topics, consumerName, subscriptionName, schema, options, customize, decode = ::decodedByPulsar, reportAssignment = report) { _, value -> value } }
+}
+
+/**
  * A shared consumer of Avro values on [topics], one Queue consumer per topic: unordered, each message acknowledged on its own, for callers that share work rather than keep order.
  * Each topic's consumer prefetches 10 messages unless [customize] says otherwise. Decoding, skipping and retrying are the ordered consumer's.
  */
@@ -71,11 +93,11 @@ fun <VALUE : Any> PulsarClient.newSharedMessageConsumer(topics: Set<Topic>, cons
 }
 
 // The adapter's own settings come first, so the customiser's win: acknowledgements are flushed at once, with no receipt.
-private fun <RAW, DECODED : Any, VALUE> PulsarClient.streamConsumer(topics: Set<Topic>, consumerName: Name, subscriptionName: Name, schema: Schema<RAW>, options: PulsarStreamConsumerOptions, customize: StreamConsumerBuilder<RAW>.() -> StreamConsumerBuilder<RAW>, decode: suspend (Message<RAW>) -> PulsarDecoding<DECODED>, read: (Message<RAW>, DECODED) -> VALUE): ReadinessAwareMessageConsumer<VALUE> {
+private fun <RAW, DECODED : Any, VALUE> PulsarClient.streamConsumer(topics: Set<Topic>, consumerName: Name, subscriptionName: Name, schema: Schema<RAW>, options: PulsarStreamConsumerOptions, customize: StreamConsumerBuilder<RAW>.() -> StreamConsumerBuilder<RAW>, decode: suspend (Message<RAW>) -> PulsarDecoding<DECODED>, reportAssignment: ((PartitionAssignmentChange) -> Unit)? = null, read: (Message<RAW>, DECODED) -> VALUE): ReadinessAwareMessageConsumer<VALUE> {
 
     topics.forEach { it.clientTopicName() }
     requiredMessageSizeLimit()
-    return PulsarStreamMessageConsumer(topics = topics, name = consumerName, subscriptionName = subscriptionName, options = options, decode = decode, read = read, newBuilder = { topic ->
+    return PulsarStreamMessageConsumer(topics = topics, name = consumerName, subscriptionName = subscriptionName, options = options, decode = decode, read = read, reportAssignment = reportAssignment, newBuilder = { topic ->
         newStreamConsumer(schema).topic(topic.clientTopicName()).subscriptionName(subscriptionName.value).consumerName(consumerName.value).acknowledgmentGroupTime(Duration.ZERO).customize()
     })
 }
