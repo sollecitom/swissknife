@@ -33,7 +33,8 @@ data object BoundedSchemaNestingRule : ComplianceRule<JsonSchema> {
     const val MAXIMUM_PATH_LENGTH = 64
 
     /**
-     * The most paths down a schema, from it to each schema it applies that applies none: validation can take each of them on one value, so their number bounds its time, which grows exponentially with branches on every level otherwise (a `oneOf` of 4 on each of 12 levels took 3.2 seconds to validate `{}`; 531,441 paths took 338 ms).
+     * The most paths down a schema, from it to each schema it applies that applies none: validation can take each of them, so their number bounds the work it does on one value, which grows exponentially with branches on every level otherwise (a `oneOf` of 4 on each of 12 levels took 3.2 seconds to validate `{}`; 531,441 paths took 338 ms).
+     * It doesn't bound the work on a body: json-sKema validates each element of an array, or each property, once per path reaching the keyword that applies a schema to it, so that work is the paths multiplied by the elements.
      * The workspace's broadest schemas have about 1,300, and validating 10,000 takes milliseconds.
      */
     const val MAXIMUM_PATHS = 10_000L
