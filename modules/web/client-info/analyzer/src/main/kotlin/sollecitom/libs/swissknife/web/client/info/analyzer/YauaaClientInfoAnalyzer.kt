@@ -10,10 +10,11 @@ import nl.basjes.parse.useragent.UserAgentAnalyzer
 val ClientInfoAnalyzer.Companion.instance: ClientInfoAnalyzer get() = YauaaClientInfoAnalyzer
 
 /**
- * The longest User-Agent the analyzer parses; a longer one isn't parsed.
- * Yauaa's parser recurses with the value's nesting, and a stack overflow while serving a request halts the process, so the cap is set here, pinned by a test, rather than left to the library's default (2,048 in Yauaa 8.4.0).
+ * The longest User-Agent the analyzer parses; a longer one isn't parsed, so its client is unknown.
+ * Yauaa's parser recurses with the value's nesting, and a stack overflow while serving a request halts the process, so the cap is set here, pinned by a test on the smallest stack a service runs with, rather than left to the library's default (2,048 in Yauaa 8.4.0, which overflows a 512 KiB stack on 2,048 nested parentheses).
+ * Real User-Agents are a few hundred characters at most.
  */
-const val MAXIMUM_PARSED_USER_AGENT_LENGTH = 2_048
+const val MAXIMUM_PARSED_USER_AGENT_LENGTH = 512
 
 private object YauaaClientInfoAnalyzer : Loggable(), ClientInfoAnalyzer {
 

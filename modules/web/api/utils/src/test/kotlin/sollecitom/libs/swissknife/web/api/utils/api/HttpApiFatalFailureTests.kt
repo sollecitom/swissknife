@@ -34,7 +34,7 @@ import sollecitom.libs.swissknife.json.parsing.JsonParsing
 import sollecitom.libs.swissknife.json.utils.JsonSchema
 import sollecitom.libs.swissknife.json.utils.asSchema
 import sollecitom.libs.swissknife.kotlin.failure.policy.catchingFailures
-import sollecitom.libs.swissknife.logger.test.utils.hasMessagesContaining
+import sollecitom.libs.swissknife.logger.core.LogEntry
 import sollecitom.libs.swissknife.logger.test.utils.withCapturedLogsOf
 import sollecitom.libs.swissknife.web.api.domain.endpoint.Endpoint
 import sollecitom.libs.swissknife.web.api.utils.filters.catchAndLogErrors
@@ -136,7 +136,8 @@ class HttpApiFatalFailureTests {
 
         assertThat(logged.result).containsExactly(500, 500)
         assertThat(exits.get()).isEqualTo(1)
-        assertThat(logged.entries).hasMessagesContaining("Halting the process after a fatal failure while serving GET /fatal", "Already halting; another fatal failure while serving GET /fatal")
+        // The two requests race, so either line can come first.
+        assertThat(logged.entries.map(LogEntry::message).sortedBy { it.startsWith("Already") }.map { it.substringBefore(":") }).containsExactly("Halting the process after a fatal failure while serving GET /fatal", "Already halting; another fatal failure while serving GET /fatal")
     }
 
     @Test
