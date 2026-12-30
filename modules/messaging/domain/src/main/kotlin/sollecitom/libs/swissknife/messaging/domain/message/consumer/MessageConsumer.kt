@@ -10,7 +10,11 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.isActive
 
-/** Consumes messages from one or more topics. Call [receive] to get the next message. Acknowledging a received message may also acknowledge earlier messages from the same topic (see [ReceivedMessage.acknowledge]). */
+/**
+ * Consumes messages from one or more topics, ordered per partition and at least once: each partition's messages come in the order they were written, and a message may come
+ * again, after a restart or a partition moving to another consumer, until it's acknowledged. Call [receive] to get the next message. Acknowledging a received message may also
+ * acknowledge every message received before it from the same topic (see [ReceivedMessage.acknowledge]), so acknowledge a message only once you're done with every earlier one.
+ */
 interface MessageConsumer<out VALUE> : Startable, Stoppable, AutoCloseable {
 
     val name: Name

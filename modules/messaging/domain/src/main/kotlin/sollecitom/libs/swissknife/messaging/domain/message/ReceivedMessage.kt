@@ -32,7 +32,11 @@ interface ReceivedMessage<out VALUE> : Message<VALUE>, Comparable<ReceivedMessag
     /** Where the messaging system's log appended the message, by the log's own clock, or null when the log doesn't record it. */
     val logEntry: LogEntry? get() = null
 
-    /** Acknowledges this message. Depending on the messaging system, it may also acknowledge earlier messages received from the same topic, so acknowledge a message only once you're done with every earlier one. */
+    /**
+     * Acknowledges this message. Depending on the messaging system, it may also acknowledge every message received before it from the same topic, in the order they were
+     * received, but never one not received yet, so acknowledge a message only once you're done with every earlier one. It returns once the acknowledgement is on its way, with no
+     * receipt, so a message may still come again.
+     */
     suspend fun acknowledge()
 
     override fun compareTo(other: ReceivedMessage<*>) = id.compareTo(other.id)

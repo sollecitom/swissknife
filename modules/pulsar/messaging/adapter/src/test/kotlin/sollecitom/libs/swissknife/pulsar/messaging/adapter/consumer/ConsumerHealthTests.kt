@@ -1,0 +1,128 @@
+package sollecitom.libs.swissknife.pulsar.messaging.adapter.consumer
+
+import assertk.assertThat
+import assertk.assertions.containsExactly
+import assertk.assertions.isEmpty
+import assertk.assertions.isEqualTo
+import assertk.assertions.isFalse
+import assertk.assertions.isTrue
+import assertk.assertions.single
+import assertk.assertions.startsWith
+import org.apache.pulsar.client.api.v5.PulsarClientException
+import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.TestInstance
+import org.junit.jupiter.api.TestInstance.Lifecycle.PER_CLASS
+import sollecitom.libs.swissknife.core.domain.text.Name
+import sollecitom.libs.swissknife.messaging.domain.topic.Topic
+import sollecitom.libs.swissknife.readiness.domain.ReadinessCheckResult
+import kotlin.time.Duration.Companion.hours
+import kotlin.time.Duration.Companion.minutes
+import kotlin.time.Duration.Companion.seconds
+import kotlin.time.TestTimeSource
+
+/* The busy and duplicate-name readiness rules: a subscribe refused as busy never fails readiness, however long it lasts, and past the hand-over limit it warns once. */
+@TestInstance(PER_CLASS)
+class ConsumerHealthTests {
+
+    private val topic = Topic.scalable(Name("orders"))
+
+    @Test
+    fun `a busy subscribe below the hand-over limit stays ready, and says it's retrying`() {
+
+        val time = TestTimeSource()
+        val health = ConsumerHealth(consumerName = CONSUMER, handOverLimit = 2.minutes, timeSource = time)
+
+        val warned = health.subscribeFailed(topic, busy())
+
+        assertThat(warned).isFalse()
+        assertThat(health.readiness).isEqualTo(ReadinessCheckResult.Passed)
+        assertThat(health.detail).single().startsWith("subscribing to topic ${topic.fullName.value} failed, retrying")
+    }
+
+    // Two live instances sharing a name: the second's subscribe is refused as busy for as long as the first runs.
+    @Test
+    fun `a busy subscribe past the hand-over limit warns once, naming a shared name as a cause, and stays ready`() {
+
+        val time = TestTimeSource()
+        val health = ConsumerHealth(consumerName = CONSUMER, handOverLimit = 2.minutes, timeSource = time)
+        health.subscribeFailed(topic, busy())
+
+        time += 3.minutes
+        val warnedPastTheLimit = health.subscribeFailed(topic, busy())
+        time += 1.minutes
+        val warnedAgain = health.subscribeFailed(topic, busy())
+
+        assertThat(warnedPastTheLimit).isTrue()
+        assertThat(warnedAgain).isFalse()
+        assertThat(health.readiness).isEqualTo(ReadinessCheckResult.Passed)
+        assertThat(health.detail).containsExactly("busy for 4 minutes on topic ${topic.fullName.value}: another consumer holds the segment, or two live instances share the name '$CONSUMER'")
+    }
+
+    // An old instance stuck on a message keeps the segment for as long as it's stuck; failing readiness would stop the instance carrying the fix from rolling out.
+    @Test
+    fun `a subscribe refused as busy for hours still never fails readiness`() {
+
+        val time = TestTimeSource()
+        val health = ConsumerHealth(consumerName = CONSUMER, handOverLimit = 2.minutes, timeSource = time)
+        health.subscribeFailed(topic, busy())
+
+        time += 5.hours
+        health.subscribeFailed(topic, busy())
+
+        assertThat(health.readiness).isEqualTo(ReadinessCheckResult.Passed)
+    }
+
+    @Test
+    fun `a consumer assignment refusal counts as busy`() {
+
+        val time = TestTimeSource()
+        val health = ConsumerHealth(consumerName = CONSUMER, handOverLimit = 2.minutes, timeSource = time)
+        health.subscribeFailed(topic, RuntimeException("subscribe failed", ConsumerAssignException()))
+
+        time += 3.minutes
+        val warned = health.subscribeFailed(topic, RuntimeException("subscribe failed", ConsumerAssignException()))
+
+        assertThat(warned).isTrue()
+        assertThat(health.readiness).isEqualTo(ReadinessCheckResult.Passed)
+    }
+
+    @Test
+    fun `a failure of another kind ends the busy streak, so the limit counts again from the next busy refusal`() {
+
+        val time = TestTimeSource()
+        val health = ConsumerHealth(consumerName = CONSUMER, handOverLimit = 2.minutes, timeSource = time)
+        health.subscribeFailed(topic, busy())
+        time += 90.seconds
+        health.subscribeFailed(topic, PulsarClientException.TimeoutException("timed out"))
+        health.subscribeFailed(topic, busy())
+
+        time += 90.seconds
+        val warned = health.subscribeFailed(topic, busy())
+
+        assertThat(warned).isFalse()
+    }
+
+    @Test
+    fun `subscribing at last clears what was retried`() {
+
+        val time = TestTimeSource()
+        val health = ConsumerHealth(consumerName = CONSUMER, handOverLimit = 2.minutes, timeSource = time)
+        health.subscribeFailed(topic, busy())
+        time += 3.minutes
+        health.subscribeFailed(topic, busy())
+
+        health.subscribed(topic)
+
+        assertThat(health.readiness).isEqualTo(ReadinessCheckResult.Passed)
+        assertThat(health.detail).isEmpty()
+    }
+
+    private fun busy() = PulsarClientException.ConsumerBusyException("Exclusive consumer is already connected")
+
+    /* Named as Pulsar's own, which the adapter matches by its simple name. */
+    private class ConsumerAssignException : RuntimeException("the segment is assigned to another consumer")
+
+    private companion object {
+        const val CONSUMER = "orders.consumer.node-1"
+    }
+}

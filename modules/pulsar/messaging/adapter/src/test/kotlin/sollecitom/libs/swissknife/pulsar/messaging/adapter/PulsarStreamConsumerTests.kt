@@ -7,11 +7,13 @@ import assertk.assertions.containsExactly
 import assertk.assertions.isEqualTo
 import assertk.assertions.isInstanceOf
 import assertk.assertions.isEmpty
+import assertk.assertions.isNotEmpty
 import assertk.assertions.isNotEqualTo
 import assertk.assertions.isNotNull
 import assertk.assertions.isNull
 import assertk.assertions.isTrue
 import kotlinx.coroutines.async
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withTimeoutOrNull
@@ -52,6 +54,7 @@ import sollecitom.libs.swissknife.readiness.domain.ReadinessCheckResult
 import sollecitom.libs.swissknife.test.utils.assertions.failedThrowing
 import sollecitom.libs.swissknife.test.utils.execution.utils.test
 import java.io.ByteArrayOutputStream
+import java.util.Collections
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.minutes
@@ -402,6 +405,88 @@ class PulsarStreamConsumerTests : Generators by Generators.from() {
         }
     }
 
+    @Test
+    fun `with more consumers than segments, one consumer receives the segment in full order and the others stay idle, until it stops and another continues in order`() = test(timeout = 180.seconds) {
+
+        val topic = newTopic()
+        val subscription = Name.random()
+        val consumers = List(3) { client.newJsonMessageConsumer(setOf(topic), consumerName = Name.random(), subscriptionName = subscription, read = { it.getInt("n") }) }
+        val received = consumers.map { Collections.synchronizedList(mutableListOf<Int>()) }
+        consumers.forEach { it.start() }
+        val collecting = consumers.mapIndexed { index, consumer -> launch { collectAcknowledging(consumer, received[index]) } }
+
+        produceKeyedAndKeyless(topic, 1..30)
+        eventually { received.sumOf { it.size } == 30 }
+        delay(3.seconds)
+        val active = received.indexOfFirst { it.isNotEmpty() }
+        val firstRound = received.map { it.toList() }
+        consumers[active].stop()
+        produceKeyedAndKeyless(topic, 31..60)
+        eventually { received.sumOf { it.size } == 60 }
+        delay(3.seconds)
+        val secondRound = received.mapIndexed { index, values -> values.drop(firstRound[index].size) }
+        collecting.forEach { it.cancel() }
+        consumers.forEach { it.stop() }
+
+        assertThat(firstRound.filter { it.isNotEmpty() }).containsExactly((1..30).toList())
+        assertThat(secondRound.filter { it.isNotEmpty() }).containsExactly((31..60).toList())
+        assertThat(secondRound[active]).isEmpty()
+    }
+
+    @Test
+    fun `interleaved topics, closed and reopened, skip nothing`() = test(timeout = 120.seconds) {
+
+        val first = newTopic()
+        val second = newTopic()
+        (1..20).forEach { n -> produce(if (n % 2 == 0) second else first, json(n)) }
+        val subscription = Name.random()
+
+        val beforeClose = consumingTopics(setOf(first, second), subscription) { consumer -> List(10) { consumer.receive().also { it.acknowledge() } } }
+        val seen = beforeClose.map { it.value }.toMutableSet()
+        val afterReopen = consumingTopics(setOf(first, second), subscription) { consumer ->
+            buildList { while (!seen.containsAll((1..20).toList())) add(consumer.receive().also { it.acknowledge(); seen += it.value }) }
+        }
+
+        assertThat(seen).isEqualTo((1..20).toSet())
+        listOf(beforeClose, afterReopen).forEach { session ->
+            listOf(first, second).forEach { topic -> session.filter { it.id.topic == topic }.map { it.value }.let { values -> assertThat(values).isEqualTo(values.sorted()) } }
+        }
+    }
+
+    @Test
+    fun `a skip as the last message of a segment that moves lets the release complete, and the new owner continues with nothing redelivered but the skip`() = test(timeout = 180.seconds) {
+
+        val topic = Topic.scalable(Name.random(), Topic.Namespace(Name.random(), Name.random())).also { admin.ensureTopicExists(it, segmentsCount = 2, isAllowAutoUpdateSchema = true) }
+        val keys = (1..20).map { "key-$it" }
+        val producer = client.newMessageProducer(Name.random(), topic, Schema.string())
+        keys.forEachIndexed { index, key -> producer.produce(outboundMessage(key = key, value = json(index + 1))) }
+        keys.forEach { key -> producer.produce(outboundMessage(key = key, value = "not json")) }
+        val subscription = Name.random()
+        val first = client.newJsonMessageConsumer(setOf(topic), consumerName = Name("b-${Name.random().value}"), subscriptionName = subscription, read = { it.getInt("n") })
+        first.start()
+        val handedOver = List(20) { withTimeout(30.seconds) { first.receive() } }
+        val afterTheSkips = withTimeoutOrNull(5.seconds) { first.receive() }
+
+        val second = client.newJsonMessageConsumer(setOf(topic), consumerName = Name("a-${Name.random().value}"), subscriptionName = subscription, read = { it.getInt("n") })
+        second.start()
+        delay(3.seconds)
+        handedOver.last().acknowledge()
+        keys.forEachIndexed { index, key -> producer.produce(outboundMessage(key = key, value = json(100 + index + 1))) }
+        producer.stop()
+        val firstAfter = Collections.synchronizedList(mutableListOf<Int>())
+        val secondAfter = Collections.synchronizedList(mutableListOf<Int>())
+        val collecting = listOf(launch { collectAcknowledging(first, firstAfter) }, launch { collectAcknowledging(second, secondAfter) })
+        eventually(within = 90.seconds) { firstAfter.size + secondAfter.size >= 20 }
+        delay(3.seconds)
+        collecting.forEach { it.cancel() }
+        first.stop()
+        second.stop()
+
+        assertThat(afterTheSkips).isNull()
+        assertThat(secondAfter).isNotEmpty()
+        assertThat((firstAfter + secondAfter).sorted()).isEqualTo((101..120).toList())
+    }
+
     @AfterAll
     fun stopPulsar() {
         client.close()
@@ -442,6 +527,31 @@ class PulsarStreamConsumerTests : Generators by Generators.from() {
             consumer.stop()
         }
     }
+
+    private suspend fun collectAcknowledging(consumer: MessageConsumer<Int>, into: MutableList<Int>) {
+        suspendCatchingFailures {
+            while (true) consumer.receive().also { into += it.value }.acknowledge()
+        }
+    }
+
+    private fun produceKeyedAndKeyless(topic: Topic, values: IntRange) {
+        client.newProducer(Schema.string()).topic(topic.fullName.value).create().use { producer ->
+            values.forEach { n -> producer.newMessage().value(json(n)).let { message -> if (n % 2 == 0) message.key("key-$n") else message }.send() }
+        }
+    }
+
+    private suspend fun <RESULT> consumingTopics(topics: Set<Topic>, subscription: Name, action: suspend (MessageConsumer<Int>) -> RESULT): RESULT {
+
+        val consumer = client.newJsonMessageConsumer(topics, consumerName = Name.random(), subscriptionName = subscription, read = { it.getInt("n") })
+        consumer.start()
+        return try {
+            withTimeout(60.seconds) { action(consumer) }
+        } finally {
+            consumer.stop()
+        }
+    }
+
+    private suspend fun eventually(within: kotlin.time.Duration = 60.seconds, condition: () -> Boolean) = withTimeout(within) { while (!condition()) delay(200) }
 
     private suspend fun ReadinessAwareMessageConsumer<*>.check(): ReadinessCheckResult = kotlinx.coroutines.coroutineScope { readinessCheck() }
 
