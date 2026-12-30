@@ -2,6 +2,7 @@ package sollecitom.libs.swissknife.json.utils.checker
 
 import assertk.assertThat
 import assertk.assertions.isNotNull
+import assertk.assertions.isNull
 import org.json.JSONObject
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.TestInstance
@@ -14,6 +15,7 @@ import sollecitom.libs.swissknife.compliance.checker.test.utils.isNotCompliantWi
 import sollecitom.libs.swissknife.json.utils.JsonSchema
 import sollecitom.libs.swissknife.json.utils.asSchema
 import sollecitom.libs.swissknife.json.utils.checker.rules.BoundedRecursivePatternRule
+import sollecitom.libs.swissknife.json.utils.checker.rules.BoundedRecursivePatternRule.Refusal
 import sollecitom.libs.swissknife.test.utils.execution.utils.onASmallStack
 import sollecitom.libs.swissknife.test.utils.params.TestArgument
 import sollecitom.libs.swissknife.test.utils.params.parameterizedTestArguments
@@ -22,113 +24,149 @@ import sollecitom.libs.swissknife.test.utils.params.parameterizedTestArguments
 class BoundedRecursivePatternRuleTests {
 
     @ParameterizedTest
-    @MethodSource("patternsRepeatingAGroupWithoutBound")
-    fun `a pattern repeating a group without bound, with no maxLength`(pattern: TestArgument<String>) {
+    @MethodSource("refusedPatterns")
+    fun `a pattern outside the allow-list is refused, whatever maxLength says`(case: TestArgument<Pair<String, Refusal>>) {
 
-        val schema = withNameProperty(pattern = pattern.value, maxLength = null)
+        val (pattern, refusal) = case.value
+        val schema = withNameProperty(pattern = pattern, maxLength = 10)
 
         val result = schema.checkAgainstRules(BoundedRecursivePatternRule)
 
-        assertThat(result).isNotCompliantWithOnlyViolation(BoundedRecursivePatternRule.Violation(path = listOf("properties", "name"), pattern = pattern.value, maxLength = null))
+        assertThat(result).isNotCompliantWithOnlyViolation(BoundedRecursivePatternRule.Violation(path = listOf("properties", "name"), pattern = pattern, refusal = refusal))
     }
 
-    private fun patternsRepeatingAGroupWithoutBound() = parameterizedTestArguments(
-        "zero or more" to "^[a-z]+(-[a-z]+)*$",
-        "one or more" to "^([a-z]+\\.)+[a-z]+$",
-        "at least some" to "^(ab){2,}$",
-        "a non-capturing group" to "^(?:-[a-z]+)*$",
-        "a bound over the maximum" to "^[a-z]+(-[a-z]+){1,5000}$",
-        "a non-capturing group with a bound over the maximum" to "^[a-z]+(?:-[a-z]+){1,5000}$",
-        "a far larger bound" to "^a(-b){1,100000}$",
-        "a fixed count over the maximum" to "^(ab){1001}$",
+    private fun refusedPatterns() = parameterizedTestArguments(
+        "a group repeated without bound" to ("^[a-z]+(-[a-z]+)*$" to Refusal.GROUP),
+        "an optional group" to ("^[a-z]+(-[a-z]+)?$" to Refusal.GROUP),
+        "a non-capturing group" to ("^(?:ab){3}$" to Refusal.GROUP),
+        "a group repeated at most twice" to ("^(ab){1,2}$" to Refusal.GROUP),
+        "a flag" to ("^(?U)[a-z]+$" to Refusal.GROUP),
+        "alternation without a group" to ("^[a-z]+$|^[0-9]+$" to Refusal.ALTERNATION),
+        "any character" to ("^.{0,100}$" to Refusal.ANY_CHARACTER),
+        "a predefined class" to ("^\\w+$" to Refusal.ESCAPE),
+        "a linebreak matcher" to ("^\\R*$" to Refusal.ESCAPE),
+        "a grapheme cluster" to ("^\\X*$" to Refusal.ESCAPE),
+        "a backreference" to ("^([a-z])\\1$" to Refusal.GROUP),
+        "a code point escape in a class" to ("^[a-z\\x{1F600}]+$" to Refusal.ESCAPE),
+        "a quoted sequence" to ("^\\Q(a)*\\E$" to Refusal.ESCAPE),
+        "a negated class" to ("^[^x]{0,100}$" to Refusal.NEGATED_CLASS),
+        "an empty class" to ("^[]a]+$" to Refusal.EMPTY_CLASS),
+        "a nested class" to ("^[a-z[0-9]]+$" to Refusal.NESTED_CLASS),
+        "an intersection" to ("^[a-z&&b]+$" to Refusal.NESTED_CLASS),
+        "an unclosed class" to ("^[a-z+$" to Refusal.UNCLOSED_CLASS),
+        "an unanchored pattern" to ("[a-z]+$" to Refusal.UNANCHORED),
+        "a lazy quantifier" to ("^[a-z]+?$" to Refusal.QUANTIFIER_WITHOUT_ATOM),
+        "a possessive quantifier" to ("^[a-z]*+$" to Refusal.QUANTIFIER_WITHOUT_ATOM),
+        "a quantified anchor" to ("^*a$" to Refusal.QUANTIFIER_WITHOUT_ATOM),
+        "a bound with no minimum" to ("^a{,5}$" to Refusal.MALFORMED_BOUND),
+        "a bound whose maximum is below its minimum" to ("^a{5,2}$" to Refusal.MALFORMED_BOUND),
+        "an unclosed bound" to ("^a{5$" to Refusal.MALFORMED_BOUND),
+        "a counted range over the maximum" to ("^[0-9]{1,${BoundedRecursivePatternRule.MAXIMUM_COUNTED_REPETITIONS + 1}}$" to Refusal.COUNTED_RANGE_OVER_MAXIMUM),
+        "one more variable-width quantifier than the maximum" to ("^a?b*c+d{1,2}e{3,}$" to Refusal.TOO_MANY_VARIABLE_WIDTH_QUANTIFIERS),
+        "optional characters in sequence" to ("^" + "a?".repeat(127) + "$" to Refusal.TOO_MANY_VARIABLE_WIDTH_QUANTIFIERS),
+        "2,000 optional classes" to ("^" + "[a-z]?".repeat(2_000) + "$" to Refusal.TOO_LONG),
+        "one character longer than the maximum" to ("^" + "a".repeat(BoundedRecursivePatternRule.MAXIMUM_PATTERN_LENGTH) to Refusal.TOO_LONG),
+        "a character outside the Basic Multilingual Plane" to ("^\uD83D\uDE00+$" to Refusal.OUTSIDE_THE_BASIC_MULTILINGUAL_PLANE),
+        "an unbalanced bracket" to ("^a]$" to Refusal.UNRECOGNISED),
     )
 
-    @Test
-    fun `a pattern repeating a group without bound, with a maxLength over the maximum`() {
+    @ParameterizedTest
+    @MethodSource("acceptedPatterns")
+    fun `a pattern within the allow-list is accepted`(pattern: TestArgument<String>) {
 
-        val pattern = "^[a-z]+(-[a-z]+)*$"
-        val schema = withNameProperty(pattern = pattern, maxLength = BoundedRecursivePatternRule.MAXIMUM_LENGTH + 1)
-
-        val result = schema.checkAgainstRules(BoundedRecursivePatternRule)
-
-        assertThat(result).isNotCompliantWithOnlyViolation(BoundedRecursivePatternRule.Violation(path = listOf("properties", "name"), pattern = pattern, maxLength = BoundedRecursivePatternRule.MAXIMUM_LENGTH + 1L))
-    }
-
-    @Test
-    fun `a pattern repeating a group without bound, with a maxLength of the maximum`() {
-
-        val schema = withNameProperty(pattern = "^[a-z]+(-[a-z]+)*$", maxLength = BoundedRecursivePatternRule.MAXIMUM_LENGTH)
+        val schema = withNameProperty(pattern = pattern.value, maxLength = null)
 
         val result = schema.checkAgainstRules(BoundedRecursivePatternRule)
 
         assertThat(result).isCompliant()
     }
 
-    @ParameterizedTest
-    @MethodSource("patternsNotRepeatingAGroupWithoutBound")
-    fun `a pattern that doesn't repeat a group without bound needs no maxLength`(pattern: TestArgument<String>) {
-
-        val schema = withNameProperty(pattern = pattern.value, maxLength = null)
-
-        val result = schema.checkAgainstRules(BoundedRecursivePatternRule)
-
-        assertThat(result).isCompliant()
-    }
-
-    private fun patternsNotRepeatingAGroupWithoutBound() = parameterizedTestArguments(
-        "a repeated character class" to "^[0-9]{1,100}$",
-        "an optional group" to "^[a-z]+(-[a-z]+)?$",
-        "a group repeated a fixed number of times" to "^(ab){3}$",
-        "a group repeated a bounded number of times" to "^(ab){1,5}$",
-        "a group repeated up to the maximum" to "^(ab){1,1000}$",
-        "an escaped parenthesis" to "^\\(a\\)+$",
-        "a parenthesis in a character class" to "^[()]+$",
+    private fun acceptedPatterns() = parameterizedTestArguments(
+        "a repeated character class, as currency amounts' units" to "^[0-9]{1,100}$",
+        "a repeated character class, as the invocation context header's" to "^[A-Za-z0-9_-]+$",
+        "escaped punctuation, in a class and out of it" to "^[a-z\\-\\]]+\\.[a-z]+$",
+        "a fixed count beyond the counted range's maximum" to "^[0-9]{1000}$",
+        "a range spanning the surrogates" to "^[ -\uFFFF]+$",
+        "as many variable-width quantifiers as the maximum, and fixed counts" to "^a?b*c+d{1,2}e{3}f{4}$",
+        "as long as the maximum, with as many variable-width quantifiers as the maximum" to ("^a?b?c?d?" + "x".repeat(BoundedRecursivePatternRule.MAXIMUM_PATTERN_LENGTH - 10) + "$").also { check(it.length == BoundedRecursivePatternRule.MAXIMUM_PATTERN_LENGTH) },
+        "anchors only" to "^$",
     )
 
     @ParameterizedTest
-    @MethodSource("schemasWithAnUnboundedPatternSomewhere")
-    fun `a pattern repeating a group without bound is found wherever its schema sits`(case: TestArgument<Pair<String, List<String>>>) {
+    @MethodSource("schemasWithARefusedPatternSomewhere")
+    fun `a refused pattern is found wherever it sits in the schema's JSON`(case: TestArgument<Pair<String, List<String>>>) {
 
         val (schemaJson, path) = case.value
         val schema = JSONObject(schemaJson).asSchema()
 
         val result = schema.checkAgainstRules(BoundedRecursivePatternRule)
 
-        assertThat(result).isNotCompliantWithOnlyViolation(BoundedRecursivePatternRule.Violation(path = path, pattern = UNBOUNDED, maxLength = null))
+        assertThat(result).isNotCompliantWithOnlyViolation(BoundedRecursivePatternRule.Violation(path = path, pattern = REFUSED, refusal = Refusal.GROUP))
     }
 
-    private fun schemasWithAnUnboundedPatternSomewhere() = parameterizedTestArguments(
-        "the root, a string schema" to ("""{"type": "string", "pattern": ${q(UNBOUNDED)}}""" to emptyList()),
-        "a nested property" to ("""{"type": "object", "properties": {"outer": {"type": "object", "properties": {"host": {"type": "string", "pattern": ${q(UNBOUNDED)}}}}}}""" to listOf("properties", "outer", "properties", "host")),
-        "the items of an array of strings" to ("""{"type": "array", "items": {"type": "string", "pattern": ${q(UNBOUNDED)}}}""" to listOf("items")),
-        "a oneOf" to ("""{"oneOf": [{"type": "integer"}, {"type": "string", "pattern": ${q(UNBOUNDED)}}]}""" to listOf("oneOf", "1")),
-        "an anyOf" to ("""{"anyOf": [{"type": "string", "pattern": ${q(UNBOUNDED)}}]}""" to listOf("anyOf", "0")),
-        "an allOf" to ("""{"allOf": [{"type": "string"}, {"pattern": ${q(UNBOUNDED)}}]}""" to listOf("allOf", "1")),
-        "additionalProperties" to ("""{"type": "object", "additionalProperties": {"type": "string", "pattern": ${q(UNBOUNDED)}}}""" to listOf("additionalProperties")),
-        "patternProperties" to ("""{"type": "object", "patternProperties": {"^x-": {"type": "string", "pattern": ${q(UNBOUNDED)}}}}""" to listOf("patternProperties", "^x-")),
-        "a definition" to ("""{"${'$'}defs": {"host": {"type": "string", "pattern": ${q(UNBOUNDED)}}}, "${'$'}ref": "#/${'$'}defs/host"}""" to listOf("\$defs", "host")),
+    private fun schemasWithARefusedPatternSomewhere() = parameterizedTestArguments(
+        "the root, a string schema" to ("""{"type": "string", "pattern": ${q(REFUSED)}}""" to emptyList()),
+        "a nested property" to ("""{"type": "object", "properties": {"outer": {"type": "object", "properties": {"host": {"type": "string", "pattern": ${q(REFUSED)}}}}}}""" to listOf("properties", "outer", "properties", "host")),
+        "the items of an array of strings" to ("""{"type": "array", "items": {"type": "string", "pattern": ${q(REFUSED)}}}""" to listOf("items")),
+        "a oneOf" to ("""{"oneOf": [{"type": "integer"}, {"type": "string", "pattern": ${q(REFUSED)}}]}""" to listOf("oneOf", "1")),
+        "a definition" to ("""{"${'$'}defs": {"host": {"type": "string", "pattern": ${q(REFUSED)}}}, "${'$'}ref": "#/${'$'}defs/host"}""" to listOf("\$defs", "host")),
+        "a draft-07 definition" to ("""{"definitions": {"host": {"type": "string", "pattern": ${q(REFUSED)}}}, "${'$'}ref": "#/definitions/host"}""" to listOf("definitions", "host")),
+        "an unknown key a reference points at" to ("""{"${'$'}ref": "#/foo/bar", "foo": {"bar": {"type": "string", "pattern": ${q(REFUSED)}}}}""" to listOf("foo", "bar")),
+        "an example a reference points at" to ("""{"${'$'}ref": "#/examples/0", "examples": [{"pattern": ${q(REFUSED)}}]}""" to listOf("examples", "0")),
+        "a default" to ("""{"type": "object", "default": {"pattern": ${q(REFUSED)}}}""" to listOf("default")),
+        "an enum value" to ("""{"enum": [{"pattern": ${q(REFUSED)}}]}""" to listOf("enum", "0")),
+        "a property named pattern" to ("""{"type": "object", "properties": {"pattern": {"type": "string", "pattern": ${q(REFUSED)}}}}""" to listOf("properties", "pattern")),
     )
 
     @Test
-    fun `a pattern inside an example is data, not a schema`() {
+    fun `a refused patternProperties key is found`() {
 
-        val schema = JSONObject("""{"type": "object", "examples": [{"pattern": ${q(UNBOUNDED)}}]}""").asSchema()
+        val schema = JSONObject("""{"type": "object", "patternProperties": {${q(REFUSED)}: {"type": "string"}, "^x-[a-z]+$": {"type": "string"}}}""").asSchema()
 
         val result = schema.checkAgainstRules(BoundedRecursivePatternRule)
 
-        assertThat(result).isCompliant()
+        assertThat(result).isNotCompliantWithOnlyViolation(BoundedRecursivePatternRule.Violation(path = listOf("patternProperties"), pattern = REFUSED, refusal = Refusal.GROUP))
     }
 
     @Test
-    fun `matching the worst case of the longest accepted string on a small stack stays within it`() {
+    fun `a schema with no JSON source can't be checked`() {
 
-        val schema = withNameProperty(pattern = "^(a)*$", maxLength = BoundedRecursivePatternRule.MAXIMUM_LENGTH)
-        val worstCase = "a".repeat(BoundedRecursivePatternRule.MAXIMUM_LENGTH - 1) + "!"
+        val schema = JsonSchema(value = JSONObject("""{"type": "string"}""").asSchema().value)
 
-        val failure = onASmallStack { schema.validate(JSONObject().put("name", worstCase)) }
+        val result = schema.checkAgainstRules(BoundedRecursivePatternRule)
+
+        assertThat(result).isNotCompliantWithOnlyViolation(BoundedRecursivePatternRule.UnreadableSchema)
+    }
+
+    @ParameterizedTest
+    @MethodSource("worstAcceptedPatterns")
+    fun `matching the worst accepted patterns at the validation depth cap on a small stack stays within it`(case: TestArgument<Pair<String, String>>) {
+
+        val (pattern, value) = case.value
+        val schema = selfReferringWithPattern(pattern)
+        assertThat(BoundedRecursivePatternRule.run { pattern.refusalOrNull() }).isNull()
+
+        val failure = onASmallStack { schema.validate(nestedTo(JsonSchema.MAX_VALIDATED_NESTING_DEPTH, value)) }
 
         assertThat(failure).isNotNull()
     }
+
+    // Each fails to match, so the matcher backs off as far as it can before giving up.
+    private fun worstAcceptedPatterns() = parameterizedTestArguments(
+        "a repeated class on a long value" to ("^[a-z]+$" to "a".repeat(100_000) + "!"),
+        "a counted range at its maximum, on characters of different widths" to ("^[ -\uFFFF]{0,${BoundedRecursivePatternRule.MAXIMUM_COUNTED_REPETITIONS}}$" to "a\uD83D\uDE00".repeat(1_000)),
+        "the longest pattern of literals" to ("^" + "a".repeat(BoundedRecursivePatternRule.MAXIMUM_PATTERN_LENGTH - 1) to "b"),
+        "optional literals as many as the maximum, then literals" to ("^a?a?a?a?" + "a".repeat(BoundedRecursivePatternRule.MAXIMUM_PATTERN_LENGTH - 10) + "$" to "a".repeat(BoundedRecursivePatternRule.MAXIMUM_PATTERN_LENGTH) + "!"),
+    )
+
+    // An object that may hold an object of its own kind under "next", and a string under "value" matching [pattern].
+    private fun selfReferringWithPattern(pattern: String): JsonSchema = JSONObject()
+        .put("type", "object")
+        .put("properties", JSONObject().put("next", JSONObject().put("\$ref", "#")).put("value", JSONObject().put("type", "string").put("pattern", pattern)))
+        .asSchema()
+
+    // [depth] levels of objects, the deepest holding [value].
+    private fun nestedTo(depth: Int, value: String): JSONObject = (2..depth).fold(JSONObject().put("value", value)) { inner, _ -> JSONObject().put("next", inner) }
 
     private fun withNameProperty(pattern: String, maxLength: Int?): JsonSchema {
 
@@ -139,6 +177,6 @@ class BoundedRecursivePatternRuleTests {
     private fun q(text: String): String = JSONObject.quote(text)
 
     private companion object {
-        const val UNBOUNDED = "^[a-z]+(-[a-z]+)*$"
+        const val REFUSED = "^[a-z]+(-[a-z]+)*$"
     }
 }

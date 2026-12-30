@@ -6,39 +6,49 @@ import sollecitom.libs.swissknife.compliance.checker.domain.ComplianceRule
 import sollecitom.libs.swissknife.json.utils.JsonSchema
 
 /**
- * Refuses a schema whose `pattern` repeats a group without bound (`(…)*`, `(…)+`, `(…){n,}`, or a bound over [MAXIMUM_BOUNDED_REPETITIONS], as in `(…){1,5000}`) unless the same schema also bounds the string's length with a `maxLength` of at most [MAXIMUM_LENGTH].
- * Java's regex engine recurses once per repetition of a quantified group, so such a pattern overflows the stack on long enough input (about 6 KB for a group of two characters), and a stack overflow while reading a request halts the process.
- * A group repeated at most [MAXIMUM_BOUNDED_REPETITIONS] times (`(…)?`, `(…){n}`, `(…){n,m}`) and a repeated character class (`[a-z]+`) don't recurse beyond that, so they pass.
- * It checks every schema within the one it's given, wherever it sits: properties, array items, `oneOf`, `anyOf`, `allOf`, `additionalProperties`, `patternProperties`, `$defs`, and the root itself. It reads the schema's JSON, so it checks schemas read from JSON (`asSchema`, `jsonSchemaAt`), and reports a violation's path as the keys leading to it.
+ * Accepts only schema patterns that Java's regex engine matches without recursing with the input, and without backtracking beyond a small power of it.
+ * A stack overflow while reading a request halts the process, and `java.util.regex` recurses once per repetition of a quantified group, and once per change of match width in a greedy counted range, so this is an allow-list, not a list of what's dangerous.
+ *
+ * A `pattern`, and each `patternProperties` key, starts with `^` and is made only of:
+ * 1. the anchors `^` and `$`;
+ * 2. literal characters inside the Basic Multilingual Plane, not surrogates, written as themselves or, for ASCII punctuation, escaped with a backslash;
+ * 3. character classes of such characters and ranges between them, with no negation, nested class, intersection or escape standing for more than one character;
+ * 4. on a literal or a class, the greedy quantifiers `*`, `+`, `?`, `{n}`, `{n,}` and `{n,m}` with `m` at most [MAXIMUM_COUNTED_REPETITIONS].
+ *
+ * A pattern is at most [MAXIMUM_PATTERN_LENGTH] characters long, since the matcher recurses as deep as the pattern is long, and has at most [MAXIMUM_VARIABLE_WIDTH_QUANTIFIERS] variable-width quantifiers (all but a fixed `{n}`), since optional atoms in sequence backtrack exponentially in their number.
+ * Every allowed atom matches exactly one UTF-16 unit, so its greedy loop never recurses; groups, alternation, flags, backreferences and anything the reader doesn't recognise are refused, whatever `maxLength` says.
+ *
+ * It checks every object anywhere in the schema's JSON that has a string `pattern` or an object `patternProperties`, data such as `examples`, `default` and `enum` included, since a `$ref` can make any of them a schema.
+ * So a property merely named `pattern` holding a string is checked too; refusing one that is only data is the safe mistake.
+ * A `$ref` to another file isn't followed: each file is checked on its own. A schema with no JSON source can't be checked, and is reported as [UnreadableSchema]. It walks the JSON without recursing, so a deeply nested schema can't overflow the stack either.
  */
 data object BoundedRecursivePatternRule : ComplianceRule<JsonSchema> {
 
-    /** The longest string a schema with an unboundedly repeated group may accept: a matcher's worst case on it stays well within a request thread's stack. */
-    const val MAXIMUM_LENGTH = 1_000
+    /** The longest pattern accepted, in characters. */
+    const val MAXIMUM_PATTERN_LENGTH = 256
 
-    /** The most repetitions a group's own bound may allow before the group counts as repeated without bound. */
-    const val MAXIMUM_BOUNDED_REPETITIONS = 1_000
+    /** The highest upper bound a counted range (`{n,m}`) may have. */
+    const val MAXIMUM_COUNTED_REPETITIONS = 100
 
-    // Values that hold data, not schemas: a "pattern" inside them is data too.
-    private val dataKeywords = setOf("enum", "const", "default", "examples", "example")
+    /** The most variable-width quantifiers (`*`, `+`, `?`, `{n,}`, and `{n,m}` with `n < m`) a pattern may have. */
+    const val MAXIMUM_VARIABLE_WIDTH_QUANTIFIERS = 4
 
     override fun invoke(target: JsonSchema): ComplianceRule.Result<JsonSchema> {
 
-        val source = target.source ?: return ComplianceRule.Result.withViolations(emptySet<Violation>())
+        val source = target.source ?: return ComplianceRule.Result.withViolations(setOf(UnreadableSchema))
         return ComplianceRule.Result.withViolations(source.violations())
     }
 
-    // Walks the schema's JSON without recursing, so a deeply nested schema can't overflow the stack either.
-    private fun JSONObject.violations(): Set<Violation> {
+    private fun JSONObject.violations(): Set<ComplianceRule.Result.Violation<JsonSchema>> {
 
-        val violations = mutableSetOf<Violation>()
+        val violations = mutableSetOf<ComplianceRule.Result.Violation<JsonSchema>>()
         val pending = ArrayDeque<Pair<Any?, List<String>>>().apply { addLast(this@violations to emptyList()) }
         while (pending.isNotEmpty()) {
             val (node, path) = pending.removeLast()
             when (node) {
                 is JSONObject -> {
-                    node.violation(path)?.let(violations::add)
-                    node.keySet().filterNot { it in dataKeywords }.forEach { key -> pending.addLast(node.opt(key) to path + key) }
+                    violations += node.patternViolations(path)
+                    node.keySet().forEach { key -> pending.addLast(node.opt(key) to path + key) }
                 }
                 is JSONArray -> (0 until node.length()).forEach { index -> pending.addLast(node.opt(index) to path + index.toString()) }
             }
@@ -46,47 +56,154 @@ data object BoundedRecursivePatternRule : ComplianceRule<JsonSchema> {
         return violations
     }
 
-    private fun JSONObject.violation(path: List<String>): Violation? {
+    private fun JSONObject.patternViolations(path: List<String>): List<Violation> {
 
-        val pattern = opt("pattern") as? String ?: return null
-        if (!pattern.repeatsAGroupWithoutBound()) return null
-        val maxLength = (opt("maxLength") as? Number)?.toLong()
-        return if (maxLength != null && maxLength <= MAXIMUM_LENGTH) null else Violation(path, pattern, maxLength)
+        val pattern = (opt("pattern") as? String)?.let { pattern -> pattern.refusalOrNull()?.let { refusal -> Violation(path, pattern, refusal) } }
+        val keys = (opt("patternProperties") as? JSONObject)?.keySet().orEmpty().sorted().mapNotNull { key -> key.refusalOrNull()?.let { refusal -> Violation(path + "patternProperties", key, refusal) } }
+        return listOfNotNull(pattern) + keys
     }
 
-    // Reads the pattern's syntax only as far as telling a group's closing parenthesis from an escaped one or one inside a character class.
-    internal fun String.repeatsAGroupWithoutBound(): Boolean {
+    /** Why this pattern is refused, or null if it's accepted. It reads the pattern one token at a time, and refuses whatever it doesn't recognise. */
+    internal fun String.refusalOrNull(): Refusal? {
 
+        if (length > MAXIMUM_PATTERN_LENGTH) return Refusal.TOO_LONG
+        if (!startsWith('^')) return Refusal.UNANCHORED
         var index = 0
-        var inCharacterClass = false
+        var quantifiable = false
+        var variableWidthQuantifiers = 0
         while (index < length) {
-            when (this[index]) {
-                '\\' -> index++
-                '[' -> inCharacterClass = true
-                ']' -> inCharacterClass = false
-                ')' -> if (!inCharacterClass && isUnboundedQuantifierAt(index + 1)) return true
+            val character = this[index]
+            when (character) {
+                '^', '$' -> {
+                    quantifiable = false
+                    index++
+                }
+                '\\' -> {
+                    if (!getOrNull(index + 1).isEscapedLiteral()) return Refusal.ESCAPE
+                    quantifiable = true
+                    index += 2
+                }
+                '[' -> {
+                    when (val end = classEndOrRefusal(index)) {
+                        is ClassEnd.At -> index = end.index + 1
+                        is ClassEnd.Refused -> return end.refusal
+                    }
+                    quantifiable = true
+                }
+                '*', '+', '?' -> {
+                    if (!quantifiable) return Refusal.QUANTIFIER_WITHOUT_ATOM
+                    variableWidthQuantifiers++
+                    quantifiable = false
+                    index++
+                }
+                '{' -> {
+                    if (!quantifiable) return Refusal.QUANTIFIER_WITHOUT_ATOM
+                    val bound = boundAt(index) ?: return Refusal.MALFORMED_BOUND
+                    if (bound.maximum != null && bound.maximum > MAXIMUM_COUNTED_REPETITIONS) return Refusal.COUNTED_RANGE_OVER_MAXIMUM
+                    if (bound.isVariableWidth) variableWidthQuantifiers++
+                    quantifiable = false
+                    index = bound.end + 1
+                }
+                '(', ')' -> return Refusal.GROUP
+                '|' -> return Refusal.ALTERNATION
+                '.' -> return Refusal.ANY_CHARACTER
+                ']', '}' -> return Refusal.UNRECOGNISED
+                else -> {
+                    if (character.isSurrogate()) return Refusal.OUTSIDE_THE_BASIC_MULTILINGUAL_PLANE
+                    quantifiable = true
+                    index++
+                }
+            }
+            if (variableWidthQuantifiers > MAXIMUM_VARIABLE_WIDTH_QUANTIFIERS) return Refusal.TOO_MANY_VARIABLE_WIDTH_QUANTIFIERS
+        }
+        return null
+    }
+
+    // The index of the ']' closing the class opened at [start], or why the class is refused.
+    private fun String.classEndOrRefusal(start: Int): ClassEnd {
+
+        var index = start + 1
+        when (getOrNull(index)) {
+            '^' -> return ClassEnd.Refused(Refusal.NEGATED_CLASS)
+            ']' -> return ClassEnd.Refused(Refusal.EMPTY_CLASS)
+        }
+        while (index < length) {
+            val character = this[index]
+            when {
+                character == ']' -> return ClassEnd.At(index)
+                character == '[' -> return ClassEnd.Refused(Refusal.NESTED_CLASS)
+                character == '&' && getOrNull(index + 1) == '&' -> return ClassEnd.Refused(Refusal.NESTED_CLASS)
+                character == '\\' -> {
+                    if (!getOrNull(index + 1).isEscapedLiteral()) return ClassEnd.Refused(Refusal.ESCAPE)
+                    index++
+                }
+                character.isSurrogate() -> return ClassEnd.Refused(Refusal.OUTSIDE_THE_BASIC_MULTILINGUAL_PLANE)
             }
             index++
         }
-        return false
+        return ClassEnd.Refused(Refusal.UNCLOSED_CLASS)
     }
 
-    private fun String.isUnboundedQuantifierAt(index: Int): Boolean = when (getOrNull(index)) {
-        '*', '+' -> true
-        '{' -> substring(index + 1).substringBefore('}', missingDelimiterValue = "").let { bounds -> bounds.allowsMoreThanTheMaximum() }
-        else -> false
+    // A bound `{n}`, `{n,}` or `{n,m}` starting at [start], or null if it isn't one (more than nine digits counts as malformed, as does m < n).
+    private fun String.boundAt(start: Int): Bound? {
+
+        val end = indexOf('}', start).takeIf { it > start } ?: return null
+        val text = substring(start + 1, end)
+        val minimum = text.substringBefore(',').toBoundOrNull() ?: return null
+        val maximum = when {
+            ',' !in text -> minimum
+            text.endsWith(',') -> null
+            else -> text.substringAfter(',').toBoundOrNull() ?: return null
+        }
+        if (maximum != null && maximum < minimum) return null
+        return Bound(end = end, minimum = minimum, maximum = maximum)
     }
 
-    // "n," allows any number; "n,m" allows m; "n" allows n. A bound too large to read allows more than the maximum.
-    private fun String.allowsMoreThanTheMaximum(): Boolean {
+    private fun String.toBoundOrNull(): Int? = takeIf { it.isNotEmpty() && it.length <= 9 && it.all(Char::isDigit) }?.toInt()
 
-        if (endsWith(',')) return true
-        val upper = substringAfter(',').trim()
-        return (upper.toLongOrNull() ?: return true) > MAXIMUM_BOUNDED_REPETITIONS
+    // A backslash before ASCII punctuation is that character, literally; before anything else it's a construct standing for more (a class, a code point, a backreference) or an error.
+    private fun Char?.isEscapedLiteral(): Boolean = this != null && this.code in 0x21..0x7E && !isLetterOrDigit()
+
+    private data class Bound(val end: Int, val minimum: Int, val maximum: Int?) {
+
+        val isVariableWidth: Boolean get() = maximum != minimum
     }
 
-    data class Violation(val path: List<String>, val pattern: String, val maxLength: Long?) : ComplianceRule.Result.Violation<JsonSchema> {
+    private sealed interface ClassEnd {
 
-        override val message = "JSON schema shouldn't repeat a group without bound (or more than $MAXIMUM_BOUNDED_REPETITIONS times) in a pattern unless it caps the length with a maxLength of at most $MAXIMUM_LENGTH, but pattern '$pattern' has ${maxLength?.let { "maxLength $it" } ?: "no maxLength"}${path.location()}"
+        data class At(val index: Int) : ClassEnd
+        data class Refused(val refusal: Refusal) : ClassEnd
+    }
+
+    /** Why a pattern is refused. */
+    enum class Refusal(val description: String) {
+        TOO_LONG("it's longer than $MAXIMUM_PATTERN_LENGTH characters"),
+        UNANCHORED("it doesn't start with ^"),
+        GROUP("it has a group"),
+        ALTERNATION("it has an alternation (|)"),
+        ANY_CHARACTER("it has '.', which matches characters of different widths"),
+        ESCAPE("it has an escape that stands for more than one literal character"),
+        NEGATED_CLASS("it has a negated character class"),
+        EMPTY_CLASS("it has a character class starting with ']'"),
+        NESTED_CLASS("it has a nested character class or an intersection"),
+        UNCLOSED_CLASS("it has a character class that isn't closed"),
+        QUANTIFIER_WITHOUT_ATOM("it has a quantifier that follows no literal or class, or follows another quantifier (lazy and possessive ones included)"),
+        MALFORMED_BOUND("it has a '{' that isn't a bound {n}, {n,} or {n,m}"),
+        COUNTED_RANGE_OVER_MAXIMUM("it has a counted range allowing more than $MAXIMUM_COUNTED_REPETITIONS repetitions"),
+        TOO_MANY_VARIABLE_WIDTH_QUANTIFIERS("it has more than $MAXIMUM_VARIABLE_WIDTH_QUANTIFIERS variable-width quantifiers"),
+        OUTSIDE_THE_BASIC_MULTILINGUAL_PLANE("it has a character outside the Basic Multilingual Plane"),
+        UNRECOGNISED("it has a character the rule doesn't recognise as a literal"),
+    }
+
+    /** A pattern the rule refuses, at the [path] of keys leading to the object holding it (with `patternProperties` last for one of its keys). */
+    data class Violation(val path: List<String>, val pattern: String, val refusal: Refusal) : ComplianceRule.Result.Violation<JsonSchema> {
+
+        override val message = "JSON schema pattern '$pattern' isn't one Java's regex engine matches without recursing with the input: ${refusal.description}${path.location()}"
+    }
+
+    /** A schema with no JSON source, whose patterns can't be checked. */
+    data object UnreadableSchema : ComplianceRule.Result.Violation<JsonSchema> {
+
+        override val message = "JSON schema has no JSON source, so its patterns can't be checked"
     }
 }
