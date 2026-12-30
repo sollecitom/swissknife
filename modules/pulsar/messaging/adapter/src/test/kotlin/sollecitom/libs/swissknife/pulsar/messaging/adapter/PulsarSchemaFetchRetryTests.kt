@@ -20,6 +20,8 @@ import org.junit.jupiter.api.TestInstance
 import org.junit.jupiter.api.TestInstance.Lifecycle.PER_CLASS
 import sollecitom.libs.swissknife.core.domain.text.Name
 import sollecitom.libs.swissknife.core.test.utils.text.random
+import sollecitom.libs.swissknife.core.utils.Generators
+import sollecitom.libs.swissknife.core.utils.from
 import sollecitom.libs.swissknife.messaging.domain.topic.Topic
 import sollecitom.libs.swissknife.pulsar.test.utils.admin
 import sollecitom.libs.swissknife.pulsar.test.utils.client
@@ -35,7 +37,7 @@ import kotlin.time.Duration.Companion.seconds
  * message is first decoded; pausing the broker makes that fetch time out (row 13), and once the broker is back the same message decodes. Its own broker, since it's paused.
  */
 @TestInstance(PER_CLASS)
-class PulsarSchemaFetchRetryTests {
+class PulsarSchemaFetchRetryTests : Generators by Generators.from() {
 
     private val pulsar = newPulsarContainer().apply { start() }
     private val client = pulsar.client(settings = mapOf("pulsar.operation.timeout" to "2s"))
