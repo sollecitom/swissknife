@@ -254,6 +254,15 @@ class SuspendRethrowingAfterTests {
     }
 
     @Test
+    fun `a block failing fatally with a fatal failure that already carries a suppressed one, and a cleanup that fails`() = runTest {
+
+        val shared = OutOfMemoryError("no memory left, shared by many callers").apply { addSuppressed(IllegalStateException("the first caller's failure")) }
+
+        assertFailure { suspendRethrowingAfter(cleanUp = { throw IllegalStateException("the rollback failed") }) { throw shared } }.isSameInstanceAs(shared)
+        assertThat(shared.suppressedExceptions).hasSize(1)
+    }
+
+    @Test
     fun `what's thrown when a cleanup fails after the caller's own cancellation`() {
 
         val cancellation = CancellationException("the caller was cancelled")

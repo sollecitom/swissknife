@@ -47,14 +47,19 @@ suspend inline fun <RESULT> suspendRethrowingAfter(crossinline cleanUp: suspend 
 
 // What suspendRethrowingAfter throws once its cleanup has run, as its KDoc says. Binary API: consumers' inlined calls link to it, so renaming it or changing its signature breaks them.
 @PublishedApi
-internal fun failureAfterCleanUp(failure: Throwable, cleanUpFailure: Throwable?, callerCancelled: Boolean): Throwable = when {
-    cleanUpFailure == null || cleanUpFailure === failure -> failure
-    cleanUpFailure.isFatal && !failure.isFatal -> cleanUpFailure.fatalFailure!!.also { fatal ->
-        // The block's failure says more than how the fatal failure travelled, so it's the one suppressed when only one can be.
-        fatal.addSuppressedIfItHasNone(failure)
-        if (cleanUpFailure !== fatal) fatal.addSuppressedIfItHasNone(cleanUpFailure)
+internal fun failureAfterCleanUp(failure: Throwable, cleanUpFailure: Throwable?, callerCancelled: Boolean): Throwable {
+
+    if (cleanUpFailure == null || cleanUpFailure === failure) return failure
+    // Read once: reading it runs the thrower's code (a wrapper's getCause), which could answer differently a second time.
+    val fatalCleanUpFailure = cleanUpFailure.fatalFailure
+    return when {
+        fatalCleanUpFailure != null && !failure.isFatal -> fatalCleanUpFailure.also { fatal ->
+            // The block's failure says more than how the fatal failure travelled, so it's the one suppressed when only one can be.
+            fatal.addSuppressedIfItHasNone(failure)
+            if (cleanUpFailure !== fatal) fatal.addSuppressedIfItHasNone(cleanUpFailure)
+        }
+        failure is CancellationException && callerCancelled -> failure
+        failure.isFatal -> failure.also { it.addSuppressedIfItHasNone(cleanUpFailure) }
+        else -> failure.also { it.addSuppressed(cleanUpFailure) }
     }
-    failure is CancellationException && callerCancelled -> failure
-    failure.isFatal -> failure.also { it.addSuppressedIfItHasNone(cleanUpFailure) }
-    else -> failure.also { it.addSuppressed(cleanUpFailure) }
 }
