@@ -3,12 +3,14 @@ package sollecitom.libs.swissknife.pulsar.messaging.adapter.consumer
 import assertk.assertFailure
 import assertk.assertThat
 import assertk.assertions.hasMessage
+import assertk.assertions.isEqualTo
 import assertk.assertions.isInstanceOf
 import org.apache.pulsar.client.api.v5.QueueConsumerBuilder
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.TestInstance
 import org.junit.jupiter.api.TestInstance.Lifecycle.PER_CLASS
 import sollecitom.libs.swissknife.core.domain.text.Name
+import sollecitom.libs.swissknife.core.domain.text.OutsideText
 import sollecitom.libs.swissknife.messaging.domain.topic.Topic
 import sollecitom.libs.swissknife.pulsar.messaging.adapter.PulsarStreamConsumerOptions
 import sollecitom.libs.swissknife.readiness.domain.ReadinessCheckResult
@@ -26,7 +28,7 @@ class ConsumerFatalFailureTests {
     private val topic = Topic.scalable(Name("orders"))
 
     @Test
-    fun `a fatal failure while subscribing closes the consumer with it, so receive() throws it and readiness fails`() = test {
+    fun `a fatal failure while subscribing closes the consumer with it, so receive() throws it and readiness fails with its message escaped`() = test {
 
         val fatal = LinkageError(FATAL_MESSAGE)
         val consumer = PulsarSharedMessageConsumer<String, String, String>(
@@ -45,7 +47,7 @@ class ConsumerFatalFailureTests {
         consumer.stop()
 
         receiving.isInstanceOf<LinkageError>().hasMessage(FATAL_MESSAGE)
-        assertThat(readiness).isInstanceOf<ReadinessCheckResult.Failed>()
+        assertThat(readiness).isEqualTo(ReadinessCheckResult.Failed(OutsideText.forLogs(FATAL_MESSAGE)))
     }
 
     // Only subscribing is reached: the pump fails before it has a consumer to receive from.
@@ -61,6 +63,7 @@ class ConsumerFatalFailureTests {
     } as QueueConsumerBuilder<String>
 
     private companion object {
-        const val FATAL_MESSAGE = "a class that can't link"
+        // A line break, as outside text could carry to forge a log line.
+        const val FATAL_MESSAGE = "a class that can't link\nforged line"
     }
 }

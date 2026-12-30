@@ -112,11 +112,14 @@ internal class PulsarSharedMessageConsumer<RAW, DECODED : Any, VALUE>(
     }
 
     // Closes at once, without waiting: the pumps stop, the queue consumers close, readiness fails, and every receive(), the one waiting included, throws the same failure.
-    private fun closeFailed(failure: Throwable) {
+    // For a failure the consumer composed itself, whose message names what to fix in full, such as the broker settings a shared segment needs.
+    private fun closeFailed(failure: Throwable) = closeFailed(failure, reason = failure.message ?: failure::class.java.name)
+
+    private fun closeFailed(failure: Throwable, reason: String) {
 
         closedWith = failure
-        health.closed(OutsideText.forLogs(failure.message ?: failure::class.java.name))
-        logger.error(failure) { "Pulsar shared consumer '${name.value}' closes: ${failure.message}" }
+        health.closed(reason)
+        logger.error(failure) { "Pulsar shared consumer '${name.value}' closes: $reason" }
         scope.cancel()
         streams.forEach { it.closeWithoutWaiting() }
         deliveries.close(failure)
@@ -124,8 +127,9 @@ internal class PulsarSharedMessageConsumer<RAW, DECODED : Any, VALUE>(
 
     // The top of each pump, where nothing above can handle a failure: one that escapes, a fatal one included, closes the consumer with it, so receive() throws it and the
     // caller halts on a fatal one, instead of the pump ending unseen and receive() waiting for good.
+    // The failure's message may carry outside text, such as the broker's, so it's escaped and capped before it reaches readiness and the log.
     private suspend fun closingOnFailure(block: suspend () -> Unit) {
-        suspendCatchingEverything(block).onFailure(::closeFailed)
+        suspendCatchingEverything(block).onFailure { failure -> closeFailed(failure, reason = OutsideText.forLogs(failure.message ?: failure::class.java.name)) }
     }
 
     private inner class TopicQueue(val topic: Topic, private val builder: QueueConsumerBuilder<RAW>) {
