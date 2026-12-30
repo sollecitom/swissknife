@@ -164,7 +164,7 @@ class TenantAgnosticTopicTests {
 
             assertThat(TenantAgnosticTopic.scalable(Name("ns1"), Name("orders"))).isEqualTo(TenantAgnosticTopic.of(Topic.Kind.Scalable, Name("ns1"), Name("orders")))
             assertThat(TenantAgnosticTopic.scalable(Name("ns1"), Name("orders")).hashCode()).isEqualTo(TenantAgnosticTopic.of(Topic.Kind.Scalable, Name("ns1"), Name("orders")).hashCode())
-            assertThat(TenantAgnosticTopic.scalable(Name("ns1"), Name("orders"))).isNotEqualTo(TenantAgnosticTopic.scalable(Name("ns1"), Name("orders")))
+            assertThat(TenantAgnosticTopic.scalable(Name("ns1"), Name("orders"))).isNotEqualTo(TenantAgnosticTopic.scalable(Name("ns1"), Name("payments")))
             assertThat(TenantAgnosticTopic.scalable(Name("ns1"), Name("orders"))).isNotEqualTo(TenantAgnosticTopic.scalable(Name("ns2"), Name("orders")))
         }
     }

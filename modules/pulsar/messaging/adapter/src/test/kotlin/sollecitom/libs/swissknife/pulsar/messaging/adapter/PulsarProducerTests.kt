@@ -6,6 +6,8 @@ import assertk.assertions.isEqualTo
 import assertk.assertions.isFailure
 import assertk.assertions.isInstanceOf
 import assertk.assertions.isSuccess
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.async
 import org.apache.pulsar.client.api.v5.PulsarClient
 import org.apache.pulsar.client.api.v5.config.CompressionPolicy
 import org.apache.pulsar.client.api.v5.config.CompressionType
@@ -108,14 +110,18 @@ class PulsarProducerTests {
         assertThat(result).isRefusedAs(Problem.Refused.NotEncodable)
     }
 
+    // Pulsar admits a send while the client's memory in use is within the limit, so one send in flight fills a small limit, and the next fails at once.
     @Test
     fun `a full memory limit fails the send at once rather than blocking it`() = test(timeout = 30.seconds) {
 
         val limited = configuration.newClient(Environment.from(configuration.brokerUrl.name to pulsar.pulsarBrokerUrl)) { memoryLimit(MemorySize.ofBytes(1024)) }
         limited.use {
             val producer = it.newMessageProducer(newName(), newTopic(), Schema.bytes())
+            producer.start()
+            val inFlight = async(start = CoroutineStart.UNDISPATCHED) { producer.produce(outboundMessage(key = "key", value = Random.nextBytes(4 * 1024 * 1024))) }
 
-            val result = suspendCatchingFailures { producer.produce(outboundMessage(key = "key", value = Random.nextBytes(4 * 1024))) }
+            val result = suspendCatchingFailures { producer.produce(outboundMessage(key = "key", value = Random.nextBytes(1024))) }
+            inFlight.await()
             producer.stop()
 
             assertThat(result).isFailure().isInstanceOf<MessagePublishingFailed>().all {

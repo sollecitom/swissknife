@@ -67,7 +67,7 @@ class PulsarLogEntryTests : Generators by Generators.from() {
     private suspend fun PulsarContainer.twoReceivedMessages(client: PulsarClient): Pair<ReceivedMessage<String>, ReceivedMessage<String>> {
 
         val topic = Topic.scalable(Name.random(), Topic.Namespace(Name.random(), Name.random()))
-        admin().use { it.ensureTopicExists(topic) }
+        admin().use { it.ensureTopicExists(topic, isAllowAutoUpdateSchema = true) }
         val producer = client.newMessageProducer(Name.random(), topic, Schema.string())
         val consumer = client.newMessageConsumer(setOf(topic), consumerName = Name.random(), subscriptionName = Name.random(), schema = Schema.string())
         consumer.start()

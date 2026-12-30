@@ -3,7 +3,7 @@ package sollecitom.libs.swissknife.pulsar.test.utils
 import eu.rekawek.toxiproxy.Proxy
 import eu.rekawek.toxiproxy.ToxiproxyClient
 import org.testcontainers.containers.Network
-import org.testcontainers.containers.ToxiproxyContainer
+import org.testcontainers.toxiproxy.ToxiproxyContainer
 import org.testcontainers.pulsar.PulsarContainer
 import org.testcontainers.utility.DockerImageName
 
@@ -17,8 +17,8 @@ private const val PROXIED_BROKER_PORT = 8666
  */
 class ProxiedPulsar private constructor(val network: Network, val pulsar: PulsarContainer, val toxiproxy: ToxiproxyContainer) : AutoCloseable {
 
-    /** The broker's binary protocol, through the proxy. */
-    val proxy: Proxy by lazy { ToxiproxyClient(toxiproxy.host, toxiproxy.controlPort).createProxy("pulsar", "0.0.0.0:$PROXIED_BROKER_PORT", "${pulsar.networkAlias}:$BROKER_PORT") }
+    /** The broker's binary protocol, through the proxy, listening from the start. */
+    val proxy: Proxy = ToxiproxyClient(toxiproxy.host, toxiproxy.controlPort).createProxy("pulsar", "0.0.0.0:$PROXIED_BROKER_PORT", "${pulsar.networkAlias}:$BROKER_PORT")
 
     /** The broker URL a client uses to go through the proxy. */
     val brokerUrl: String get() = "pulsar://${toxiproxy.host}:${toxiproxy.getMappedPort(PROXIED_BROKER_PORT)}"

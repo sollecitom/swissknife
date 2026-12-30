@@ -5,9 +5,12 @@ import assertk.assertions.contains
 import assertk.assertions.containsExactly
 import assertk.assertions.isEqualTo
 import assertk.assertions.isInstanceOf
+import assertk.assertions.isEmpty
 import assertk.assertions.isNotNull
+import assertk.assertions.isNull
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import org.apache.avro.SchemaBuilder
 import org.apache.avro.generic.GenericData
 import org.apache.avro.generic.GenericDatumWriter
@@ -107,7 +110,7 @@ class PulsarStreamConsumerTests : Generators by Generators.from() {
     }
 
     @Test
-    fun `two messages received without acknowledging, then a corrupt one: both are redelivered after a restart`() = test(timeout = 60.seconds) {
+    fun `two messages received without acknowledging, then a corrupt one, are both redelivered after a restart`() = test(timeout = 60.seconds) {
 
         val topic = newTopic()
         produce(topic, json(1))
@@ -162,23 +165,25 @@ class PulsarStreamConsumerTests : Generators by Generators.from() {
         assertThat(received.value).isEqualTo(3)
     }
 
+    // Registering a schema again after a hard delete can reuse the deleted version, so the message must be the topic's last: it's neither handed over nor retried.
     @Test
     fun `a message whose writer schema was deleted is skipped (row 1)`() = test {
 
         val topic = newTopic()
         val schema = SchemaBuilder.record("Paint").namespace("sollecitom.consumer.test").fields().requiredString("colour").endRecord()
         val raw = RawSchema(SchemaInfo.of(schema.fullName, SchemaType.AVRO, schema.toString().encodeToByteArray(), emptyMap()))
-        val record = { colour: String -> ByteArrayOutputStream().also { out -> EncoderFactory.get().binaryEncoder(out, null).also { GenericDatumWriter<Any>(schema).write(GenericData.Record(schema).apply { put("colour", colour) }, it); it.flush() } }.toByteArray() }
-        client.newProducer(raw).topic(topic.fullName.value).create().use { it.newMessage().value(record("red")).send() }
+        val record = ByteArrayOutputStream().also { out -> EncoderFactory.get().binaryEncoder(out, null).also { GenericDatumWriter<Any>(schema).write(GenericData.Record(schema).apply { put("colour", "red") }, it); it.flush() } }.toByteArray()
+        client.newProducer(raw).topic(topic.fullName.value).create().use { it.newMessage().value(record).send() }
         admin.schemas().deleteSchema(topic.fullName.value, true)
-        client.newProducer(raw).topic(topic.fullName.value).create().use { it.newMessage().value(record("blue")).send() }
-        val consumer = client.newAvroMessageConsumer(setOf(topic), consumerName = Name.random(), subscriptionName = Name.random(), read = { bytes, writer -> writer.fullName + ":" + bytes.size })
+        val consumer = client.newAvroMessageConsumer(setOf(topic), consumerName = Name.random(), subscriptionName = Name.random(), read = { bytes, _ -> bytes.size })
         consumer.start()
 
-        val received = withTimeout(30.seconds) { consumer.receive() }
+        val received = withTimeoutOrNull(5.seconds) { consumer.receive() }
+        val health = consumer.healthDetail
         consumer.stop()
 
-        assertThat(received.value).isEqualTo("${schema.fullName}:5")
+        assertThat(received).isNull()
+        assertThat(health).isEmpty()
     }
 
     @Test
@@ -209,7 +214,7 @@ class PulsarStreamConsumerTests : Generators by Generators.from() {
     }
 
     @Test
-    fun `the shared consumer: messages a consumer leaves unacknowledged go to another`() = test(timeout = 60.seconds) {
+    fun `on the shared consumer, messages a consumer leaves unacknowledged go to another`() = test(timeout = 60.seconds) {
 
         val topic = newTopic()
         (1..3).forEach { produce(topic, json(it)) }
