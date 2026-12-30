@@ -35,20 +35,26 @@ val Throwable.fatalFailure: Throwable?
         return null
     }
 
-/** Throws the fatal failure this is or carries, with this added as suppressed when it's a wrapper; does nothing if this isn't fatal. */
+/** Throws the fatal failure this is or carries, with this added as suppressed when it's a wrapper (see [suppressWrapperOnto]); does nothing if this isn't fatal. */
 internal fun Throwable.rethrowIfFatal() {
 
     val fatal = fatalFailure ?: return
-    if (fatal !== this) fatal.addSuppressed(this)
+    suppressWrapperOnto(fatal)
     throw fatal
 }
 
-/** The fatal failure this carries, with this added as suppressed, if this is a wrapper carrying one; otherwise this. */
+/** The fatal failure this carries, with this added as suppressed (see [suppressWrapperOnto]), if this is a wrapper carrying one; otherwise this. */
 internal fun Throwable.unwrappedIfCarryingAFatalFailure(): Throwable {
 
     val fatal = fatalFailure ?: return this
-    if (fatal !== this) fatal.addSuppressed(this)
+    suppressWrapperOnto(fatal)
     return fatal
+}
+
+// One wrapper is enough to show how the fatal failure travelled, and a failure can be shared (a failed future joined by many callers, each unwrapping it), so a fatal failure that already carries a suppressed failure gets no more: its suppressed list can't grow without bound.
+private fun Throwable.suppressWrapperOnto(fatal: Throwable) {
+
+    if (fatal !== this && fatal.suppressed.isEmpty()) fatal.addSuppressed(this)
 }
 
 // The runtime's own fatal failures: running out of memory or stack, and classes that can't link.

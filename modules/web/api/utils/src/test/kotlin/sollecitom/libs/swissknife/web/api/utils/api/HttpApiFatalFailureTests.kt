@@ -136,8 +136,8 @@ class HttpApiFatalFailureTests {
 
         assertThat(logged.result).containsExactly(500, 500)
         assertThat(exits.get()).isEqualTo(1)
-        // The two requests race, so either line can come first.
-        assertThat(logged.entries.map(LogEntry::message).sortedBy { it.startsWith("Already") }.map { it.substringBefore(":") }).containsExactly("Halting the process after a fatal failure while serving GET /fatal", "Already halting; another fatal failure while serving GET /fatal")
+        // Only the halt's line is certain: whether the other failure, of the same class, is logged in full or counted depends on which request records its failure first.
+        assertThat(logged.entries.map(LogEntry::message).filter { it.startsWith("Halting the process") }.map { it.substringBefore(":") }).containsExactly("Halting the process after a fatal failure while serving GET /fatal")
     }
 
     @Test

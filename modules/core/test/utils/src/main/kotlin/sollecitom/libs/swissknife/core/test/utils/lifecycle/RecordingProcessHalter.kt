@@ -37,10 +37,13 @@ class RecordingProcessHalter : ProcessHalter {
         recorded.toList()
     }
 
-    /** Fails, with the first recorded halt's reason as the cause, if anything halted. */
+    /**
+     * Fails, with the first recorded halt's reason as the cause, if anything halted since the previous call, and forgets the halts it checked, so a halter shared by a test class fails only the test whose check finds the halt, not every later one.
+     * A class sharing one calls it after each test, and once more after stopping what it started, for a halt that came while stopping.
+     */
     fun assertNoHalts() {
 
-        val halts = halts
+        val halts = lock.withLock { recorded.toList().also { recorded.clear() } }
         val first = halts.firstOrNull() ?: return
         throw AssertionError("expected no halt, but ${halts.size} halted, the first while ${first.circumstances}", first.reason)
     }

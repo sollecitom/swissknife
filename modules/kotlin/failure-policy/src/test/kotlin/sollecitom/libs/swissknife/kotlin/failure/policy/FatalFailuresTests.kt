@@ -100,6 +100,18 @@ class FatalFailuresTests {
         }
     }
 
+    // A failed future joined by many callers hands each of them a wrapper around the same fatal failure.
+    @Test
+    fun `a fatal failure shared by many wrappers keeps only the first one suppressed onto it`() {
+
+        val carried = NoClassDefFoundError("missing")
+        val wrappers = (1..3).map { CompletionException(carried) }
+
+        wrappers.forEach { wrapped -> assertFailure { val _ = catchingFailures { throw wrapped } }.isSameInstanceAs(carried) }
+
+        assertThat(carried.suppressed.toList()).containsExactly(wrappers.first())
+    }
+
     @Test
     fun `catching failures in a coroutine rethrows the fatal failure a JDK transport wrapper carries`() = runTest {
 

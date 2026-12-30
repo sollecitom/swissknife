@@ -9,6 +9,8 @@ import kotlin.system.exitProcess
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
+import kotlin.time.TimeMark
+import kotlin.time.TimeSource
 
 /**
  * Halts the process on a fatal failure. A process has one halter, which every processor and every HTTP server it runs is given, so the first halt wins.
@@ -58,7 +60,7 @@ fun ProcessHalter.Companion.ofTheProcess(shutdownGracePeriod: Duration): Process
 
 /**
  * The standard process halter, built by [ProcessHalter.Companion.standard].
- * Only the first [halt] on its [state] acts. Each later one is recorded as “already halting”: the first of each failure class (the first halt's included) in full, the rest counted, with the count logged as it crosses each power of ten and, if it can be within [FINAL_COUNT_LOG_WAIT], just before the forced halt.
+ * Only the first [halt] on its [state] acts. Each later one is recorded as “already halting”: the first of each failure class (the first halt's included) in full, the rest counted, with the count logged as it crosses each power of ten and, if it can be within the grace period's final [FINAL_COUNT_LOG_WAIT], just before the forced halt.
  * A shutdown already under way needs nothing special: the JVM's exit then parks the exit thread, and the JVM halts after its hooks, with the shutdown's own status, while the deadline still bounds a shutdown that gets stuck.
  */
 internal class StandardProcessHalter(
@@ -99,20 +101,22 @@ internal class StandardProcessHalter(
     }
 
     // A deadline that can't start, as when the process is out of memory for a new thread, leaves no orderly exit to wait for: the process stops at once, through a path that allocates nothing.
-    // An interrupted deadline forces the halt early rather than never.
+    // The last count is logged within the grace period's final FINAL_COUNT_LOG_WAIT, so the forced halt comes when the period ends, not after it, and never before it unless the deadline is interrupted, which forces the halt early rather than never.
     private fun startDeadline() {
 
         var started = false
         try {
             startThread(ProcessHalter.DEADLINE_THREAD_NAME, true) {
+                val deadline = TimeSource.Monotonic.markNow() + shutdownGracePeriod
                 try {
-                    Thread.sleep(shutdownGracePeriod.inWholeMilliseconds)
-                } finally {
                     try {
-                        logTheFinalCountWithinItsWait()
+                        Thread.sleep((deadline - FINAL_COUNT_LOG_WAIT).timeLeft().inWholeMilliseconds)
                     } finally {
-                        forceHalt(ProcessHalter.HALTED_STATUS)
+                        logTheFinalCountBefore(deadline)
                     }
+                    Thread.sleep(deadline.timeLeft().inWholeMilliseconds)
+                } finally {
+                    forceHalt(ProcessHalter.HALTED_STATUS)
                 }
             }
             started = true
@@ -121,8 +125,8 @@ internal class StandardProcessHalter(
         }
     }
 
-    // Logging can block for good (a full stdout pipe), so the last count is logged on a daemon thread of its own, waited for at most FINAL_COUNT_LOG_WAIT: nothing before the forced halt can block longer than that.
-    private fun logTheFinalCountWithinItsWait() {
+    // Logging can block for good (a full stdout pipe), so the last count is logged on a daemon thread of its own, waited for until the deadline at most: nothing before the forced halt can block longer than that.
+    private fun logTheFinalCountBefore(deadline: TimeMark) {
 
         val count = state.countNotYetLogged() ?: return
         val logged = CountDownLatch(1)
@@ -133,11 +137,13 @@ internal class StandardProcessHalter(
                 logged.countDown()
             }
         }
-        val _ = logged.await(FINAL_COUNT_LOG_WAIT.inWholeMilliseconds, MILLISECONDS)
+        val _ = logged.await(deadline.timeLeft().inWholeMilliseconds, MILLISECONDS)
     }
 
+    private fun TimeMark.timeLeft(): Duration = (-elapsedNow()).coerceAtLeast(Duration.ZERO)
+
     companion object {
-        /** The longest the deadline waits for the last count of later failures to be logged before it forces the halt. */
+        /** How long before the end of the grace period the last count of later failures starts to be logged, and so the longest the deadline waits for it before it forces the halt. */
         val FINAL_COUNT_LOG_WAIT = 500.milliseconds
     }
 }
