@@ -42,6 +42,8 @@ import java.util.concurrent.atomic.AtomicInteger
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.measureTimedValue
+import sollecitom.libs.swissknife.kotlin.failure.policy.catchingFailures
+import sollecitom.libs.swissknife.kotlin.failure.policy.suspendCatchingFailures
 
 @TestInstance(PER_CLASS)
 class PostgresFlywayMigratorTests {
@@ -56,7 +58,7 @@ class PostgresFlywayMigratorTests {
         val migrator = SqlDatabaseMigrator.flyway(database.migrated())
         migrator.applyMigrations()
 
-        val secondRun = runCatching { migrator.applyMigrations() }
+        val secondRun = suspendCatchingFailures { migrator.applyMigrations() }
 
         assertThat(secondRun).isSuccess()
         assertThat(database.hasTable("greetings")).isTrue()
@@ -68,7 +70,7 @@ class PostgresFlywayMigratorTests {
         val unreachable = SqlConnectionOptions(URI.create("postgresql://localhost:1/nowhere"), Name("user"), Password("password"))
         val migrator = SqlDatabaseMigrator.flyway(FlywayDatabase.postgres(ResolvedPostgresConnection.of(unreachable, applicationName = Name(FIRST_MIGRATOR), defaultSslMode = PostgresSslMode.Prefer)))
 
-        val result = runCatching { migrator.stop() }
+        val result = suspendCatchingFailures { migrator.stop() }
 
         assertThat(result).isSuccess()
     }
@@ -82,7 +84,7 @@ class PostgresFlywayMigratorTests {
         DriverManager.getConnection(options.jdbcURI.toString(), options.user.value, options.password.value).use { connection ->
             connection.createStatement().use { it.executeUpdate("INSERT INTO greetings (text) VALUES ('hello')") }
             val count = connection.createStatement().use { statement -> statement.executeQuery("SELECT COUNT(*) FROM greetings WHERE text = 'hello'").use { it.next(); it.getLong(1) } }
-            val ddl = runCatching { connection.createStatement().use { it.execute("CREATE TABLE forbidden (id INT)") } }
+            val ddl = suspendCatchingFailures { connection.createStatement().use { it.execute("CREATE TABLE forbidden (id INT)") } }
 
             assertThat(count).isEqualTo(1L)
             assertThat(ddl).failedThrowing<SQLException>()
@@ -94,7 +96,7 @@ class PostgresFlywayMigratorTests {
 
         val missing = "classpath:database/nowhere"
 
-        val attempt = runCatching { SqlDatabaseMigrator.applyFlywayMigrations(newDatabase().migrated(), locations = setOf(missing)) }
+        val attempt = suspendCatchingFailures { SqlDatabaseMigrator.applyFlywayMigrations(newDatabase().migrated(), locations = setOf(missing)) }
 
         assertThat(attempt).failedThrowing<FlywayException>().messageContains(missing)
     }
@@ -104,7 +106,7 @@ class PostgresFlywayMigratorTests {
 
         val misnamed = "V1_create_greetings.sql"
 
-        val attempt = runCatching { SqlDatabaseMigrator.applyFlywayMigrations(newDatabase().migrated(), locations = setOf("classpath:database/misnamed-migrations")) }
+        val attempt = suspendCatchingFailures { SqlDatabaseMigrator.applyFlywayMigrations(newDatabase().migrated(), locations = setOf("classpath:database/misnamed-migrations")) }
 
         assertThat(attempt).failedThrowing<FlywayException>().messageContains(misnamed)
     }
@@ -125,7 +127,7 @@ class PostgresFlywayMigratorTests {
 
         val database = newDatabase()
 
-        val attempt = runCatching { SqlDatabaseMigrator.applyFlywayMigrations(database.migrated(), locations = setOf("classpath:database/placeholder-like-migrations")) }
+        val attempt = suspendCatchingFailures { SqlDatabaseMigrator.applyFlywayMigrations(database.migrated(), locations = setOf("classpath:database/placeholder-like-migrations")) }
 
         assertThat(attempt).isSuccess()
         assertThat(database.text("SELECT text FROM templates")).isEqualTo("Hello, \${name}")
@@ -136,7 +138,7 @@ class PostgresFlywayMigratorTests {
 
         val database = newDatabase()
 
-        val attempt = database.endingSessionsOf(FIRST_MIGRATOR) { async(Dispatchers.IO) { runCatching { database.applyMigrations(CONCURRENT_INDEX_MIGRATIONS, applicationName = FIRST_MIGRATOR) } }.await() }
+        val attempt = database.endingSessionsOf(FIRST_MIGRATOR) { async(Dispatchers.IO) { suspendCatchingFailures { database.applyMigrations(CONCURRENT_INDEX_MIGRATIONS, applicationName = FIRST_MIGRATOR) } }.await() }
 
         assertThat(attempt).isSuccess()
         assertThat(database.isValidIndex("greetings_by_text")).isTrue()
@@ -145,7 +147,7 @@ class PostgresFlywayMigratorTests {
     @Test
     fun `applying a migration that outlasts the response timeout`() = test {
 
-        val attempt = runCatching { SqlDatabaseMigrator.applyFlywayMigrations(newDatabase().migrated(), locations = setOf(SLOW_MIGRATIONS)) }
+        val attempt = suspendCatchingFailures { SqlDatabaseMigrator.applyFlywayMigrations(newDatabase().migrated(), locations = setOf(SLOW_MIGRATIONS)) }
 
         assertThat(attempt).isSuccess()
     }
@@ -157,7 +159,7 @@ class PostgresFlywayMigratorTests {
         ServerSocket(0, 1, InetAddress.getLoopbackAddress()).use { silent ->
             val database = postgres.connectionOptions().copy(schemeLessURI = URI.create("postgresql://${silent.inetAddress.hostAddress}:${silent.localPort}/silent"))
 
-            val (attempt, took) = measureTimedValue { runCatching { SqlDatabaseMigrator.applyFlywayMigrations(database.migrated()) } }
+            val (attempt, took) = measureTimedValue { suspendCatchingFailures { SqlDatabaseMigrator.applyFlywayMigrations(database.migrated()) } }
 
             assertThat(attempt).failedThrowing<FlywayException>()
             assertThat(took).isLessThan(PostgresConnectionConfiguration.defaultLoginTimeout)
@@ -167,7 +169,7 @@ class PostgresFlywayMigratorTests {
     @Test
     fun `looking for Flyway's CockroachDB support, which also claims Postgres URLs`() {
 
-        val lookup = runCatching { Class.forName(COCKROACH_DATABASE_TYPE) }
+        val lookup = catchingFailures { Class.forName(COCKROACH_DATABASE_TYPE) }
 
         assertThat(lookup).failedThrowing<ClassNotFoundException>()
     }
@@ -180,9 +182,9 @@ class PostgresFlywayMigratorTests {
 
             val database = newDatabase()
             database.withClosedGate(BODY_GATE_LOCK_KEY) { gate ->
-                val first = async(Dispatchers.IO) { runCatching { database.applyMigrations(BODY_GATED_MIGRATIONS, applicationName = FIRST_MIGRATOR) } }
+                val first = async(Dispatchers.IO) { suspendCatchingFailures { database.applyMigrations(BODY_GATED_MIGRATIONS, applicationName = FIRST_MIGRATOR) } }
                 awaitUntil { database.isWaitingAtTheGate(FIRST_MIGRATOR, BODY_GATE_LOCK_KEY) }
-                val second = async(Dispatchers.IO) { runCatching { database.applyMigrations(BODY_GATED_MIGRATIONS, applicationName = SECOND_MIGRATOR) } }
+                val second = async(Dispatchers.IO) { suspendCatchingFailures { database.applyMigrations(BODY_GATED_MIGRATIONS, applicationName = SECOND_MIGRATOR) } }
                 awaitUntil { database.isWaitingForTheMigrationsLock(SECOND_MIGRATOR) }
 
                 gate.close()
@@ -200,9 +202,9 @@ class PostgresFlywayMigratorTests {
 
             val database = newDatabase()
             database.withClosedGate(BODY_GATE_LOCK_KEY) { gate ->
-                val dying = async(Dispatchers.IO) { runCatching { database.applyMigrations(BODY_GATED_MIGRATIONS, applicationName = FIRST_MIGRATOR) } }
+                val dying = async(Dispatchers.IO) { suspendCatchingFailures { database.applyMigrations(BODY_GATED_MIGRATIONS, applicationName = FIRST_MIGRATOR) } }
                 awaitUntil { database.isWaitingAtTheGate(FIRST_MIGRATOR, BODY_GATE_LOCK_KEY) }
-                val next = async(Dispatchers.IO) { runCatching { database.applyMigrations(BODY_GATED_MIGRATIONS, applicationName = SECOND_MIGRATOR) } }
+                val next = async(Dispatchers.IO) { suspendCatchingFailures { database.applyMigrations(BODY_GATED_MIGRATIONS, applicationName = SECOND_MIGRATOR) } }
                 awaitUntil { database.isWaitingForTheMigrationsLock(SECOND_MIGRATOR) }
 
                 database.terminateSessionsOf(FIRST_MIGRATOR)
@@ -222,14 +224,14 @@ class PostgresFlywayMigratorTests {
 
             val database = newDatabase()
             database.withClosedGate(COMMIT_GATE_LOCK_KEY) { gate ->
-                val ended = async(Dispatchers.IO) { runCatching { database.applyMigrations(COMMIT_GATED_MIGRATIONS, applicationName = FIRST_MIGRATOR) } }
+                val ended = async(Dispatchers.IO) { suspendCatchingFailures { database.applyMigrations(COMMIT_GATED_MIGRATIONS, applicationName = FIRST_MIGRATOR) } }
                 awaitUntil { database.isWaitingAtTheGate(FIRST_MIGRATOR, COMMIT_GATE_LOCK_KEY) }
                 database.endTheMigrationsLockHolder(FIRST_MIGRATOR)
                 gate.close()
                 ended.await()
             }
 
-            val next = runCatching { database.applyMigrations(COMMIT_GATED_MIGRATIONS, applicationName = SECOND_MIGRATOR) }
+            val next = suspendCatchingFailures { database.applyMigrations(COMMIT_GATED_MIGRATIONS, applicationName = SECOND_MIGRATOR) }
 
             assertThat(next).isSuccess()
             assertThat(database.migrationRuns()).isEqualTo(1L)

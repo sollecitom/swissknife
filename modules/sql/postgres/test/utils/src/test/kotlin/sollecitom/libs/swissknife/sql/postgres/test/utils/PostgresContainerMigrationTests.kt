@@ -10,6 +10,7 @@ import org.junit.jupiter.api.TestInstance.Lifecycle.PER_CLASS
 import sollecitom.libs.swissknife.sql.postgres.container.newPostgresContainer
 import sollecitom.libs.swissknife.test.utils.execution.utils.test
 import java.sql.DriverManager
+import sollecitom.libs.swissknife.kotlin.failure.policy.suspendCatchingFailures
 
 @TestInstance(PER_CLASS)
 class PostgresContainerMigrationTests {
@@ -20,7 +21,7 @@ class PostgresContainerMigrationTests {
     @Test
     fun `starting a container and applying a migration that outlasts the response timeout`() = test {
 
-        val attempt = runCatching { postgres.startAndApplyMigrations(locations = setOf("classpath:database/slow-migrations")) }
+        val attempt = suspendCatchingFailures { postgres.startAndApplyMigrations(locations = setOf("classpath:database/slow-migrations")) }
 
         assertThat(attempt).isSuccess()
     }

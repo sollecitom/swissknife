@@ -29,6 +29,8 @@ import java.util.concurrent.atomic.AtomicInteger
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
+import sollecitom.libs.swissknife.kotlin.failure.policy.catchingFailures
+import sollecitom.libs.swissknife.kotlin.failure.policy.suspendCatchingFailures
 
 /*
  * These tests run on Postgres, so this module's tests depend on sql-postgres-migrator-flyway, which depends on this module: a cycle in test scope only.
@@ -43,7 +45,7 @@ class FlywayDatabaseMigratorTests {
     @Test
     fun `attempting to create a migrator with no locations`() {
 
-        val attempt = runCatching { SqlDatabaseMigrator.flyway(FlywayDatabase.postgres(postgres.resolvedConnection(MIGRATOR, defaultSslMode = PostgresSslMode.Prefer)), locations = emptySet()) }
+        val attempt = catchingFailures { SqlDatabaseMigrator.flyway(FlywayDatabase.postgres(postgres.resolvedConnection(MIGRATOR, defaultSslMode = PostgresSslMode.Prefer)), locations = emptySet()) }
 
         assertThat(attempt).failedThrowing<IllegalArgumentException>()
     }
@@ -53,7 +55,7 @@ class FlywayDatabaseMigratorTests {
 
         val misnamed = "V1_create_greetings.sql"
 
-        val attempt = runCatching { SqlDatabaseMigrator.applyFlywayMigrations(SwitchingOffTheChecks(newDatabase().migrated(MIGRATOR)), locations = setOf("classpath:database/misnamed-migrations")) }
+        val attempt = suspendCatchingFailures { SqlDatabaseMigrator.applyFlywayMigrations(SwitchingOffTheChecks(newDatabase().migrated(MIGRATOR)), locations = setOf("classpath:database/misnamed-migrations")) }
 
         assertThat(attempt).failedThrowing<FlywayException>().messageContains(misnamed)
     }
@@ -65,10 +67,10 @@ class FlywayDatabaseMigratorTests {
         val database = newDatabase()
         connect(database).use { gate ->
             gate.createStatement().use { it.execute("SELECT pg_advisory_lock($GATE_LOCK_KEY)") }
-            val holder = async(Dispatchers.IO) { runCatching { migrator(database, applicationName = HOLDER, lockWait = LONG_ENOUGH).use { it.applyMigrations() } } }
+            val holder = async(Dispatchers.IO) { suspendCatchingFailures { migrator(database, applicationName = HOLDER, lockWait = LONG_ENOUGH).use { it.applyMigrations() } } }
             awaitUntil { isWaitingAtTheGate(database, HOLDER) }
 
-            val attempt = runCatching { migrator(database, applicationName = WAITER, lockWait = SHORT_WAIT).use { it.applyMigrations() } }
+            val attempt = suspendCatchingFailures { migrator(database, applicationName = WAITER, lockWait = SHORT_WAIT).use { it.applyMigrations() } }
             val lockStillHeld = isWaitingAtTheGate(database, HOLDER)
             gate.close()
             holder.await()
@@ -84,7 +86,7 @@ class FlywayDatabaseMigratorTests {
         val database = newDatabase()
         connect(database).use { gate ->
             gate.createStatement().use { it.execute("SELECT pg_advisory_lock($GATE_LOCK_KEY)") }
-            val holder = async(Dispatchers.IO) { runCatching { migrator(database, applicationName = HOLDER, lockWait = LONG_ENOUGH).use { it.applyMigrations() } } }
+            val holder = async(Dispatchers.IO) { suspendCatchingFailures { migrator(database, applicationName = HOLDER, lockWait = LONG_ENOUGH).use { it.applyMigrations() } } }
             awaitUntil { isWaitingAtTheGate(database, HOLDER) }
             val waiter = async(Dispatchers.IO) { migrator(database, applicationName = WAITER, lockWait = FlywayDatabaseMigrator.LOCK_WAIT).use { it.applyMigrations() } }
             awaitUntil { isWaitingForTheMigrationsLock(database, WAITER) }
