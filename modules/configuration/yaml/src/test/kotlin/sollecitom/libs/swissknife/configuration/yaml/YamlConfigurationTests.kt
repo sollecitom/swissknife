@@ -135,7 +135,7 @@ class YamlConfigurationTests {
     inner class Values {
 
         @Test
-        fun `values are read as before: nested keys joined with dots, lists with commas, null as empty, numbers and booleans as their text`() {
+        fun `values are read as before, nested keys joined with dots, lists with commas, null as empty, numbers and booleans as their text`() {
 
             val yaml = """
                 server:
@@ -201,10 +201,8 @@ class YamlConfigurationTests {
 
             val attempt = catchingFailures { StandardEnvironment.fromYaml("service:\n  port: 8080\n\tpassword: hunter2-secret\n".byteInputStream(), source = "tabs.yml") }
 
-            assertThat(attempt).failedThrowing<ConfigurationRefused>().all {
-                prop(ConfigurationRefused::problems).single().isEqualTo(UnreadableSource(source = "tabs.yml", reason = Reason.NOT_YAML, position = Position(line = 3, column = 1)))
-                prop(ConfigurationRefused::message).given { assertThat(it.orEmpty()).doesNotContain("hunter2-secret") }
-            }
+            assertThat(attempt).failedThrowing<ConfigurationRefused>().prop(ConfigurationRefused::problems).single().isEqualTo(UnreadableSource(source = "tabs.yml", reason = Reason.NOT_YAML, position = Position(line = 3, column = 1)))
+            assertThat(attempt.exceptionOrNull()?.message.orEmpty()).doesNotContain("hunter2-secret")
         }
 
         @Test
@@ -230,10 +228,8 @@ class YamlConfigurationTests {
             val value = catchingFailures { StandardEnvironment.fromYaml("s3cr3t-value\n".byteInputStream(), source = "value.yml") }
 
             assertThat(list).failedThrowing<ConfigurationRefused>().prop(ConfigurationRefused::problems).single().isUnreadable(source = "list.yml", reason = Reason.NOT_A_MAP)
-            assertThat(value).failedThrowing<ConfigurationRefused>().all {
-                prop(ConfigurationRefused::problems).single().isUnreadable(source = "value.yml", reason = Reason.NOT_A_MAP)
-                prop(ConfigurationRefused::message).given { assertThat(it.orEmpty()).doesNotContain("s3cr3t-value") }
-            }
+            assertThat(value).failedThrowing<ConfigurationRefused>().prop(ConfigurationRefused::problems).single().isUnreadable(source = "value.yml", reason = Reason.NOT_A_MAP)
+            assertThat(value.exceptionOrNull()?.message.orEmpty()).doesNotContain("s3cr3t-value")
         }
 
         @Test

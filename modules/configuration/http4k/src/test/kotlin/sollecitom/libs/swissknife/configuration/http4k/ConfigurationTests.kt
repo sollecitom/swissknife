@@ -4,6 +4,7 @@ import sollecitom.libs.swissknife.kotlin.failure.policy.catchingFailures
 import assertk.assertThat
 import assertk.assertions.containsExactly
 import assertk.assertions.containsExactlyInAnyOrder
+import assertk.assertions.containsOnly
 import assertk.assertions.isEqualTo
 import assertk.assertions.prop
 import org.junit.jupiter.api.Test
@@ -42,7 +43,7 @@ class ConfigurationTests {
 
         assertThat(env["CLIENT_TIMEOUT"]).isEqualTo("5s")
         assertThat(env["client.timeout"]).isEqualTo("5s")
-        assertThat(env.keys()).containsExactly("client-timeout")
+        assertThat(env.keys()).containsOnly("client-timeout")
     }
 
     @Test
