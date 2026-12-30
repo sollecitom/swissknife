@@ -17,6 +17,7 @@ import sollecitom.libs.swissknife.ddd.domain.Happening
 import sollecitom.libs.swissknife.ddd.test.utils.create
 import sollecitom.libs.swissknife.messaging.domain.message.ReceivedMessage
 import sollecitom.libs.swissknife.messaging.test.utils.message.inMemorySpy
+import sollecitom.libs.swissknife.kotlin.failure.policy.catchingFailures
 
 @TestInstance(PER_CLASS)
 class CompositeEventProcessingUtilsTests : Generators by Generators.testProvider {
@@ -27,7 +28,7 @@ class CompositeEventProcessingUtilsTests : Generators by Generators.testProvider
         val message = ReceivedMessage.inMemorySpy(value = Event.Composite(data = TestData, metadata = Event.Metadata.create()))
 
         val result = with(InvocationContext.unauthenticated()) {
-            runCatching { message.processAsCompositeEvent { _, _ -> throw IllegalStateException("broken") } }
+            catchingFailures { message.processAsCompositeEvent { _, _ -> throw IllegalStateException("broken") } }
         }
 
         assertThat(result).isFailure().isInstanceOf(IllegalStateException::class)

@@ -108,7 +108,7 @@ class TenantAgnosticTopicTests {
         @Test
         fun `parsing an invalid format`() {
 
-            val result = runCatching { TenantAgnosticTopic.parse("invalid") }
+            val result = catchingFailures { TenantAgnosticTopic.parse("invalid") }
 
             assertThat(result).isFailure().isInstanceOf<IllegalStateException>()
         }
@@ -116,7 +116,7 @@ class TenantAgnosticTopicTests {
         @Test
         fun `parsing with too many parts`() {
 
-            val result = runCatching { TenantAgnosticTopic.parse("topic://a/b/c/d/e") }
+            val result = catchingFailures { TenantAgnosticTopic.parse("topic://a/b/c/d/e") }
 
             assertThat(result).isFailure().isInstanceOf<IllegalArgumentException>()
         }

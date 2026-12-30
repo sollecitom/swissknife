@@ -13,6 +13,7 @@ import org.junit.jupiter.api.TestInstance
 import org.junit.jupiter.api.TestInstance.Lifecycle.PER_CLASS
 import sollecitom.libs.swissknife.core.domain.text.Name
 import sollecitom.libs.swissknife.messaging.domain.topic.Topic
+import sollecitom.libs.swissknife.kotlin.failure.policy.catchingFailures
 
 @TestInstance(PER_CLASS)
 class MessageContextTests {
@@ -53,7 +54,7 @@ class MessageContextTests {
         @Test
         fun `specifying only parent without originating is not allowed`() {
 
-            val result = runCatching { Message.Context(parentMessageId = messageId, originatingMessageId = null) }
+            val result = catchingFailures { Message.Context(parentMessageId = messageId, originatingMessageId = null) }
 
             assertThat(result).isFailure().isInstanceOf<IllegalArgumentException>()
         }
@@ -61,7 +62,7 @@ class MessageContextTests {
         @Test
         fun `specifying only originating without parent is not allowed`() {
 
-            val result = runCatching { Message.Context(parentMessageId = null, originatingMessageId = messageId) }
+            val result = catchingFailures { Message.Context(parentMessageId = null, originatingMessageId = messageId) }
 
             assertThat(result).isFailure().isInstanceOf<IllegalArgumentException>()
         }
@@ -115,7 +116,7 @@ class MessageContextTests {
 
             val message = OutboundMessage(key = "key", value = "val", properties = emptyMap(), context = Message.Context())
 
-            val result = runCatching { message.rawData }
+            val result = catchingFailures { message.rawData }
 
             assertThat(result).isFailure().isInstanceOf<IllegalStateException>()
         }
