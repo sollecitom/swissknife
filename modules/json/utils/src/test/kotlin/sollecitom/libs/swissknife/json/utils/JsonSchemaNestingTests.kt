@@ -11,7 +11,7 @@ import sollecitom.libs.swissknife.kotlin.failure.policy.catchingFailures
 import sollecitom.libs.swissknife.test.utils.assertions.failedThrowing
 import sollecitom.libs.swissknife.test.utils.execution.utils.onASmallStack
 
-// Validation recurses with the JSON's depth where the schema refers to itself, so these use such a schema, the default depth's on the smallest stack a service runs with.
+// Validation recurses with the JSON's depth where the schema refers to itself, so these use such a schema; the default depth's tests run on the smallest stack a service runs with.
 @TestInstance(PER_CLASS)
 class JsonSchemaNestingTests {
 
