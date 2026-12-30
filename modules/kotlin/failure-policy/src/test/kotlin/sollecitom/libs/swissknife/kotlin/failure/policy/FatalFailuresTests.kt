@@ -3,6 +3,7 @@ package sollecitom.libs.swissknife.kotlin.failure.policy
 import assertk.assertFailure
 import assertk.assertThat
 import assertk.assertions.containsExactly
+import assertk.assertions.isEqualTo
 import assertk.assertions.isFalse
 import assertk.assertions.isNull
 import assertk.assertions.isSameInstanceAs
@@ -18,7 +19,9 @@ import sollecitom.libs.swissknife.test.utils.params.parameterizedTestArguments
 import java.lang.reflect.InvocationTargetException
 import java.lang.reflect.UndeclaredThrowableException
 import java.util.concurrent.CompletionException
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.ExecutionException
+import kotlin.concurrent.thread
 
 @TestInstance(PER_CLASS)
 class FatalFailuresTests {
@@ -110,6 +113,19 @@ class FatalFailuresTests {
         wrappers.forEach { wrapped -> assertFailure { val _ = catchingFailures { throw wrapped } }.isSameInstanceAs(carried) }
 
         assertThat(carried.suppressed.toList()).containsExactly(wrappers.first())
+    }
+
+    @Test
+    fun `a fatal failure many callers unwrap at once keeps only one wrapper suppressed onto it`() {
+
+        val carried = NoClassDefFoundError("missing")
+        val start = CountDownLatch(1)
+        val callers = (1..16).map { thread { start.await(); val _ = CompletionException(carried).unwrappedIfCarryingAFatalFailure() } }
+
+        start.countDown()
+        callers.forEach { it.join(5_000) }
+
+        assertThat(carried.suppressed.size).isEqualTo(1)
     }
 
     @Test

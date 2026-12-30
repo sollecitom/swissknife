@@ -6,16 +6,16 @@ import sollecitom.libs.swissknife.compliance.checker.domain.ComplianceRule
 import sollecitom.libs.swissknife.json.utils.JsonSchema
 
 /**
- * Accepts only schema patterns that Java's regex engine matches without recursing with the input, and without backtracking beyond a small power of it.
+ * Accepts only schema patterns that Java's regex engine matches without recursing with the input, in time linear in it.
  * A stack overflow while reading a request halts the process, and `java.util.regex` recurses once per repetition of a quantified group, and once per change of match width in a greedy counted range, so this is an allow-list, not a list of what's dangerous.
  *
  * A `pattern`, and each `patternProperties` key, starts with `^` and is made only of:
  * 1. the anchors `^` and `$`;
  * 2. literal characters inside the Basic Multilingual Plane, not surrogates, written as themselves or, for ASCII punctuation, escaped with a backslash;
  * 3. character classes of such characters and ranges between them, with no negation, nested class, intersection or escape standing for more than one character;
- * 4. on a literal or a class, the greedy quantifiers `*`, `+`, `?`, `{n}`, `{n,}` and `{n,m}` with `m` at most [MAXIMUM_COUNTED_REPETITIONS].
+ * 4. on a literal or a class, the greedy quantifiers `*`, `+`, `?`, `{n}` with `n` at most [MAXIMUM_COUNTED_REPETITIONS], `{n,}`, and `{n,m}` with `m` at most [MAXIMUM_COUNTED_REPETITIONS].
  *
- * A pattern is at most [MAXIMUM_PATTERN_LENGTH] characters long, since the matcher recurses as deep as the pattern is long, and has at most [MAXIMUM_VARIABLE_WIDTH_QUANTIFIERS] variable-width quantifiers (all but a fixed `{n}`), since optional atoms in sequence backtrack exponentially in their number.
+ * A pattern is at most [MAXIMUM_PATTERN_LENGTH] characters long, since the matcher recurses as deep as the pattern is long, and has at most [MAXIMUM_VARIABLE_WIDTH_QUANTIFIERS] variable-width quantifier (any but a fixed `{n}`): quantifiers in sequence backtrack polynomially in the input, and optional ones exponentially in their number, while json-sKema runs the pattern whatever `maxLength` says. Anchored at the start, with one such quantifier, a match is tried once and backs off at most once per character, each back-off matching again what follows, at most [MAXIMUM_FIXED_WIDTH_AFTER_THE_VARIABLE_QUANTIFIER] characters, so it's linear in the input.
  * Every allowed atom matches exactly one UTF-16 unit, so its greedy loop never recurses; groups, alternation, flags, backreferences and anything the reader doesn't recognise are refused, whatever `maxLength` says.
  *
  * It checks every object anywhere in the schema's JSON that has a string `pattern` or an object `patternProperties`, data such as `examples`, `default` and `enum` included, since a `$ref` can make any of them a schema.
@@ -27,11 +27,14 @@ data object BoundedRecursivePatternRule : ComplianceRule<JsonSchema> {
     /** The longest pattern accepted, in characters. */
     const val MAXIMUM_PATTERN_LENGTH = 256
 
-    /** The highest upper bound a counted range (`{n,m}` with `n < m`) may have; a fixed count (`{n}`) repeats in a loop, so any is accepted. */
+    /** The highest count a bound may allow, whether a range (`{n,m}`) or fixed (`{n}`): a fixed count after the variable-width quantifier is matched again on each of its back-offs. */
     const val MAXIMUM_COUNTED_REPETITIONS = 100
 
     /** The most variable-width quantifiers (`*`, `+`, `?`, `{n,}`, and `{n,m}` with `n < m`) a pattern may have. */
-    const val MAXIMUM_VARIABLE_WIDTH_QUANTIFIERS = 4
+    const val MAXIMUM_VARIABLE_WIDTH_QUANTIFIERS = 1
+
+    /** The most characters the part of a pattern after its variable-width quantifier may match: each back-off of that quantifier matches it again, so this is the constant in the linear cost. */
+    const val MAXIMUM_FIXED_WIDTH_AFTER_THE_VARIABLE_QUANTIFIER = 256
 
     override fun invoke(target: JsonSchema): ComplianceRule.Result<JsonSchema> {
 
@@ -71,6 +74,7 @@ data object BoundedRecursivePatternRule : ComplianceRule<JsonSchema> {
         var index = 0
         var quantifiable = false
         var variableWidthQuantifiers = 0
+        var fixedWidthAfterTheVariableQuantifier = 0
         while (index < length) {
             val character = this[index]
             when (character) {
@@ -81,6 +85,7 @@ data object BoundedRecursivePatternRule : ComplianceRule<JsonSchema> {
                 '\\' -> {
                     if (!getOrNull(index + 1).isEscapedLiteral()) return Refusal.ESCAPE
                     quantifiable = true
+                    if (variableWidthQuantifiers > 0) fixedWidthAfterTheVariableQuantifier++
                     index += 2
                 }
                 '[' -> {
@@ -89,6 +94,7 @@ data object BoundedRecursivePatternRule : ComplianceRule<JsonSchema> {
                         is ClassEnd.Refused -> return end.refusal
                     }
                     quantifiable = true
+                    if (variableWidthQuantifiers > 0) fixedWidthAfterTheVariableQuantifier++
                 }
                 '*', '+', '?' -> {
                     if (!quantifiable) return Refusal.QUANTIFIER_WITHOUT_ATOM
@@ -99,9 +105,10 @@ data object BoundedRecursivePatternRule : ComplianceRule<JsonSchema> {
                 '{' -> {
                     if (!quantifiable) return Refusal.QUANTIFIER_WITHOUT_ATOM
                     val bound = boundAt(index) ?: return Refusal.MALFORMED_BOUND
-                    if (bound.isVariableWidth) {
-                        if (bound.maximum != null && bound.maximum > MAXIMUM_COUNTED_REPETITIONS) return Refusal.COUNTED_RANGE_OVER_MAXIMUM
-                        variableWidthQuantifiers++
+                    if (bound.maximum != null && bound.maximum > MAXIMUM_COUNTED_REPETITIONS) return Refusal.COUNTED_RANGE_OVER_MAXIMUM
+                    when {
+                        bound.isVariableWidth -> variableWidthQuantifiers++
+                        variableWidthQuantifiers > 0 -> fixedWidthAfterTheVariableQuantifier += bound.minimum - 1
                     }
                     quantifiable = false
                     index = bound.end + 1
@@ -113,10 +120,12 @@ data object BoundedRecursivePatternRule : ComplianceRule<JsonSchema> {
                 else -> {
                     if (character.isSurrogate()) return Refusal.OUTSIDE_THE_BASIC_MULTILINGUAL_PLANE
                     quantifiable = true
+                    if (variableWidthQuantifiers > 0) fixedWidthAfterTheVariableQuantifier++
                     index++
                 }
             }
             if (variableWidthQuantifiers > MAXIMUM_VARIABLE_WIDTH_QUANTIFIERS) return Refusal.TOO_MANY_VARIABLE_WIDTH_QUANTIFIERS
+            if (fixedWidthAfterTheVariableQuantifier > MAXIMUM_FIXED_WIDTH_AFTER_THE_VARIABLE_QUANTIFIER) return Refusal.TOO_WIDE_AFTER_THE_VARIABLE_QUANTIFIER
         }
         return null
     }
@@ -191,8 +200,9 @@ data object BoundedRecursivePatternRule : ComplianceRule<JsonSchema> {
         UNCLOSED_CLASS("it has a character class that isn't closed"),
         QUANTIFIER_WITHOUT_ATOM("it has a quantifier that follows no literal or class, or follows another quantifier (lazy and possessive ones included)"),
         MALFORMED_BOUND("it has a '{' that isn't a bound {n}, {n,} or {n,m}"),
-        COUNTED_RANGE_OVER_MAXIMUM("it has a counted range allowing more than $MAXIMUM_COUNTED_REPETITIONS repetitions"),
-        TOO_MANY_VARIABLE_WIDTH_QUANTIFIERS("it has more than $MAXIMUM_VARIABLE_WIDTH_QUANTIFIERS variable-width quantifiers"),
+        COUNTED_RANGE_OVER_MAXIMUM("it has a bound allowing more than $MAXIMUM_COUNTED_REPETITIONS repetitions"),
+        TOO_WIDE_AFTER_THE_VARIABLE_QUANTIFIER("what follows its variable-width quantifier matches more than $MAXIMUM_FIXED_WIDTH_AFTER_THE_VARIABLE_QUANTIFIER characters"),
+        TOO_MANY_VARIABLE_WIDTH_QUANTIFIERS("it has more than $MAXIMUM_VARIABLE_WIDTH_QUANTIFIERS variable-width quantifier"),
         OUTSIDE_THE_BASIC_MULTILINGUAL_PLANE("it has a character outside the Basic Multilingual Plane"),
         UNRECOGNISED("it has a character the rule doesn't recognise as a literal"),
     }
