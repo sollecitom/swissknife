@@ -1,36 +1,22 @@
 package sollecitom.libs.swissknife.configuration.http4k
 
 import org.http4k.config.Environment as HttpEnvironment
-import org.http4k.config.MapEnvironment
-import org.http4k.format.JacksonYaml
 import sollecitom.libs.swissknife.configuration.domain.Environment
-import sollecitom.libs.swissknife.resource.utils.ResourceLoader
-import java.io.File
-import java.io.InputStream
-import java.io.InputStreamReader
 import java.util.Properties
 
-/** First file wins, then JVM properties, OS variables and the supplied defaults. */
+/** The process's configuration: its sources, the earlier winning, then JVM properties, OS variables and the supplied defaults. Configuration files become sources through `configuration-yaml`. */
 object StandardEnvironment {
 
-    /** The process's configuration: [additionalExternalConfigFiles], first wins, then its JVM properties, its environment variables and [defaultConfiguration]. */
-    operator fun invoke(additionalExternalConfigFiles: List<File> = emptyList(), defaultConfiguration: Environment = Environment.EMPTY): Environment = invoke(additionalExternalConfigFiles, defaultConfiguration, jvmProperties = System.getProperties(), variables = System.getenv())
+    /** The process's configuration: [sources], the earlier winning, then its JVM properties, its environment variables and [defaultConfiguration]. */
+    operator fun invoke(sources: List<Environment> = emptyList(), defaultConfiguration: Environment = Environment.EMPTY): Environment = invoke(sources, defaultConfiguration, jvmProperties = System.getProperties(), variables = System.getenv())
 
-    /** The configuration of [additionalExternalConfigFiles], first wins, then [jvmProperties], [variables] and [defaultConfiguration], layered as a process's are; a test passes its own instead of the process's. */
-    operator fun invoke(additionalExternalConfigFiles: List<File>, defaultConfiguration: Environment, jvmProperties: Properties, variables: Map<String, String>): Environment {
-        val defaults = defaultConfiguration.keys().associateWith { defaultConfiguration[it]!! }
+    /** The configuration of [sources], the earlier winning, then [jvmProperties], [variables] and [defaultConfiguration], layered as a process's are; a test passes its own instead of the process's. */
+    operator fun invoke(sources: List<Environment>, defaultConfiguration: Environment, jvmProperties: Properties, variables: Map<String, String>): Environment {
         // Built through http4k's own Environment factories: touching its MapEnvironment first fails initialising their classes.
-        val standard = HttpEnvironment.from(jvmProperties.stringPropertyNames().associateWith(jvmProperties::getProperty)) overrides HttpEnvironment.from(variables) overrides HttpEnvironment.from(defaults)
-        val composed = additionalExternalConfigFiles.foldRight(standard) { file, fallback ->
-            file.inputStream().use(::yaml) overrides fallback
-        }
+        val standard = HttpEnvironment.from(jvmProperties.stringPropertyNames().associateWith(jvmProperties::getProperty)) overrides HttpEnvironment.from(variables) overrides defaultConfiguration.asHttp4kEnvironment()
+        val composed = sources.foldRight(standard) { source, fallback -> source.asHttp4kEnvironment() overrides fallback }
         return Http4kEnvironment(composed)
     }
-
-    fun fromYamlResource(resourceName: String): Environment =
-        ResourceLoader.openAsStream(resourceName).use(::fromYaml)
-
-    fun fromYaml(input: InputStream): Environment = Http4kEnvironment(yaml(input))
 }
 
 private class Http4kEnvironment(private val delegate: HttpEnvironment) : Environment {
@@ -38,22 +24,5 @@ private class Http4kEnvironment(private val delegate: HttpEnvironment) : Environ
     override fun keys(): Set<String> = delegate.keys().toSet()
 }
 
-private fun yaml(input: InputStream): HttpEnvironment {
-    val map = JacksonYaml.asA<Map<String, Any>>(InputStreamReader(input).use { it.readText() })
-
-    fun Map<*, *>.flatten(): List<Pair<String, String>> {
-        fun convert(key: Any?, value: Any?): List<Pair<String, String>> {
-            val keyString = (key ?: "").toString()
-
-            return when (value) {
-                is List<*> -> listOf(keyString to value.flatMap { convert(null, it) }.joinToString(",") { it.second })
-                is Map<*, *> -> value.flatten().map { "$keyString.${it.first}" to it.second }
-                else -> listOf((keyString to (value ?: "").toString()))
-            }
-        }
-
-        return entries.fold(listOf()) { acc, (key, value) -> acc + convert(key, value) }
-    }
-
-    return MapEnvironment.from(map.flatten().toMap().toProperties())
-}
+// Any Environment can be a source, so a key it lists but has no value for is left out, instead of failing.
+private fun Environment.asHttp4kEnvironment(): HttpEnvironment = HttpEnvironment.from(keys().mapNotNull { key -> get(key)?.let { value -> key to value } }.toMap())
