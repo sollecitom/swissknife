@@ -3,12 +3,17 @@ package sollecitom.libs.swissknife.web.api.utils.api
 import sollecitom.libs.swissknife.kotlin.failure.policy.catchingFailures
 import assertk.assertThat
 import assertk.assertions.containsExactly
+import assertk.assertions.doesNotContain
+import assertk.assertions.isNull
 import assertk.assertions.isEmpty
 import assertk.assertions.isEqualTo
 import assertk.assertions.isFalse
 import assertk.assertions.isTrue
 import kotlinx.coroutines.runBlocking
 import org.http4k.core.Body
+import org.json.JSONObject
+import sollecitom.libs.swissknife.json.utils.deepEquals
+import sollecitom.libs.swissknife.web.api.domain.failure.http.serverFailed
 import org.http4k.core.ContentType
 import org.http4k.core.Filter
 import org.http4k.core.HttpHandler
@@ -209,6 +214,91 @@ class HttpApiTests {
             val contentType = headers.firstOrNull { it.startsWith("Content-Type:", ignoreCase = true) }?.substringAfter(':')?.trim()
             return RawResponse(status, contentType)
         }
+    }
+
+    @Nested
+    @TestInstance(PER_CLASS)
+    inner class AnswersJettyGivesItself {
+
+        private val api = HttpApi(endpoints = setOf(FatallyFailingEndpoint, OkEndpoint), requestedPort = RequestedPort.randomAvailable, maximumRequestBodySize = 1024, requestFilter = ServerFilters.catchAndLogErrors)
+
+        @BeforeAll
+        fun startServer() = runBlocking { api.start() }
+
+        @AfterAll
+        fun stopServer() = runBlocking { api.stop() }
+
+        @Test
+        fun `a fatal failure that gets past the filters is answered with the fixed server failure, naming neither the failure nor the server`() {
+
+            val response = exchange("GET ${FatallyFailingEndpoint.PATH} HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n")
+
+            assertThat(response.status).isEqualTo(500)
+            assertThat(response.header("Content-Type")).isEqualTo(ContentType.APPLICATION_PROBLEM_JSON.toHeaderValue())
+            assertThat(JSONObject(response.body).deepEquals(HttpFailure.httpReasonsJsonSerde.serialize(HttpFailure.Failed.serverFailed))).isTrue()
+            assertThat(response.text).doesNotContain(FatallyFailingEndpoint.SECRET)
+            assertThat(response.text).doesNotContain("NoClassDefFoundError")
+            assertThat(response.text.lowercase()).doesNotContain("jetty")
+            assertThat(response.header("Server")).isNull()
+        }
+
+        @Test
+        fun `a request Jetty refuses itself is answered with its status alone, echoing nothing and naming no server`() {
+
+            val response = exchange("GET /bad${FatallyFailingEndpoint.SECRET} HTTP/1.1\r\nHost: localhost\r\nA header without a colon\r\nConnection: close\r\n\r\n")
+
+            assertThat(response.status).isEqualTo(400)
+            assertThat(response.body).isEmpty()
+            assertThat(response.text).doesNotContain(FatallyFailingEndpoint.SECRET)
+            assertThat(response.text.lowercase()).doesNotContain("jetty")
+            assertThat(response.header("Server")).isNull()
+        }
+
+        @Test
+        fun `a response names no server`() {
+
+            val response = exchange("GET ${OkEndpoint.PATH} HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n")
+
+            assertThat(response.status).isEqualTo(200)
+            assertThat(response.header("Server")).isNull()
+        }
+
+        // Sends the request over a plain socket, so nothing between the test and Jetty reshapes the answer, and reads all of it.
+        private fun exchange(request: String): FullRawResponse = Socket(InetAddress.getLoopbackAddress(), api.port.value).use { socket ->
+            socket.soTimeout = 10_000
+            socket.getOutputStream().apply { write(request.encodeToByteArray()) }.flush()
+            FullRawResponse(socket.getInputStream().readAllBytes().decodeToString())
+        }
+    }
+
+    // The whole answer as text: its status line, headers and body.
+    private class FullRawResponse(val text: String) {
+
+        private val head = text.substringBefore("\r\n\r\n").split("\r\n")
+        val status: Int = head.first().split(' ')[1].toInt()
+        val body: String = text.substringAfter("\r\n\r\n", missingDelimiterValue = "")
+
+        fun header(name: String): String? = head.drop(1).firstOrNull { it.substringBefore(':').trim().equals(name, ignoreCase = true) }?.substringAfter(':')?.trim()
+    }
+
+    private object FatallyFailingEndpoint : Endpoint {
+
+        const val PATH = "/fatal"
+        // Text only the failure holds, to prove the answer never shows it.
+        const val SECRET = "sollecitom-secret-class-name"
+
+        override val path = PATH
+        override val methods = setOf(Method.GET)
+        override val route = path bind Method.GET to { _: Request -> throw NoClassDefFoundError(SECRET) }
+    }
+
+    private object OkEndpoint : Endpoint {
+
+        const val PATH = "/ok"
+
+        override val path = PATH
+        override val methods = setOf(Method.GET)
+        override val route = path bind Method.GET to { _: Request -> Response(Status.OK) }
     }
 
     @ParameterizedTest
