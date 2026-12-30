@@ -43,6 +43,7 @@ internal fun Throwable.rethrowIfFatal() {
     throw fatal
 }
 
+// Binary API: consumers' inlined calls of suspendRethrowingAfter link to it, so renaming it or changing its signature breaks them.
 /** The fatal failure this carries, with this added as suppressed (see [suppressWrapperOnto]), if this is a wrapper carrying one; otherwise this. */
 @PublishedApi
 internal fun Throwable.unwrappedIfCarryingAFatalFailure(): Throwable {

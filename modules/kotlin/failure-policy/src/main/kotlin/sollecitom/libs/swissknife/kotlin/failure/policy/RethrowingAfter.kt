@@ -24,7 +24,9 @@ inline fun <RESULT> rethrowingAfter(crossinline cleanUp: (Throwable) -> Unit, bl
  * What [cleanUp] throws never hides a fatal failure:
  * 1. a fatal failure of [cleanUp] is thrown instead, with the failure suppressed onto it, whatever [block] threw;
  * 2. any other failure of [cleanUp] is suppressed onto the failure (never onto itself), except when that's the caller's own cancellation, which the caller's scope may share with other
- *    coroutines and reuse: then it's dropped, a consequence of the cancellation, as [suspendCatchingFailures] drops a failure the cancellation caused.
+ *    coroutines and reuse: then it's dropped, a consequence of the cancellation, as [suspendCatchingFailures] drops a failure the cancellation caused. A cancellation thrown while the
+ *    caller is still active is the block's own, such as a timeout's, and keeps the cleanup's failure: losing a rollback's failure after a timeout costs more than the rare cancellation
+ *    many awaiting coroutines share, that of one cancelled `Deferred`.
  *
  * [cleanUp] runs in the caller's context, so if the caller is cancelled it suspends only as far as that context allows: a cleanup that must finish whatever happens runs itself under
  * `NonCancellable`. It never sets the interrupt flag, for the reason [suspendCatchingFailures] gives.
@@ -42,7 +44,7 @@ suspend inline fun <RESULT> suspendRethrowingAfter(crossinline cleanUp: suspend 
     throw failureAfterCleanUp(failure, cleanUpFailure, callerCancelled = !currentCoroutineContext().isActive)
 }
 
-// What suspendRethrowingAfter throws once its cleanup has run, as its KDoc says.
+// What suspendRethrowingAfter throws once its cleanup has run, as its KDoc says. Binary API: consumers' inlined calls link to it, so renaming it or changing its signature breaks them.
 @PublishedApi
 internal fun failureAfterCleanUp(failure: Throwable, cleanUpFailure: Throwable?, callerCancelled: Boolean): Throwable = when {
     cleanUpFailure == null || cleanUpFailure === failure -> failure
