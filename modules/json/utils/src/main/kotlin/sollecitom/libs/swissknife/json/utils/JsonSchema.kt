@@ -60,11 +60,17 @@ data class JsonSchema(internal val value: Schema, internal val source: JSONObjec
 
     private val items: JsonSchema? get() = value.subschemas().filterIsInstance<ItemsSchema>().singleOrNull()?.itemsSchema?.let(::JsonSchema)
 
-    /** The way [json] fails this schema, or null if it complies; JSON nested deeper than [MAX_VALIDATED_NESTING_DEPTH] is refused with an [IllegalArgumentException] before it's validated. */
-    fun validate(json: JSONObject, parentPath: List<String> = emptyList()): ValidationFailure? = value.validate(json.withinValidatedNestingDepth())?.adapted(parentPath)
+    /**
+     * The way [json] fails this schema, or null if it complies; JSON nested deeper than [maxNestingDepth] is refused with an [IllegalArgumentException] before it's validated.
+     * Raising [maxNestingDepth] above [DEFAULT_MAX_VALIDATED_NESTING_DEPTH] costs stack: validation takes several frames for each level (against a self-referring schema, about 100 levels overflowed a 512 KiB stack, and a stack overflow while reading a request halts the process), so a caller raising it gives the threads that validate the stack it needs (`-Xss`) and checks its schemas against the same depth with [sollecitom.libs.swissknife.json.utils.checker.rules.BoundedSchemaNestingRule].
+     */
+    fun validate(json: JSONObject, parentPath: List<String> = emptyList(), maxNestingDepth: Int = DEFAULT_MAX_VALIDATED_NESTING_DEPTH): ValidationFailure? = value.validate(json.withinNestingDepth(maxNestingDepth))?.adapted(parentPath)
 
-    /** The way [json] fails this schema, or null if it complies; JSON nested deeper than [MAX_VALIDATED_NESTING_DEPTH] is refused with an [IllegalArgumentException] before it's validated. */
-    fun validate(json: JSONArray, parentPath: List<String> = emptyList()): ValidationFailure? = value.validate(json.withinValidatedNestingDepth())?.adapted(parentPath)
+    /**
+     * The way [json] fails this schema, or null if it complies; JSON nested deeper than [maxNestingDepth] is refused with an [IllegalArgumentException] before it's validated.
+     * Raising [maxNestingDepth] above [DEFAULT_MAX_VALIDATED_NESTING_DEPTH] costs stack, as it does for a [JSONObject].
+     */
+    fun validate(json: JSONArray, parentPath: List<String> = emptyList(), maxNestingDepth: Int = DEFAULT_MAX_VALIDATED_NESTING_DEPTH): ValidationFailure? = value.validate(json.withinNestingDepth(maxNestingDepth))?.adapted(parentPath)
 
     fun validate(json: String, parentPath: List<String> = emptyList()): ValidationFailure? = value.validate(json)?.adapted(parentPath)
 
@@ -89,20 +95,20 @@ data class JsonSchema(internal val value: Schema, internal val source: JSONObjec
 
     companion object {
         /**
-         * How deeply objects and arrays may nest in JSON this validates. Validation recurses with the JSON's depth wherever the schema applies to nested values (a schema referring to itself does at every level),
+         * How deeply objects and arrays may nest in JSON this validates, unless its caller says otherwise. Validation recurses with the JSON's depth wherever the schema applies to nested values (a schema referring to itself does at every level),
          * several frames a level, so JSON parsing's own limit of 512 is too deep for a request thread's stack; a stack overflow while reading a request halts the process.
-         * On a 512 KiB stack, validation against a self-referring schema overflowed at about 100 levels, less after an earlier overflow, so the cap leaves room for the request path's own frames and for the JIT's state; the deepest nesting a schema in the workspace allows is 12.
+         * On a 512 KiB stack, validation against a self-referring schema overflowed at about 100 levels, less after an earlier overflow, so this leaves room for the request path's own frames and for the JIT's state; the deepest nesting a schema in the workspace allows is 12.
          */
-        const val MAX_VALIDATED_NESTING_DEPTH = 32
+        const val DEFAULT_MAX_VALIDATED_NESTING_DEPTH = 32
         const val ITEMS_PATH_SEGMENT = "[]"
         private const val OBJECT_TYPE = "object"
     }
 }
 
 // Measures the nesting without recursing, so measuring JSON too deep to validate can't overflow the stack either.
-private fun <JSON : Any> JSON.withinValidatedNestingDepth(): JSON = apply {
+private fun <JSON : Any> JSON.withinNestingDepth(maxNestingDepth: Int): JSON = apply {
 
-    val pending = ArrayDeque<Pair<Any?, Int>>().apply { addLast(this@withinValidatedNestingDepth to 1) }
+    val pending = ArrayDeque<Pair<Any?, Int>>().apply { addLast(this@withinNestingDepth to 1) }
     while (pending.isNotEmpty()) {
         val (value, depth) = pending.removeLast()
         val children = when (value) {
@@ -110,7 +116,7 @@ private fun <JSON : Any> JSON.withinValidatedNestingDepth(): JSON = apply {
             is JSONArray -> (0 until value.length()).map(value::opt)
             else -> continue
         }
-        require(depth <= JsonSchema.MAX_VALIDATED_NESTING_DEPTH) { "JSON nested deeper than ${JsonSchema.MAX_VALIDATED_NESTING_DEPTH} isn't validated" }
+        require(depth <= maxNestingDepth) { "JSON nested deeper than $maxNestingDepth isn't validated" }
         children.forEach { child -> pending.addLast(child to depth + 1) }
     }
 }

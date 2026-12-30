@@ -78,7 +78,33 @@ class BodyLensExtensionsTests {
         assertThat(attempt).failedThrowing<LensFailure>()
     }
 
+    @Test
+    fun `reading a body nested as deeply as a configured depth`() {
+
+        val raisedDepth = JsonSchema.DEFAULT_MAX_VALIDATED_NESTING_DEPTH + 8
+        val lens = Body.jsonObject().map(AnyObjectSerde, maxNestingDepth = raisedDepth).toLens()
+        val body = nestedObject(depth = raisedDepth).toString()
+
+        val read = lens(body.asJsonRequest())
+
+        assertThat(read.toString()).isEqualTo(body)
+    }
+
+    @Test
+    fun `attempting to read a body nested deeper than a configured depth`() {
+
+        val raisedDepth = JsonSchema.DEFAULT_MAX_VALIDATED_NESTING_DEPTH + 8
+        val lens = Body.jsonObject().map(AnyObjectSerde, maxNestingDepth = raisedDepth).toLens()
+        val request = nestedObject(depth = raisedDepth + 1).toString().asJsonRequest()
+
+        val attempt = catchingFailures { lens(request) }
+
+        assertThat(attempt).failedThrowing<LensFailure>()
+    }
+
     private val nameDeserializer: JsonDeserializer<String> = NameSerde
+
+    private fun nestedObject(depth: Int): JSONObject = (2..depth).fold(JSONObject()) { inner, _ -> JSONObject().put("a", inner) }
 
     private fun String.asJsonRequest() = Request(Method.POST, "/names").header("Content-Type", ContentType.APPLICATION_JSON.value).body(this)
 
@@ -89,5 +115,14 @@ class BodyLensExtensionsTests {
         override fun serialize(value: String) = JSONObject().put("name", value)
 
         override fun deserialize(value: JSONObject): String = value.getString("name")
+    }
+
+    private object AnyObjectSerde : JsonSerde.SchemaAware<JSONObject> {
+
+        override val schema: JsonSchema = JSONObject("""{"type":"object"}""").asSchema()
+
+        override fun serialize(value: JSONObject) = value
+
+        override fun deserialize(value: JSONObject) = value
     }
 }

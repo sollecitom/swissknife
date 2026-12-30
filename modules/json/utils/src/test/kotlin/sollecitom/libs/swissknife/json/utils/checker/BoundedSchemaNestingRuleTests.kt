@@ -27,7 +27,7 @@ class BoundedSchemaNestingRuleTests {
 
         val schema = JSONObject(schemaJson.value).asSchema()
 
-        val result = schema.checkAgainstRules(BoundedSchemaNestingRule)
+        val result = schema.checkAgainstRules(BoundedSchemaNestingRule())
 
         assertThat(result).isNotCompliantWithOnlyViolation<BoundedSchemaNestingRule.Cycle, JsonSchema> { violation -> assertThat(violation.location).contains("#") }
     }
@@ -46,9 +46,9 @@ class BoundedSchemaNestingRuleTests {
     @Test
     fun `a schema nesting values as deep as the maximum is accepted`() {
 
-        val schema = nestedProperties(levels = BoundedSchemaNestingRule.MAXIMUM_NESTING_DEPTH).asSchema()
+        val schema = nestedProperties(levels = JsonSchema.DEFAULT_MAX_VALIDATED_NESTING_DEPTH).asSchema()
 
-        val result = schema.checkAgainstRules(BoundedSchemaNestingRule)
+        val result = schema.checkAgainstRules(BoundedSchemaNestingRule())
 
         assertThat(result).isCompliant()
     }
@@ -56,25 +56,58 @@ class BoundedSchemaNestingRuleTests {
     @Test
     fun `a schema nesting values one level deeper than the maximum is refused`() {
 
-        val schema = nestedProperties(levels = BoundedSchemaNestingRule.MAXIMUM_NESTING_DEPTH + 1).asSchema()
+        val schema = nestedProperties(levels = JsonSchema.DEFAULT_MAX_VALIDATED_NESTING_DEPTH + 1).asSchema()
 
-        val result = schema.checkAgainstRules(BoundedSchemaNestingRule)
+        val result = schema.checkAgainstRules(BoundedSchemaNestingRule())
 
-        assertThat(result).isNotCompliantWithOnlyViolation(BoundedSchemaNestingRule.TooDeep(depth = BoundedSchemaNestingRule.MAXIMUM_NESTING_DEPTH + 1))
+        assertThat(result).isNotCompliantWithOnlyViolation(BoundedSchemaNestingRule.TooDeep(depth = JsonSchema.DEFAULT_MAX_VALIDATED_NESTING_DEPTH + 1, maxNestingDepth = JsonSchema.DEFAULT_MAX_VALIDATED_NESTING_DEPTH))
+    }
+
+    @Test
+    fun `checking a schema nesting values as deep as a raised depth`() {
+
+        val raisedDepth = JsonSchema.DEFAULT_MAX_VALIDATED_NESTING_DEPTH + 8
+        val schema = nestedProperties(levels = raisedDepth).asSchema()
+
+        val result = schema.checkAgainstRules(BoundedSchemaNestingRule(maxNestingDepth = raisedDepth))
+
+        assertThat(result).isCompliant()
+    }
+
+    @Test
+    fun `checking a schema nesting values one level deeper than a raised depth`() {
+
+        val raisedDepth = JsonSchema.DEFAULT_MAX_VALIDATED_NESTING_DEPTH + 8
+        val schema = nestedProperties(levels = raisedDepth + 1).asSchema()
+
+        val result = schema.checkAgainstRules(BoundedSchemaNestingRule(maxNestingDepth = raisedDepth))
+
+        assertThat(result).isNotCompliantWithOnlyViolation(BoundedSchemaNestingRule.TooDeep(depth = raisedDepth + 1, maxNestingDepth = raisedDepth))
+    }
+
+    @Test
+    fun `checking a schema nesting values one level deeper than a lowered depth`() {
+
+        val loweredDepth = JsonSchema.DEFAULT_MAX_VALIDATED_NESTING_DEPTH / 2
+        val schema = nestedProperties(levels = loweredDepth + 1).asSchema()
+
+        val result = schema.checkAgainstRules(BoundedSchemaNestingRule(maxNestingDepth = loweredDepth))
+
+        assertThat(result).isNotCompliantWithOnlyViolation(BoundedSchemaNestingRule.TooDeep(depth = loweredDepth + 1, maxNestingDepth = loweredDepth))
     }
 
     @Test
     fun `depth adds up through references, combinators and arrays`() {
 
-        val levels = BoundedSchemaNestingRule.MAXIMUM_NESTING_DEPTH - 1
+        val levels = JsonSchema.DEFAULT_MAX_VALIDATED_NESTING_DEPTH - 1
         val definitions = JSONObject()
             .put("inner", nestedProperties(levels = levels))
             .put("half", JSONObject().put("type", "array").put("items", JSONObject().put("oneOf", listOf(JSONObject().put("type", "string"), JSONObject().put("\$ref", "#/\$defs/inner")))))
         val twice = JSONObject().put("\$defs", definitions).put("type", "object").put("properties", JSONObject().put("a", JSONObject().put("\$ref", "#/\$defs/half")))
 
-        val result = twice.asSchema().checkAgainstRules(BoundedSchemaNestingRule)
+        val result = twice.asSchema().checkAgainstRules(BoundedSchemaNestingRule())
 
-        assertThat(result).isNotCompliantWithOnlyViolation(BoundedSchemaNestingRule.TooDeep(depth = 2 + levels))
+        assertThat(result).isNotCompliantWithOnlyViolation(BoundedSchemaNestingRule.TooDeep(depth = 2 + levels, maxNestingDepth = JsonSchema.DEFAULT_MAX_VALIDATED_NESTING_DEPTH))
     }
 
     @Test
@@ -82,7 +115,7 @@ class BoundedSchemaNestingRuleTests {
 
         val schema = (1..300).fold(JSONObject().put("type", "string")) { inner, _ -> JSONObject().put("allOf", listOf(inner)) }.asSchema()
 
-        val result = schema.checkAgainstRules(BoundedSchemaNestingRule)
+        val result = schema.checkAgainstRules(BoundedSchemaNestingRule())
 
         assertThat(result).isNotCompliantWithOnlyViolation<BoundedSchemaNestingRule.TooLong, JsonSchema> { violation -> assertThat(violation.steps).isGreaterThan(BoundedSchemaNestingRule.MAXIMUM_PATH_LENGTH) }
     }
@@ -91,7 +124,7 @@ class BoundedSchemaNestingRuleTests {
     @Test
     fun `combinators stacked on every level of a schema within the value levels allowed are refused`() {
 
-        val levels = BoundedSchemaNestingRule.MAXIMUM_NESTING_DEPTH
+        val levels = JsonSchema.DEFAULT_MAX_VALIDATED_NESTING_DEPTH
         val definitions = (1..levels).fold(JSONObject()) { all, level ->
             val next = if (level == levels) JSONObject().put("type", "string") else JSONObject().put("\$ref", "#/\$defs/level${level + 1}")
             val objectSchema = JSONObject().put("type", "object").put("properties", JSONObject().put("a", next))
@@ -99,7 +132,7 @@ class BoundedSchemaNestingRuleTests {
         }
         val schema = JSONObject().put("\$defs", definitions).put("\$ref", "#/\$defs/level1").asSchema()
 
-        val result = schema.checkAgainstRules(BoundedSchemaNestingRule)
+        val result = schema.checkAgainstRules(BoundedSchemaNestingRule())
 
         assertThat(result).isNotCompliantWithOnlyViolation<BoundedSchemaNestingRule.TooLong, JsonSchema> { violation -> assertThat(violation.steps).isGreaterThan(BoundedSchemaNestingRule.MAXIMUM_PATH_LENGTH) }
     }
@@ -109,7 +142,7 @@ class BoundedSchemaNestingRuleTests {
 
         val schema = branchingLevels(branches = 4, levels = 8).asSchema()
 
-        val result = schema.checkAgainstRules(BoundedSchemaNestingRule)
+        val result = schema.checkAgainstRules(BoundedSchemaNestingRule())
 
         assertThat(result).isNotCompliantWithOnlyViolation<BoundedSchemaNestingRule.TooBroad, JsonSchema> { violation -> assertThat(violation.paths).isGreaterThan(BoundedSchemaNestingRule.MAXIMUM_PATHS) }
     }
@@ -119,7 +152,7 @@ class BoundedSchemaNestingRuleTests {
 
         val schema = branchingLevels(branches = 4, levels = 7).asSchema()
 
-        val result = schema.checkAgainstRules(BoundedSchemaNestingRule)
+        val result = schema.checkAgainstRules(BoundedSchemaNestingRule())
 
         assertThat(result).isCompliant()
     }
@@ -139,7 +172,7 @@ class BoundedSchemaNestingRuleTests {
         val leaves = (1..50).map { inner -> JSONObject().put("items", JSONObject().put("minProperties", inner % 2)) }
         val schema = JSONObject().put("oneOf", (1..50).map { JSONObject().put("oneOf", leaves) }).asSchema()
 
-        val result = schema.checkAgainstRules(BoundedSchemaNestingRule)
+        val result = schema.checkAgainstRules(BoundedSchemaNestingRule())
 
         assertThat(result).isNotCompliantWithOnlyViolation<BoundedSchemaNestingRule.TooManyPathsToRepeatedValues, JsonSchema> { violation -> assertThat(violation.paths).isGreaterThan(BoundedSchemaNestingRule.MAXIMUM_PATHS_TO_REPEATED_VALUES) }
     }
@@ -150,7 +183,7 @@ class BoundedSchemaNestingRuleTests {
         val branches = (1..BoundedSchemaNestingRule.MAXIMUM_PATHS_TO_REPEATED_VALUES + 1).map { index -> JSONObject().put("propertyNames", JSONObject().put("minLength", index)) }
         val schema = JSONObject().put("type", "object").put("anyOf", branches).asSchema()
 
-        val result = schema.checkAgainstRules(BoundedSchemaNestingRule)
+        val result = schema.checkAgainstRules(BoundedSchemaNestingRule())
 
         assertThat(result).isNotCompliantWithOnlyViolation<BoundedSchemaNestingRule.TooManyPathsToRepeatedValues, JsonSchema> { violation -> assertThat(violation.paths).isGreaterThan(BoundedSchemaNestingRule.MAXIMUM_PATHS_TO_REPEATED_VALUES) }
     }
@@ -161,7 +194,7 @@ class BoundedSchemaNestingRuleTests {
         val properties = (1..20).fold(JSONObject()) { all, index -> all.put("list$index", JSONObject().put("type", "array").put("items", JSONObject().put("type", "string"))) }
         val schema = JSONObject().put("type", "object").put("properties", properties).put("additionalProperties", JSONObject().put("type", "string")).asSchema()
 
-        val result = schema.checkAgainstRules(BoundedSchemaNestingRule)
+        val result = schema.checkAgainstRules(BoundedSchemaNestingRule())
 
         assertThat(result).isCompliant()
     }
@@ -172,7 +205,7 @@ class BoundedSchemaNestingRuleTests {
         val branches = (1..BoundedSchemaNestingRule.MAXIMUM_PATHS_TO_REPEATED_VALUES).map { index -> JSONObject().put("items", JSONObject().put("minProperties", index)) }
         val schema = JSONObject().put("type", "array").put("anyOf", branches).asSchema()
 
-        val result = schema.checkAgainstRules(BoundedSchemaNestingRule)
+        val result = schema.checkAgainstRules(BoundedSchemaNestingRule())
 
         assertThat(result).isCompliant()
     }
@@ -183,7 +216,7 @@ class BoundedSchemaNestingRuleTests {
 
         val schema = JSONObject(schemaJson.value).asSchema()
 
-        val result = schema.checkAgainstRules(BoundedSchemaNestingRule)
+        val result = schema.checkAgainstRules(BoundedSchemaNestingRule())
 
         assertThat(result).isNotCompliantWithOnlyViolation<BoundedSchemaNestingRule.DynamicReference, JsonSchema> { violation -> assertThat(violation.location).contains("#") }
     }
@@ -203,7 +236,7 @@ class BoundedSchemaNestingRuleTests {
         }
         val schema = JSONObject().put("\$defs", definitions).put("\$ref", "#/\$defs/level1").asSchema()
 
-        val result = schema.checkAgainstRules(BoundedSchemaNestingRule)
+        val result = schema.checkAgainstRules(BoundedSchemaNestingRule())
 
         assertThat(result).isCompliant()
     }
@@ -215,7 +248,7 @@ class BoundedSchemaNestingRuleTests {
         val properties = (1..200).fold(JSONObject()) { all, index -> all.put("p$index", JSONObject().put("\$ref", "#/\$defs/shared")) }
         val schema = JSONObject().put("\$defs", JSONObject().put("shared", shared)).put("type", "object").put("properties", properties)
 
-        val result = schema.asSchema().checkAgainstRules(BoundedSchemaNestingRule)
+        val result = schema.asSchema().checkAgainstRules(BoundedSchemaNestingRule())
 
         assertThat(result).isCompliant()
     }

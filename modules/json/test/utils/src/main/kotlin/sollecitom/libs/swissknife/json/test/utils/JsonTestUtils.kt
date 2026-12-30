@@ -24,15 +24,15 @@ fun Assert<JSONObject>.containsSameEntriesAs(expected: JSONObject) = given { act
     assertThat(actual.toMap()).containsSameEntriesAs(expected.toMap())
 }
 
-fun Assert<JSONObject>.compliesWith(schema: JsonSchema) = given { actual ->
+fun Assert<JSONObject>.compliesWith(schema: JsonSchema, maxNestingDepth: Int = JsonSchema.DEFAULT_MAX_VALIDATED_NESTING_DEPTH) = given { actual ->
 
-    val failure = schema.validate(actual)
+    val failure = schema.validate(actual, maxNestingDepth = maxNestingDepth)
     if (failure != null) {
         expected("JSON that complies with schema at :${show(schema.location)} but there were errors: ${show(failure.message)}")
     }
 }
 
-fun Assert<JSONObject>.doesNotComplyWith(schema: JsonSchema) = given { actual ->
+fun Assert<JSONObject>.doesNotComplyWith(schema: JsonSchema, maxNestingDepth: Int = JsonSchema.DEFAULT_MAX_VALIDATED_NESTING_DEPTH) = given { actual ->
 
-    schema.validate(actual) ?: expected("JSON that does not comply with schema at :${show(schema.location)} but there were no errors")
+    schema.validate(actual, maxNestingDepth = maxNestingDepth) ?: expected("JSON that does not comply with schema at :${show(schema.location)} but there were no errors")
 }

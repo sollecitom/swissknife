@@ -22,35 +22,15 @@ import java.util.Collections
 import java.util.IdentityHashMap
 
 /**
- * Refuses a schema that refers to itself, directly or through others (a `$ref` cycle), that uses `$dynamicRef` or `$dynamicAnchor`, or whose deepest path applies schemas to nested values more than [MAXIMUM_NESTING_DEPTH] levels deep or takes more than [MAXIMUM_PATH_LENGTH] steps, or which has more than [MAXIMUM_PATHS] paths down it, or more than [MAXIMUM_PATHS_TO_REPEATED_VALUES] reaching the schema of the same repeated values (an array's items, an object's other properties), following every `$ref` the schema resolved, in other files too.
+ * Refuses a schema that refers to itself, directly or through others (a `$ref` cycle), that uses `$dynamicRef` or `$dynamicAnchor`, or whose deepest path applies schemas to nested values more than [maxNestingDepth] levels deep or takes more than [MAXIMUM_PATH_LENGTH] steps, or which has more than [MAXIMUM_PATHS] paths down it, or more than [MAXIMUM_PATHS_TO_REPEATED_VALUES] reaching the schema of the same repeated values (an array's items, an object's other properties), following every `$ref` the schema resolved, in other files too.
  * Validation recurses once for each schema it applies on the way down, several stack frames a step, and a stack overflow while reading a request halts the process; a schema passing this rule bounds that recursion by itself, so the headroom on a request thread's stack is checked rather than measured on today's schemas.
  * A level is a keyword applying a schema to a nested value (`properties`, `patternProperties`, `additionalProperties`, `items`, `prefixItems`, `contains`, `propertyNames`, `unevaluatedItems`, `unevaluatedProperties`); combinators, conditionals and references apply theirs at the same level, but every one of them is a step.
  * A `$dynamicRef` resolves through the dynamic scope while validating, which this can't follow, so it's refused, with the `$dynamicAnchor` it would resolve to; no workspace schema uses either.
  * It walks the resolved schema without recursing, so a deep or cyclic schema can't overflow the stack while it's checked.
+ *
+ * [maxNestingDepth] is the most levels of nested values a schema may apply to (an object schema with a string property applies to one). It's the depth [JsonSchema.validate] accepts, so a service that validates with a raised depth checks its schemas against the same one; raising it costs validation stack, as [JsonSchema.validate] says.
  */
-data object BoundedSchemaNestingRule : ComplianceRule<JsonSchema> {
-
-    /** The most levels of nested values a schema may apply to (an object schema with a string property applies to one): the depth [JsonSchema.validate] accepts. */
-    const val MAXIMUM_NESTING_DEPTH = JsonSchema.MAX_VALIDATED_NESTING_DEPTH
-
-    /**
-     * The most steps (each schema a schema applies: a keyword's, a combinator's, a reference's target) on any path down a schema.
-     * A chain of 100 `allOf`s validated within a 512 KiB stack and one of 300 overflowed it, at two steps a link, so this leaves the same margin as [MAXIMUM_NESTING_DEPTH] does for value levels; the workspace's deepest schemas take about 46.
-     */
-    const val MAXIMUM_PATH_LENGTH = 64
-
-    /**
-     * The most paths down a schema, from it to each schema it applies that applies none: validation can take each of them, so their number bounds the work it does on one value, which grows exponentially with branches on every level otherwise (a `oneOf` of 4 on each of 12 levels took 3.2 seconds to validate `{}`; 531,441 paths took 338 ms).
-     * It doesn't bound the work on a body: json-sKema validates each element of an array, or each property, once per path reaching the keyword that applies a schema to it, so that work is the paths multiplied by the elements.
-     * The workspace's broadest schemas have about 1,300, and validating 10,000 takes milliseconds.
-     */
-    const val MAXIMUM_PATHS = 10_000L
-
-    /**
-     * The most paths that may reach a keyword applying a schema to repeated values (`items`, `prefixItems`, `contains`, `unevaluatedItems` for an array's elements; `additionalProperties`, `patternProperties`, `unevaluatedProperties`, and `propertyNames` for their names, for an object's properties) at the same place in the value.
-     * json-sKema validates every element once per such path, so their number multiplies the work and the memory a body costs: 2,500 paths to one `items` took 691 ms on 1,000 empty objects, and 9,801 ran out of a 3 GiB heap on 10,000.
-     */
-    const val MAXIMUM_PATHS_TO_REPEATED_VALUES = 16
+data class BoundedSchemaNestingRule(val maxNestingDepth: Int = JsonSchema.DEFAULT_MAX_VALIDATED_NESTING_DEPTH) : ComplianceRule<JsonSchema> {
 
     override fun invoke(target: JsonSchema): ComplianceRule.Result<JsonSchema> {
 
@@ -58,7 +38,7 @@ data object BoundedSchemaNestingRule : ComplianceRule<JsonSchema> {
             is Nesting.Cycle -> Cycle(location = nesting.location)
             is Nesting.DynamicReference -> DynamicReference(location = nesting.location)
             is Nesting.Depth -> when {
-                nesting.levels > MAXIMUM_NESTING_DEPTH -> TooDeep(depth = nesting.levels)
+                nesting.levels > maxNestingDepth -> TooDeep(depth = nesting.levels, maxNestingDepth = maxNestingDepth)
                 nesting.steps > MAXIMUM_PATH_LENGTH -> TooLong(steps = nesting.steps)
                 nesting.paths > MAXIMUM_PATHS -> TooBroad(paths = nesting.paths)
                 else -> target.value.mostPathsToRepeatedValues().takeIf { it > MAXIMUM_PATHS_TO_REPEATED_VALUES }?.let { TooManyPathsToRepeatedValues(paths = it) }
@@ -143,9 +123,6 @@ data object BoundedSchemaNestingRule : ComplianceRule<JsonSchema> {
         else -> subschemas().map { it to "other" }
     }
 
-    private const val REPEATED_ELEMENTS = "[]"
-    private const val REPEATED_PROPERTIES = "{}"
-
     private data class Below(val levels: Int, val steps: Int, val paths: Long)
 
     private class Frame(val schema: Schema, val applied: Iterator<Pair<Schema, Int>>) {
@@ -198,9 +175,34 @@ data object BoundedSchemaNestingRule : ComplianceRule<JsonSchema> {
         override val message = "JSON schema shouldn't refer to itself, but it reaches $location again"
     }
 
-    /** The schema nests JSON values [depth] levels deep, more than [MAXIMUM_NESTING_DEPTH]. */
-    data class TooDeep(val depth: Int) : ComplianceRule.Result.Violation<JsonSchema> {
+    /** The schema nests JSON values [depth] levels deep, more than [maxNestingDepth]. */
+    data class TooDeep(val depth: Int, val maxNestingDepth: Int) : ComplianceRule.Result.Violation<JsonSchema> {
 
-        override val message = "JSON schema shouldn't nest values deeper than $MAXIMUM_NESTING_DEPTH levels, but it nests them $depth deep"
+        override val message = "JSON schema shouldn't nest values deeper than $maxNestingDepth levels, but it nests them $depth deep"
+    }
+
+    companion object {
+
+        /**
+         * The most steps (each schema a schema applies: a keyword's, a combinator's, a reference's target) on any path down a schema.
+         * A chain of 100 `allOf`s validated within a 512 KiB stack and one of 300 overflowed it, at two steps a link, so this leaves the same margin as [JsonSchema.DEFAULT_MAX_VALIDATED_NESTING_DEPTH] does for value levels; the workspace's deepest schemas take about 46.
+         */
+        const val MAXIMUM_PATH_LENGTH = 64
+
+        /**
+         * The most paths down a schema, from it to each schema it applies that applies none: validation can take each of them, so their number bounds the work it does on one value, which grows exponentially with branches on every level otherwise (a `oneOf` of 4 on each of 12 levels took 3.2 seconds to validate `{}`; 531,441 paths took 338 ms).
+         * It doesn't bound the work on a body: json-sKema validates each element of an array, or each property, once per path reaching the keyword that applies a schema to it, so that work is the paths multiplied by the elements.
+         * The workspace's broadest schemas have about 1,300, and validating 10,000 takes milliseconds.
+         */
+        const val MAXIMUM_PATHS = 10_000L
+
+        /**
+         * The most paths that may reach a keyword applying a schema to repeated values (`items`, `prefixItems`, `contains`, `unevaluatedItems` for an array's elements; `additionalProperties`, `patternProperties`, `unevaluatedProperties`, and `propertyNames` for their names, for an object's properties) at the same place in the value.
+         * json-sKema validates every element once per such path, so their number multiplies the work and the memory a body costs: 2,500 paths to one `items` took 691 ms on 1,000 empty objects, and 9,801 ran out of a 3 GiB heap on 10,000.
+         */
+        const val MAXIMUM_PATHS_TO_REPEATED_VALUES = 16
+
+        private const val REPEATED_ELEMENTS = "[]"
+        private const val REPEATED_PROPERTIES = "{}"
     }
 }

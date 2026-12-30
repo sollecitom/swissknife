@@ -29,7 +29,7 @@ import sollecitom.libs.swissknife.openapi.checking.checker.model.allResponses
 import io.swagger.v3.oas.models.media.JsonSchema as SwaggerJsonSchema
 
 // TODO an OpenAPI 3.0 schema loses 'const' (use 'enum' instead); an OpenAPI 3.1 schema keeps it
-class ExamplesSchemaComplianceRule(private val mediaTypesToCheck: Set<String>, private val jsonSchemasDirectoryName: String = defaultJsonSchemasDirectory) : ComplianceRule<OpenAPI> {
+class ExamplesSchemaComplianceRule(private val mediaTypesToCheck: Set<String>, private val jsonSchemasDirectoryName: String = defaultJsonSchemasDirectory, private val maxNestingDepth: Int = JsonSchema.DEFAULT_MAX_VALIDATED_NESTING_DEPTH) : ComplianceRule<OpenAPI> {
 
     init {
         require(mediaTypesToCheck.isNotEmpty()) { "Must specify at least one media type name to check" }
@@ -105,8 +105,8 @@ class ExamplesSchemaComplianceRule(private val mediaTypesToCheck: Set<String>, p
         val path = validationPath + apiLocation.location.path
         // Validation refuses JSON nested deeper than it validates by throwing, which is a finding about the example, so it's reported as one.
         val validationFailure = when (jsonValue) {
-            is JSONObject -> catchingFailures { jsonSchema.validate(jsonValue, path) }.getOrElse { error -> return tooDeeplyNestedViolation(error) }
-            is JSONArray -> catchingFailures { jsonSchema.validate(jsonValue, path) }.getOrElse { error -> return tooDeeplyNestedViolation(error) }
+            is JSONObject -> catchingFailures { jsonSchema.validate(jsonValue, path, maxNestingDepth) }.getOrElse { error -> return tooDeeplyNestedViolation(error) }
+            is JSONArray -> catchingFailures { jsonSchema.validate(jsonValue, path, maxNestingDepth) }.getOrElse { error -> return tooDeeplyNestedViolation(error) }
             is String -> jsonSchema.validate(jsonValue, path)
             is Number -> jsonSchema.validate(jsonValue, path)
             is Boolean -> jsonSchema.validate(jsonValue, path)
@@ -234,7 +234,7 @@ class ExamplesSchemaComplianceRule(private val mediaTypesToCheck: Set<String>, p
         override val message = "Operation ${operation.operation.method} on path ${operation.pathName} has an example with name '${example.name}' in ${location.description} with a non-JSON value and a declared $APPLICATION_JSON schema. The value is: '$value'"
     }
 
-    /** An example the schema can't validate, such as one nested deeper than [JsonSchema.MAX_VALIDATED_NESTING_DEPTH]. */
+    /** An example the schema can't validate, such as one nested deeper than the rule's maximum nesting depth. */
     class UnvalidatedJsonViolation(val error: Throwable, val example: ExampleInfo, val location: Location, val operation: OperationWithContext) : ComplianceRule.Result.Violation<OpenAPI> {
 
         override val message = "Operation ${operation.operation.method} on path ${operation.pathName} has an example with name '${example.name}' in ${location.description} that its $APPLICATION_JSON schema can't validate: ${error.description()}"

@@ -169,7 +169,7 @@ class BoundedRecursivePatternRuleTests {
         val schema = selfReferringWithPattern(pattern)
         assertThat(BoundedRecursivePatternRule.run { pattern.refusalOrNull() }).isNull()
 
-        val outcome = onASmallStack { catchingFailures { schema.validate(nestedTo(JsonSchema.MAX_VALIDATED_NESTING_DEPTH, value)) } }
+        val outcome = onASmallStack { catchingFailures { schema.validate(nestedTo(JsonSchema.DEFAULT_MAX_VALIDATED_NESTING_DEPTH, value)) } }
 
         assertThat(outcome.isSuccess).isTrue()
     }

@@ -167,7 +167,7 @@ class HttpApiFatalFailureTests {
     fun `bodies nested up to and past what schema validation and JSON parsing allow are read on a request thread`() {
 
         val halter = RecordingProcessHalter()
-        val depths = listOf(JsonSchema.MAX_VALIDATED_NESTING_DEPTH, JsonSchema.MAX_VALIDATED_NESTING_DEPTH + 1, JsonParsing.MAX_NESTING_DEPTH, JsonParsing.MAX_NESTING_DEPTH + 1)
+        val depths = listOf(JsonSchema.DEFAULT_MAX_VALIDATED_NESTING_DEPTH, JsonSchema.DEFAULT_MAX_VALIDATED_NESTING_DEPTH + 1, JsonParsing.MAX_NESTING_DEPTH, JsonParsing.MAX_NESTING_DEPTH + 1)
 
         val statuses = serving(halter, endpoints = setOf(NestedJsonEndpoint)) { depths.map { depth -> postJson(NestedJsonEndpoint.PATH, nestedObject(depth)).status } }
 

@@ -246,7 +246,7 @@ class OpenApiRulesTests {
         @Test
         fun `reports an example nested deeper than validation allows`() {
 
-            val nested = (2..JsonSchema.MAX_VALIDATED_NESTING_DEPTH + 1).fold(mapOf<String, Any>()) { inner, _ -> mapOf("a" to inner) }
+            val nested = (2..JsonSchema.DEFAULT_MAX_VALIDATED_NESTING_DEPTH + 1).fold(mapOf<String, Any>()) { inner, _ -> mapOf("a" to inner) }
             val api = apiWithResponseMediaType {
                 schema = ObjectSchema()
                 example = nested
