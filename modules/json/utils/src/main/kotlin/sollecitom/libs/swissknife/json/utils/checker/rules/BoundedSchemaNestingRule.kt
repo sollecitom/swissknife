@@ -1,21 +1,27 @@
 package sollecitom.libs.swissknife.json.utils.checker.rules
 
+import com.github.erosb.jsonsKema.AdditionalPropertiesSchema
 import com.github.erosb.jsonsKema.AllOfSchema
 import com.github.erosb.jsonsKema.AnyOfSchema
 import com.github.erosb.jsonsKema.CompositeSchema
+import com.github.erosb.jsonsKema.ContainsSchema
 import com.github.erosb.jsonsKema.DependentSchemasSchema
 import com.github.erosb.jsonsKema.IfThenElseSchema
+import com.github.erosb.jsonsKema.ItemsSchema
 import com.github.erosb.jsonsKema.NotSchema
 import com.github.erosb.jsonsKema.OneOfSchema
+import com.github.erosb.jsonsKema.PrefixItemsSchema
 import com.github.erosb.jsonsKema.ReferenceSchema
 import com.github.erosb.jsonsKema.Schema
+import com.github.erosb.jsonsKema.UnevaluatedItemsSchema
+import com.github.erosb.jsonsKema.UnevaluatedPropertiesSchema
 import sollecitom.libs.swissknife.compliance.checker.domain.ComplianceRule
 import sollecitom.libs.swissknife.json.utils.JsonSchema
 import java.util.Collections
 import java.util.IdentityHashMap
 
 /**
- * Refuses a schema that refers to itself, directly or through others (a `$ref` cycle), that uses `$dynamicRef` or `$dynamicAnchor`, or whose deepest path applies schemas to nested values more than [MAXIMUM_NESTING_DEPTH] levels deep or takes more than [MAXIMUM_PATH_LENGTH] steps, or which has more than [MAXIMUM_PATHS] paths down it, following every `$ref` the schema resolved, in other files too.
+ * Refuses a schema that refers to itself, directly or through others (a `$ref` cycle), that uses `$dynamicRef` or `$dynamicAnchor`, or whose deepest path applies schemas to nested values more than [MAXIMUM_NESTING_DEPTH] levels deep or takes more than [MAXIMUM_PATH_LENGTH] steps, or which has more than [MAXIMUM_PATHS] paths down it, or more than [MAXIMUM_PATHS_TO_REPEATED_VALUES] reaching the schema of the same repeated values (an array's items, an object's other properties), following every `$ref` the schema resolved, in other files too.
  * Validation recurses once for each schema it applies on the way down, several stack frames a step, and a stack overflow while reading a request halts the process; a schema passing this rule bounds that recursion by itself, so the headroom on a request thread's stack is checked rather than measured on today's schemas.
  * A level is a keyword applying a schema to a nested value (`properties`, `patternProperties`, `additionalProperties`, `items`, `prefixItems`, `contains`, `propertyNames`, `unevaluatedItems`, `unevaluatedProperties`); combinators, conditionals and references apply theirs at the same level, but every one of them is a step.
  * A `$dynamicRef` resolves through the dynamic scope while validating, which this can't follow, so it's refused, with the `$dynamicAnchor` it would resolve to; no workspace schema uses either.
@@ -39,6 +45,12 @@ data object BoundedSchemaNestingRule : ComplianceRule<JsonSchema> {
      */
     const val MAXIMUM_PATHS = 10_000L
 
+    /**
+     * The most paths that may reach a keyword applying a schema to repeated values (`items`, `prefixItems`, `contains`, `unevaluatedItems` for an array's elements; `additionalProperties`, `patternProperties`, `unevaluatedProperties` for an object's properties) at the same place in the value.
+     * json-sKema validates every element once per such path, so their number multiplies the work and the memory a body costs: 2,500 paths to one `items` took 691 ms on 1,000 empty objects, and 9,801 ran out of a 3 GiB heap on 10,000.
+     */
+    const val MAXIMUM_PATHS_TO_REPEATED_VALUES = 16
+
     override fun invoke(target: JsonSchema): ComplianceRule.Result<JsonSchema> {
 
         val violation = when (val nesting = target.value.nesting()) {
@@ -48,7 +60,7 @@ data object BoundedSchemaNestingRule : ComplianceRule<JsonSchema> {
                 nesting.levels > MAXIMUM_NESTING_DEPTH -> TooDeep(depth = nesting.levels)
                 nesting.steps > MAXIMUM_PATH_LENGTH -> TooLong(steps = nesting.steps)
                 nesting.paths > MAXIMUM_PATHS -> TooBroad(paths = nesting.paths)
-                else -> null
+                else -> target.value.mostPathsToRepeatedValues().takeIf { it > MAXIMUM_PATHS_TO_REPEATED_VALUES }?.let { TooManyPathsToRepeatedValues(paths = it) }
             }
         }
         return ComplianceRule.Result.withViolationOrNull(violation)
@@ -101,6 +113,38 @@ data object BoundedSchemaNestingRule : ComplianceRule<JsonSchema> {
         else -> subschemas().map { it to 1 }
     }
 
+    // Walks every path down the schema (at most MAXIMUM_PATHS of them, checked first), tracking the place in the value each reaches, and counts the paths reaching a keyword for repeated values at each place.
+    private fun Schema.mostPathsToRepeatedValues(): Int {
+
+        val counts = HashMap<List<String>, Int>()
+        val pending = ArrayDeque<Pair<Schema, List<String>>>().apply { addLast(this@mostPathsToRepeatedValues to emptyList()) }
+        while (pending.isNotEmpty()) {
+            val (schema, place) = pending.removeLast()
+            schema.placedChildren().forEach { (child, segment) ->
+                val childPlace = if (segment == null) place else place + segment
+                if (segment == REPEATED_ELEMENTS || segment == REPEATED_PROPERTIES) counts.merge(childPlace, 1, Int::plus)
+                pending.addLast(child to childPlace)
+            }
+        }
+        return counts.values.maxOrNull() ?: 0
+    }
+
+    // The schemas this one applies, each with the place in the value it moves to: none for combinators, conditionals and references; a property's name; or every element or property, for a keyword applying to repeated values.
+    private fun Schema.placedChildren(): List<Pair<Schema, String?>> = when (this) {
+        is CompositeSchema -> (subschemas + listOfNotNull(unevaluatedItemsSchema, unevaluatedPropertiesSchema)).map { it to null } +
+            propertySchemas.map { (name, schema) -> schema to "properties/$name" } +
+            patternPropertySchemas.values.map { it to REPEATED_PROPERTIES }
+        is ItemsSchema, is PrefixItemsSchema, is ContainsSchema, is UnevaluatedItemsSchema -> subschemas().map { it to REPEATED_ELEMENTS }
+        is AdditionalPropertiesSchema, is UnevaluatedPropertiesSchema -> subschemas().map { it to REPEATED_PROPERTIES }
+        is ReferenceSchema -> listOfNotNull(referredSchema).map { it to null }
+        is AllOfSchema, is AnyOfSchema, is OneOfSchema, is NotSchema, is IfThenElseSchema -> subschemas().map { it to null }
+        is DependentSchemasSchema -> dependentSchemas.values.map { it to null }
+        else -> subschemas().map { it to "other" }
+    }
+
+    private const val REPEATED_ELEMENTS = "[]"
+    private const val REPEATED_PROPERTIES = "{}"
+
     private data class Below(val levels: Int, val steps: Int, val paths: Long)
 
     private class Frame(val schema: Schema, val applied: Iterator<Pair<Schema, Int>>) {
@@ -127,6 +171,12 @@ data object BoundedSchemaNestingRule : ComplianceRule<JsonSchema> {
     data class DynamicReference(val location: String) : ComplianceRule.Result.Violation<JsonSchema> {
 
         override val message = "JSON schema shouldn't use \$dynamicRef or \$dynamicAnchor, but it does at $location"
+    }
+
+    /** [paths] paths reach the schema of the same repeated values, more than [MAXIMUM_PATHS_TO_REPEATED_VALUES]. */
+    data class TooManyPathsToRepeatedValues(val paths: Int) : ComplianceRule.Result.Violation<JsonSchema> {
+
+        override val message = "JSON schema shouldn't reach the schema of the same repeated values (an array's elements, an object's other properties) by more than $MAXIMUM_PATHS_TO_REPEATED_VALUES paths, but it does by $paths"
     }
 
     /** The schema has [paths] paths down it, more than [MAXIMUM_PATHS] (counted up to just past the cap). */

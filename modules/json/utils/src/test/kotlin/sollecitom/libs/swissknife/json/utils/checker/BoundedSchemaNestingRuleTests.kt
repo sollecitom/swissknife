@@ -133,6 +133,39 @@ class BoundedSchemaNestingRuleTests {
         return JSONObject().put("\$defs", definitions).put("\$ref", "#/\$defs/level1")
     }
 
+    @Test
+    fun `a schema reaching the same array's items by more paths than allowed is refused`() {
+
+        val leaves = (1..50).map { inner -> JSONObject().put("items", JSONObject().put("minProperties", inner % 2)) }
+        val schema = JSONObject().put("oneOf", (1..50).map { JSONObject().put("oneOf", leaves) }).asSchema()
+
+        val result = schema.checkAgainstRules(BoundedSchemaNestingRule)
+
+        assertThat(result).isNotCompliantWithOnlyViolation<BoundedSchemaNestingRule.TooManyPathsToRepeatedValues, JsonSchema> { violation -> assertThat(violation.paths).isGreaterThan(BoundedSchemaNestingRule.MAXIMUM_PATHS_TO_REPEATED_VALUES) }
+    }
+
+    @Test
+    fun `a schema reaching many different arrays' items, each by one path, is accepted`() {
+
+        val properties = (1..20).fold(JSONObject()) { all, index -> all.put("list$index", JSONObject().put("type", "array").put("items", JSONObject().put("type", "string"))) }
+        val schema = JSONObject().put("type", "object").put("properties", properties).put("additionalProperties", JSONObject().put("type", "string")).asSchema()
+
+        val result = schema.checkAgainstRules(BoundedSchemaNestingRule)
+
+        assertThat(result).isCompliant()
+    }
+
+    @Test
+    fun `a schema reaching the same array's items by as many paths as allowed is accepted`() {
+
+        val branches = (1..BoundedSchemaNestingRule.MAXIMUM_PATHS_TO_REPEATED_VALUES).map { index -> JSONObject().put("items", JSONObject().put("minProperties", index)) }
+        val schema = JSONObject().put("type", "array").put("anyOf", branches).asSchema()
+
+        val result = schema.checkAgainstRules(BoundedSchemaNestingRule)
+
+        assertThat(result).isCompliant()
+    }
+
     @ParameterizedTest
     @MethodSource("schemasWithDynamicReferences")
     fun `a schema using a dynamic reference is refused`(schemaJson: TestArgument<String>) {
