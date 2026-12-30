@@ -32,4 +32,23 @@ sealed interface ConfigurationProblem {
     data class SetTwice(val setting: String, val otherName: String) : ConfigurationProblem {
         override fun toString() = "'$setting' and '$otherName' set the same setting: set only '$setting'"
     }
+
+    /**
+     * A [source] of configuration, such as a file, that can't be read as configuration, for one of a fixed set of [reason]s, at [position] when the problem has one.
+     * It keeps nothing the source holds, not even a parser's message, which can quote the source's text, a secret included.
+     */
+    data class UnreadableSource(val source: String, val reason: Reason, val position: Position? = null) : ConfigurationProblem {
+        override fun toString() = "'$source' can't be read as configuration${position?.let { " at line ${it.line}, column ${it.column}" }.orEmpty()}: ${reason.description}"
+
+        /** Why a source can't be read, each one a fixed phrase. */
+        enum class Reason(val description: String) {
+            CANNOT_OPEN("it can't be opened or read"),
+            NOT_YAML("it isn't valid YAML"),
+            NOT_A_MAP("its top level isn't a map of settings"),
+            TOO_LARGE("it's over the parser's limits on size or nesting"),
+        }
+
+        /** Where in a source a problem is: its [line] and [column], both counted from 1. */
+        data class Position(val line: Int, val column: Int)
+    }
 }
