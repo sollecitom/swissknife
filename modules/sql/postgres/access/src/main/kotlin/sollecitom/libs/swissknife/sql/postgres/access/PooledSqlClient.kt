@@ -35,6 +35,7 @@ import kotlin.coroutines.AbstractCoroutineContextElement
 import kotlin.coroutines.CoroutineContext
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.TimeSource
+import sollecitom.libs.swissknife.kotlin.failure.policy.suspendRethrowingAfter
 
 /*
  * The client: a HikariCP pool, its blocking calls run as tasks on the client's dispatcher, so a cancelled caller can reach them, and pool acquisition is never interrupted.
@@ -121,17 +122,11 @@ internal class PooledSqlClient private constructor(private val pool: HikariDataS
     private suspend fun <RESULT> transaction(held: HeldConnection, definition: TransactionDefinition, action: suspend SqlTransaction.() -> RESULT): RESULT {
 
         val transaction = TransactionScope(held, definition, settings.fetchSize)
-        val result = try {
+        // Whatever ends the action rolls the transaction back, to the end whatever the caller does (rollback() is a final step); a failing rollback never replaces what ended the
+        // action, unless it's fatal, and is never added to the caller's own cancellation, which its scope may share.
+        val result = suspendRethrowingAfter(cleanUp = { transaction.rollback() }) {
             transaction.begin()
             withContext(Scopes(scopeKey, held, transaction)) { transaction.action() }
-        } catch (failure: Throwable) {
-            // A failing rollback never replaces what ended the action, the caller's exception or its cancellation.
-            try {
-                transaction.rollback()
-            } catch (rollbackFailure: Throwable) {
-                failure.addSuppressed(rollbackFailure)
-            }
-            throw failure
         }
         transaction.commit()
         return result
