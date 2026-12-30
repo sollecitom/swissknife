@@ -30,7 +30,7 @@ internal class HandedOverIds<ID : Any>(private val idsPerSegment: Int = DEFAULT_
 
         /** The window for a receive queue of [receiveQueueSize]: twice the queue, and never below the default, so a smaller queue keeps the default's reach. */
         fun idsPerSegmentFor(receiveQueueSize: Int): Int = maxOf(DEFAULT_IDS_PER_SEGMENT, 2 * receiveQueueSize)
-        /** Splits keep adding segments over a consumer's life; this bounds a topic consumer at 128,000 IDs, a few megabytes. */
+        /** Splits keep adding segments over a consumer's life; this bounds a topic consumer at 64 windows: 128,000 IDs at the default queue, about 10 to 15 MB, more for a larger queue. */
         const val DEFAULT_SEGMENTS = 64
         private const val INITIAL_CAPACITY = 16
         private const val LOAD_FACTOR = 0.75f

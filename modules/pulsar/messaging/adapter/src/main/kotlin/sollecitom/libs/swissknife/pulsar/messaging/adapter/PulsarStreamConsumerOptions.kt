@@ -12,9 +12,12 @@ import kotlin.time.Duration.Companion.seconds
  * Services fill the limit from their client settings, with [PulsarClientSettings.consumerOptions]. Refuses a limit that isn't positive and a queue below one message. Equal
  * when every option is.
  *
- * The queue bounds what a consumer holds: up to (Q + 2)·L of payloads per segment, at the client's message size limit L. Its default, [DEFAULT_RECEIVE_QUEUE_SIZE], is
- * Pulsar's own, which the v4 adapter ran with, so throughput and memory exposure match it; a smaller queue holds less and costs throughput (a queue of 10 kept 1% to 3% of the
- * default's throughput with 1 ms to 5 ms of network latency), and a smaller L sized to a service's events lowers the exposure without that cost.
+ * The queue bounds what a consumer holds: a topic consumer holding S segments holds up to ((Q + 2)·S + Q + S + 2 + E)·L, at the client's message size limit L, with E how much
+ * decoding expands a value: (Q + 2)·L per segment, then v5's buffer and the message in hand for the topic. Its default, [DEFAULT_RECEIVE_QUEUE_SIZE], is Pulsar's own, which the
+ * v4 adapter ran with, so throughput and memory exposure match it. An ordered consumer's segment moving to another consumer, or splitting, waits until its old owner has
+ * processed what it had prefetched, about Q messages, so a service with a slow handler lowers Q to shorten the wait, and raises [consumerHandOverLimit] above Q times the
+ * handler's time to keep an expected wait from warning. A smaller queue holds less and waits less but costs throughput (a queue of 10 kept 1% to 3% of the default's
+ * throughput with 1 ms to 5 ms of network latency); a smaller L sized to a service's events lowers the exposure without that cost.
  */
 class PulsarStreamConsumerOptions(val decodeRetry: DecodeRetry = DecodeRetry(), val consumerHandOverLimit: Duration = PulsarClientConfiguration.defaultConsumerHandOverLimit, val receiveQueueSize: Int = DEFAULT_RECEIVE_QUEUE_SIZE) {
 

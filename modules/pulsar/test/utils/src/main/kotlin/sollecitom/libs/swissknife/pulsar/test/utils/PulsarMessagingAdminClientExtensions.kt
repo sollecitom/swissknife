@@ -41,18 +41,25 @@ fun PulsarAdmin.ensureTopicExistsWithSchema(topic: Topic, schema: Schema, segmen
  */
 suspend fun PulsarAdmin.dispatching(topic: Topic, subscription: Name, timeout: Duration = 60.seconds, produce: suspend () -> Unit) {
 
-    val before = withTimeout(timeout) {
-        var permits = availablePermits(topic, subscription)
-        while (permits == null || permits == 0) {
-            delay(DISPATCH_POLLING_PERIOD)
-            permits = availablePermits(topic, subscription)
-        }
-        permits
-    }
+    val before = grantedPermits(topic, subscription, timeout)
     produce()
     withTimeout(timeout) {
         while ((availablePermits(topic, subscription) ?: before) >= before) delay(DISPATCH_POLLING_PERIOD)
     }
+}
+
+/**
+ * Waits until [subscription]'s consumers of [topic] are connected and have asked the broker for messages, then returns the permits they hold, summed. Before anything is
+ * delivered, that is what their receive queues asked for, so a test can read the queue a consumer runs with from the broker's side.
+ */
+suspend fun PulsarAdmin.grantedPermits(topic: Topic, subscription: Name, timeout: Duration = 60.seconds): Int = withTimeout(timeout) {
+
+    var permits = availablePermits(topic, subscription)
+    while (permits == null || permits == 0) {
+        delay(DISPATCH_POLLING_PERIOD)
+        permits = availablePermits(topic, subscription)
+    }
+    permits
 }
 
 // The permits every connected consumer of the subscription has left, summed; null while none is connected.

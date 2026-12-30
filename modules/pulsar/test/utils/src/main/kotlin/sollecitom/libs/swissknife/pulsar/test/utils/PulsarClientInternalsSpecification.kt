@@ -46,14 +46,14 @@ interface PulsarClientInternalsSpecification {
         withUnreachableClient { client ->
             val builder = client.newStreamConsumer(Schema.string()).topic("topic://public/default/contract").subscriptionName("contract")
 
-            assertThat(builder.boundReceiveQueue(ADAPTER_DEFAULT_RECEIVE_QUEUE)).isInstanceOf<Reached.Applied<Unit>>()
+            assertThat(builder.boundReceiveQueue(NON_DEFAULT_RECEIVE_QUEUE)).isInstanceOf<Reached.Applied<Unit>>()
         }
     }
 
     @Test
     fun `a builder of another class is refused, naming what's missing`() {
 
-        assertThat(StandInBuilder.boundReceiveQueue(ADAPTER_DEFAULT_RECEIVE_QUEUE)).isInstanceOf<Reached.Refused>().prop(Reached.Refused::cause).transform { it.toString() }.contains("conf")
+        assertThat(StandInBuilder.boundReceiveQueue(NON_DEFAULT_RECEIVE_QUEUE)).isInstanceOf<Reached.Refused>().prop(Reached.Refused::cause).transform { it.toString() }.contains("conf")
     }
 
     @Test
@@ -106,5 +106,5 @@ interface PulsarClientInternalsSpecification {
     }
 }
 
-// The receive queue the adapter's consumers run with by default, Pulsar's own; the contract case sets it as the adapter does.
-private const val ADAPTER_DEFAULT_RECEIVE_QUEUE = 1_000
+// A queue other than Pulsar's own default, which the adapter's also is, so reading it back proves the setting was applied.
+private const val NON_DEFAULT_RECEIVE_QUEUE = 25

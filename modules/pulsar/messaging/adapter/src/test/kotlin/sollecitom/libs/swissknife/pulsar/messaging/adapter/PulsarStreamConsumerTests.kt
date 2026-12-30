@@ -47,6 +47,7 @@ import sollecitom.libs.swissknife.pulsar.test.utils.admin
 import sollecitom.libs.swissknife.pulsar.test.utils.client
 import sollecitom.libs.swissknife.pulsar.test.utils.createTenantAndNamespace
 import sollecitom.libs.swissknife.pulsar.test.utils.ensureTopicExists
+import sollecitom.libs.swissknife.pulsar.test.utils.grantedPermits
 import sollecitom.libs.swissknife.pulsar.test.utils.newPulsarContainer
 import sollecitom.libs.swissknife.pulsar.test.utils.segmentReceiveQueues
 import sollecitom.libs.swissknife.readiness.domain.ReadinessCheckResult
@@ -389,11 +390,11 @@ class PulsarStreamConsumerTests : Generators by Generators.from() {
     }
 
     @Test
-    fun `each segment consumer's receive queue is the options' size, 1,000 by default, as the v4 adapter's was`() = test(timeout = 60.seconds) {
+    fun `the receive queue set on a Stream consumer builder reaches every segment consumer`() = test(timeout = 60.seconds) {
 
         val topic = Topic.scalable(Name.random(), Topic.Namespace(Name.random(), Name.random())).also { admin.ensureTopicExists(it, segmentsCount = 3, isAllowAutoUpdateSchema = true) }
         val builder = client.newStreamConsumer(Schema.string()).topic(topic.fullName.value).subscriptionName(Name.random().value)
-        builder.boundReceiveQueue(PulsarStreamConsumerOptions().receiveQueueSize)
+        builder.boundReceiveQueue(NON_DEFAULT_RECEIVE_QUEUE)
 
         val consumer = builder.subscribe()
         val queues = consumer.segmentReceiveQueues()
@@ -401,8 +402,37 @@ class PulsarStreamConsumerTests : Generators by Generators.from() {
 
         assertThat(queues).all {
             transform { it.keys }.isEqualTo(setOf(0L, 1L, 2L))
-            transform { it.values.toSet() }.isEqualTo(setOf(1_000))
+            transform { it.values.toSet() }.isEqualTo(setOf(NON_DEFAULT_RECEIVE_QUEUE))
         }
+    }
+
+    // Pulsar's own default is the adapter's, so only a value of its own proves the option is applied; on a one-segment topic with nothing to deliver, the broker's permits are the queue.
+    @Test
+    fun `the ordered consumer's receive queue is the one its options set`() = test(timeout = 60.seconds) {
+
+        val topic = newTopic()
+        val subscription = Name.random()
+        val consumer = client.newJsonMessageConsumer(setOf(topic), consumerName = Name.random(), subscriptionName = subscription, read = { it.getInt("n") }, options = PulsarStreamConsumerOptions(receiveQueueSize = NON_DEFAULT_RECEIVE_QUEUE))
+        consumer.start()
+
+        val permits = admin.grantedPermits(topic, subscription, timeout = 30.seconds)
+        consumer.stop()
+
+        assertThat(permits).isEqualTo(NON_DEFAULT_RECEIVE_QUEUE)
+    }
+
+    @Test
+    fun `the shared consumer's receive queue is the one its options set`() = test(timeout = 60.seconds) {
+
+        val topic = newTopic()
+        val subscription = Name.random()
+        val consumer = client.newSharedJsonMessageConsumer(setOf(topic), consumerName = Name.random(), subscriptionName = subscription, read = { it.getInt("n") }, options = PulsarStreamConsumerOptions(receiveQueueSize = NON_DEFAULT_RECEIVE_QUEUE))
+        consumer.start()
+
+        val permits = admin.grantedPermits(topic, subscription, timeout = 30.seconds)
+        consumer.stop()
+
+        assertThat(permits).isEqualTo(NON_DEFAULT_RECEIVE_QUEUE)
     }
 
     @Test
@@ -596,6 +626,11 @@ class PulsarStreamConsumerTests : Generators by Generators.from() {
     private suspend fun ReadinessAwareMessageConsumer<*>.check(): ReadinessCheckResult = kotlinx.coroutines.coroutineScope { readinessCheck() }
 
     private fun json(n: Int) = """{"n":$n}"""
+
+    private companion object {
+        // A queue other than Pulsar's own default and the adapter's, 1,000, so a test of it fails if the setting isn't applied.
+        const val NON_DEFAULT_RECEIVE_QUEUE = 25
+    }
 
     /* Strings, whose decode of [stalled] fails while [stalling] is set: a decode the consumer retries in place. */
     private class StallingSchema(private val stalled: String, private val stalling: AtomicBoolean) : Schema<String> {

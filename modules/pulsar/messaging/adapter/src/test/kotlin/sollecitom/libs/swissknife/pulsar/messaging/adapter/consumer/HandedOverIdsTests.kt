@@ -12,6 +12,14 @@ import org.junit.jupiter.api.TestInstance.Lifecycle.PER_CLASS
 class HandedOverIdsTests {
 
     @Test
+    fun `the window is twice the receive queue, and never below the default`() {
+
+        assertThat(HandedOverIds.idsPerSegmentFor(receiveQueueSize = 10)).isEqualTo(HandedOverIds.DEFAULT_IDS_PER_SEGMENT)
+        assertThat(HandedOverIds.idsPerSegmentFor(receiveQueueSize = 1_000)).isEqualTo(2_000)
+        assertThat(HandedOverIds.idsPerSegmentFor(receiveQueueSize = 5_000)).isEqualTo(10_000)
+    }
+
+    @Test
     fun `only an exact repeat is dropped`() {
 
         val ids = HandedOverIds<Int>()
