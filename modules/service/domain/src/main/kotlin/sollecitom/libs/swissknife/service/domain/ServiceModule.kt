@@ -6,11 +6,15 @@ import sollecitom.libs.swissknife.core.domain.lifecycle.Stoppable
 import sollecitom.libs.swissknife.core.domain.lifecycle.shutdown
 import sollecitom.libs.swissknife.core.domain.text.Name
 import sollecitom.libs.swissknife.logger.extensions.logger
+import sollecitom.libs.swissknife.readiness.domain.ReadinessAware
 
 /** A named, startable/stoppable module within a service. */
 interface ServiceModule : Startable, Stoppable {
 
     val name: Name
+
+    /** The components of this module the service's readiness derives from, beside its driven adapters, such as a message consumer; none unless the module says so. */
+    val readinessChecks: Set<ReadinessAware> get() = emptySet()
 
     companion object
 }
