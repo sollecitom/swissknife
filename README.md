@@ -48,6 +48,25 @@ Every setting a library reads is typed, declared with its default and meaning by
 
 Pulsar's own settings keep Pulsar's defaults, and Pulsar's v5 client verifies a TLS broker's hostname: it refuses to connect to a broker whose certificate has no subject alternative name matching the host it reaches the broker at. Fix the certificate rather than turning verification off in the client customiser's TLS policy, which would let any certificate a trusted authority signed stand in for the broker.
 
+### Pulsar consumers and brokers
+
+What a service and the operators of its brokers need to know beyond the settings above. The Pulsar modules' READMEs give the detail.
+
+1. **Memory.** Each segment an ordered consumer holds prefetches its options' `receiveQueueSize`, Q, 1,000 by default as the v4 adapter's partitions did. So an instance holding S segments of a topic holds up to ((Q + 2)·S + Q + S + 2 + E)·L, at the message size limit L, with E how much decoding expands a value; splits add segments, up to the broker's `scalableTopicMaxSegments`. Keep that, for the segments an instance may hold, within its heap plus `-XX:MaxDirectMemorySize`, by raising those, lowering L to fit the service's events, or choosing a smaller queue at its throughput cost.
+2. **Hand-overs wait.** A segment moving to another consumer, or splitting, waits until its old owner has handled what it prefetched: up to about Q times the handler's time when that owner is behind (12.7 seconds at 1,000 with a 10 ms handler, measured). A service with a slow handler lowers its queue, and raises its hand-over limit above that wait so it doesn't warn.
+3. **Chunking is off.** swissknife's default producer customisation turns it off, because Pulsar can lose a chunked value when its segment changes hands mid-value; a value above L is refused instead. A customiser may turn it back on, accepting that.
+4. **L and the broker move together.** Raise L with every broker's `maxMessageSize` (and BookKeeper's `nettyMaxFrameSizeBytes`), brokers first, and never lower a broker's limit on a topic in use.
+5. **A message larger than the consumer's limit stops its segment's split**, since the parent never drains; raising the consumer's limit lets it be read and the split go on.
+
+Operators of the brokers a service uses:
+
+1. **Automatic topic creation off** for every namespace a service uses, so a misspelt topic is refused instead of created.
+2. **`scalableTopicEntryBucketBudget=1` and `scalableTopicEntryBucketMaxPerSegment=1`** for each segment's full order, set before any topic is created; without them order falls back to per key. Both apply only to segments created after they're set, so check each existing topic: its stats list each segment's `entryBuckets`. Recreate a topic with a segment above 1, or rebucket each such active segment to 1 with `rebucketSegment`, which seals it and creates a successor drained after it, like a split. Raising the per-segment maximum and rebucketing above 1 shares segments by key again.
+3. **Autoscaling grows topics.** With `scalableTopicAutoScaleEnabled`, a busy segment splits, and a consumer joining a topic whose busiest segment takes at least 1,000 messages a second splits it and takes a child; read a growing segment count as expected. With it off, consumers beyond the segment count stand by.
+4. **`maxMessageSize`** at least L, never lowered on a topic in use.
+5. **The broker-entry index** (`logEntry` on received messages) needs `brokerEntryMetadataInterceptors` with PIP-70's `AppendIndexMetadataInterceptor` and `AppendBrokerTimestampMetadataInterceptor`, and `exposingBrokerEntryMetadataToClientEnabled=true`.
+6. **Caches kept per partition** need keying by key on a broker that shares segments by key (one without the two order settings).
+
 A Postgres connection URL's query options are the JDBC driver's, passed through to it, except the few that would break a promise of whoever uses the connection, refused naming why (`sql-postgres-connection` and `sql-postgres-access` list them).
 
 A group of settings read together (`PulsarClientConfiguration.settings`, `SqlConnectionConfiguration.options`, `PostgresConnectionConfiguration.resolve`, `SqlAccessConfiguration.newClient` and `clientSettings`, `StandardLoggingConfiguration`, `HealthHttpDrivingAdapter.Configuration.from`, `checkStartupReadiness`, `ProcessHalter.fromEnvironment`, and `TrivyImageScanner` reading `securityScan.maximumAttempts`) refuses every problem at once as one `ConfigurationRefused`, whose `problems` are typed `ConfigurationProblem`s (`MissingValue`, `InvalidValue`, `OutOfRange`, `UnknownSetting`, `SetTwice`, `NotAccepted`), each naming its setting without printing a value it may not show.
