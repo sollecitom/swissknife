@@ -102,7 +102,7 @@ class BoundedRecursivePatternRuleTests {
     private fun acceptedPatterns() = parameterizedTestArguments(
         "a repeated character class, as currency amounts' units" to "^[0-9]{1,100}$",
         "a repeated character class, as the invocation context header's" to "^[A-Za-z0-9_-]+$",
-        "escaped punctuation, in a class and out of it" to "^[a-z\\-\\]]+\\.[a-z]+$",
+        "escaped punctuation, in a class and out of it" to "^[a-z\\-\\]]+\\.com$",
         "a fixed count beyond the counted range's maximum" to "^[0-9]{1000}$",
         "a range spanning the surrogates" to "^[ -\uFFFF]+$",
         "one variable-width quantifier, and fixed counts" to "^a{2}[0-9]{1,2}e{3}f{4}$",

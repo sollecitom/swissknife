@@ -64,12 +64,10 @@ class BoundedSchemaNestingRuleTests {
     fun `depth adds up through references, combinators and arrays`() {
 
         val levels = BoundedSchemaNestingRule.MAXIMUM_NESTING_DEPTH - 1
-        val inner = nestedProperties(levels = levels)
-        val schema = JSONObject()
-            .put("\$defs", JSONObject().put("inner", inner))
-            .put("type", "array")
-            .put("items", JSONObject().put("oneOf", listOf(JSONObject().put("type", "string"), JSONObject().put("\$ref", "#/\$defs/inner"))))
-        val twice = JSONObject().put("\$defs", JSONObject().put("half", schema)).put("type", "object").put("properties", JSONObject().put("a", JSONObject().put("\$ref", "#/\$defs/half")))
+        val definitions = JSONObject()
+            .put("inner", nestedProperties(levels = levels))
+            .put("half", JSONObject().put("type", "array").put("items", JSONObject().put("oneOf", listOf(JSONObject().put("type", "string"), JSONObject().put("\$ref", "#/\$defs/inner")))))
+        val twice = JSONObject().put("\$defs", definitions).put("type", "object").put("properties", JSONObject().put("a", JSONObject().put("\$ref", "#/\$defs/half")))
 
         val result = twice.asSchema().checkAgainstRules(BoundedSchemaNestingRule)
 
