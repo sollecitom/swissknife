@@ -10,6 +10,8 @@ import org.apache.pulsar.client.api.v5.PulsarClientException
 import org.apache.pulsar.client.api.v5.schema.Schema
 import sollecitom.libs.swissknife.core.domain.lifecycle.stopBlocking
 import sollecitom.libs.swissknife.core.domain.text.Name
+import sollecitom.libs.swissknife.kotlin.failure.policy.exceptionsOnly
+import sollecitom.libs.swissknife.kotlin.failure.policy.suspendCatchingFailures
 import sollecitom.libs.swissknife.messaging.domain.message.Message
 import sollecitom.libs.swissknife.messaging.domain.message.producer.MessageProducer
 import sollecitom.libs.swissknife.messaging.domain.message.producer.MessagePublishingFailed
@@ -52,19 +54,15 @@ private class PulsarMessageProducer<VALUE>(override val name: Name, override val
 
     private fun stoppedFailure() = MessagePublishingFailed.refused(topic, Refused.ProducerClosed, IllegalStateException("Producer '${name.value}' was stopped"))
 
-    // Pulsar's failures, our schemas' refusals, which v5 passes on as the schema threw them, and Pulsar's own size refusal, which can arrive as v4's exception unwrapped; anything
-    // else is a bug, and passes through as itself.
-    private inline fun <RESULT> translatingFailures(classify: (Topic, Exception) -> MessagePublishingFailed, action: () -> RESULT): RESULT = try {
-        action()
-    } catch (failure: PulsarClientException) {
-        throw classify(topic, failure)
-    } catch (failure: ValueEncodingFailed) {
-        throw classify(topic, failure)
-    } catch (failure: ValueTooLarge) {
-        throw classify(topic, failure)
-    } catch (failure: Exception) {
-        throw if (PulsarPublishingFailures.isPulsarSizeRefusal(failure)) classify(topic, failure) else failure
-    }
+    // Pulsar's failures, our schemas' refusals, which v5 passes on as the schema threw them, and Pulsar's own size refusal, which can arrive as v4's exception unwrapped; any other
+    // exception is a bug, and passes through as itself, as does any error. Under the failure policy, the caller's own cancellation passes on as itself too.
+    private suspend inline fun <RESULT> translatingFailures(classify: (Topic, Exception) -> MessagePublishingFailed, crossinline action: suspend () -> RESULT): RESULT =
+        suspendCatchingFailures { action() }.exceptionsOnly().getOrElse { failure ->
+            failure as Exception
+            throw if (failure.isPublishingFailure()) classify(topic, failure) else failure
+        }
+
+    private fun Exception.isPublishingFailure() = this is PulsarClientException || this is ValueEncodingFailed || this is ValueTooLarge || PulsarPublishingFailures.isPulsarSizeRefusal(this)
 }
 
 /**
