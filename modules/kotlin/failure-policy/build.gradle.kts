@@ -9,3 +9,5 @@ dependencies {
 
     testImplementation(projects.testUtils)
 }
+
+failurePolicy { holdsThePolicy() }
