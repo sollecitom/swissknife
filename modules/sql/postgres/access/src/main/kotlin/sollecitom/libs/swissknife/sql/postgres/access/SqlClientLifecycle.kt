@@ -1,11 +1,11 @@
 package sollecitom.libs.swissknife.sql.postgres.access
 
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.currentCoroutineContext
-import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.single
 import sollecitom.libs.swissknife.core.domain.lifecycle.ShutdownScope
 import sollecitom.libs.swissknife.core.domain.text.Name
+import sollecitom.libs.swissknife.kotlin.failure.policy.exceptionsOnly
+import sollecitom.libs.swissknife.kotlin.failure.policy.suspendCatchingFailures
 import sollecitom.libs.swissknife.logger.core.loggable.Loggable
 import sollecitom.libs.swissknife.readiness.domain.ClientAndCheck
 import sollecitom.libs.swissknife.readiness.domain.ReadinessAware
@@ -21,15 +21,10 @@ class PostgresReadinessCheck(private val client: SqlClient, private val adapterN
     private suspend fun tryToQueryPostgres(): ReadinessCheckResult {
 
         logger.debug { "Attempting to connect to '${adapterName.value}' as part of a readiness check." }
-        return try {
-            client.query(VALIDATION_QUERY, emptyList(), RowLimit.of(1)) { }.single()
-            logger.debug { "Successfully connected to '${adapterName.value}' as part of a readiness check." }
-            ReadinessCheckResult.Passed
-        } catch (error: Exception) {
-            currentCoroutineContext().ensureActive()
-            logger.debug(error) { "Failed to connect to ${adapterName.value}" }
-            ReadinessCheckResult.Failed("failed to connect to '${adapterName.value}' as part of a readiness check")
-        }
+        val attempt = suspendCatchingFailures { client.query(VALIDATION_QUERY, emptyList(), RowLimit.of(1)) { }.single() }.exceptionsOnly()
+        val failure = attempt.exceptionOrNull() ?: return ReadinessCheckResult.Passed.also { logger.debug { "Successfully connected to '${adapterName.value}' as part of a readiness check." } }
+        logger.debug(failure) { "Failed to connect to ${adapterName.value}" }
+        return ReadinessCheckResult.Failed("failed to connect to '${adapterName.value}' as part of a readiness check")
     }
 
     companion object : Loggable() {
