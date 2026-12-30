@@ -54,7 +54,11 @@ internal fun Throwable.unwrappedIfCarryingAFatalFailure(): Throwable {
 // One wrapper is enough to show how the fatal failure travelled, and a failure can be shared (a failed future joined by many callers, each unwrapping it), so a fatal failure that already carries a suppressed failure gets no more: its suppressed list can't grow without bound.
 private fun Throwable.suppressWrapperOnto(fatal: Throwable) {
 
-    if (fatal !== this && fatal.suppressed.isEmpty()) fatal.addSuppressed(this)
+    if (fatal === this) return
+    // Throwable's own suppression methods lock the throwable itself, so this check and add are atomic against callers unwrapping the same failure at once.
+    synchronized(fatal) {
+        if (fatal.suppressed.isEmpty()) fatal.addSuppressed(this)
+    }
 }
 
 // The runtime's own fatal failures: running out of memory or stack, and classes that can't link.

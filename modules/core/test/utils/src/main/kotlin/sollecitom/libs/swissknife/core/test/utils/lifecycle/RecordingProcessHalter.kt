@@ -15,7 +15,7 @@ class RecordingProcessHalter : ProcessHalter {
     private val halted = lock.newCondition()
     private val recorded = mutableListOf<Halt>()
 
-    /** The halts so far, in the order they came. */
+    /** The halts since the last [assertNoHalts] (or since this was built), in the order they came. */
     val halts: List<Halt> get() = lock.withLock { recorded.toList() }
 
     override fun halt(reason: Throwable, circumstances: String) {
@@ -26,7 +26,7 @@ class RecordingProcessHalter : ProcessHalter {
         }
     }
 
-    /** The halts so far, once there are at least [count] of them, waiting at most [timeout]; fails if fewer came in time. */
+    /** The halts since the last [assertNoHalts], once there are at least [count] of them, waiting at most [timeout]; fails if fewer came in time. */
     fun awaitHalts(count: Int, timeout: Duration): List<Halt> = lock.withLock {
 
         var remaining = timeout.inWholeNanoseconds

@@ -2,8 +2,8 @@ package sollecitom.libs.swissknife.json.utils.checker
 
 import assertk.assertThat
 import assertk.assertions.isEqualTo
-import assertk.assertions.isNotNull
 import assertk.assertions.isNull
+import assertk.assertions.isTrue
 import org.json.JSONObject
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.TestInstance
@@ -17,6 +17,7 @@ import sollecitom.libs.swissknife.json.utils.JsonSchema
 import sollecitom.libs.swissknife.json.utils.asSchema
 import sollecitom.libs.swissknife.json.utils.checker.rules.BoundedRecursivePatternRule
 import sollecitom.libs.swissknife.json.utils.checker.rules.BoundedRecursivePatternRule.Refusal
+import sollecitom.libs.swissknife.kotlin.failure.policy.catchingFailures
 import sollecitom.libs.swissknife.test.utils.execution.utils.onASmallStack
 import sollecitom.libs.swissknife.test.utils.params.TestArgument
 import sollecitom.libs.swissknife.test.utils.params.parameterizedTestArguments
@@ -59,7 +60,8 @@ class BoundedRecursivePatternRuleTests {
         "a possessive quantifier" to ("^[a-z]*+$" to Refusal.QUANTIFIER_WITHOUT_ATOM),
         "a quantified anchor" to ("^*a$" to Refusal.QUANTIFIER_WITHOUT_ATOM),
         "a counted range over the maximum" to ("^[0-9]{1,${BoundedRecursivePatternRule.MAXIMUM_COUNTED_REPETITIONS + 1}}$" to Refusal.COUNTED_RANGE_OVER_MAXIMUM),
-        "one more variable-width quantifier than the maximum" to ("^a?b*c+d{1,2}e{3,}$" to Refusal.TOO_MANY_VARIABLE_WIDTH_QUANTIFIERS),
+        "two variable-width quantifiers" to ("^[a-z]+-[0-9]*$" to Refusal.TOO_MANY_VARIABLE_WIDTH_QUANTIFIERS),
+        "a counted range after an optional character" to ("^a?b{1,2}$" to Refusal.TOO_MANY_VARIABLE_WIDTH_QUANTIFIERS),
         "optional characters in sequence" to ("^" + "a?".repeat(127) + "$" to Refusal.TOO_MANY_VARIABLE_WIDTH_QUANTIFIERS),
         "2,000 optional classes" to ("^" + "[a-z]?".repeat(2_000) + "$" to Refusal.TOO_LONG),
         "one character longer than the maximum" to ("^" + "a".repeat(BoundedRecursivePatternRule.MAXIMUM_PATTERN_LENGTH) to Refusal.TOO_LONG),
@@ -103,8 +105,8 @@ class BoundedRecursivePatternRuleTests {
         "escaped punctuation, in a class and out of it" to "^[a-z\\-\\]]+\\.[a-z]+$",
         "a fixed count beyond the counted range's maximum" to "^[0-9]{1000}$",
         "a range spanning the surrogates" to "^[ -\uFFFF]+$",
-        "as many variable-width quantifiers as the maximum, and fixed counts" to "^a?b*c+d{1,2}e{3}f{4}$",
-        "as long as the maximum, with as many variable-width quantifiers as the maximum" to ("^a?b?c?d?" + "x".repeat(BoundedRecursivePatternRule.MAXIMUM_PATTERN_LENGTH - 10) + "$").also { check(it.length == BoundedRecursivePatternRule.MAXIMUM_PATTERN_LENGTH) },
+        "one variable-width quantifier, and fixed counts" to "^a{2}[0-9]{1,2}e{3}f{4}$",
+        "as long as the maximum, with one variable-width quantifier" to ("^a?" + "x".repeat(BoundedRecursivePatternRule.MAXIMUM_PATTERN_LENGTH - 4) + "$").also { check(it.length == BoundedRecursivePatternRule.MAXIMUM_PATTERN_LENGTH) },
         "anchors only" to "^$",
     )
 
@@ -162,17 +164,18 @@ class BoundedRecursivePatternRuleTests {
         val schema = selfReferringWithPattern(pattern)
         assertThat(BoundedRecursivePatternRule.run { pattern.refusalOrNull() }).isNull()
 
-        val failure = onASmallStack { schema.validate(nestedTo(JsonSchema.MAX_VALIDATED_NESTING_DEPTH, value)) }
+        val outcome = onASmallStack { catchingFailures { schema.validate(nestedTo(JsonSchema.MAX_VALIDATED_NESTING_DEPTH, value)) } }
 
-        assertThat(failure).isNotNull()
+        assertThat(outcome.isSuccess).isTrue()
     }
 
-    // Each fails to match, so the matcher backs off as far as it can before giving up.
+    // Each matches as far into the pattern as it can, where the matcher's recursion is deepest. Literals in a row compile to one node, so the deepest patterns are classes or anchors, each its own node calling the next.
     private fun worstAcceptedPatterns() = parameterizedTestArguments(
         "a repeated class on a long value" to ("^[a-z]+$" to "a".repeat(100_000) + "!"),
         "a counted range at its maximum, on characters of different widths" to ("^[ -\uFFFF]{0,${BoundedRecursivePatternRule.MAXIMUM_COUNTED_REPETITIONS}}$" to "a\uD83D\uDE00".repeat(1_000)),
-        "the longest pattern of literals" to ("^" + "a".repeat(BoundedRecursivePatternRule.MAXIMUM_PATTERN_LENGTH - 1) to "b"),
-        "optional literals as many as the maximum, then literals" to ("^a?a?a?a?" + "a".repeat(BoundedRecursivePatternRule.MAXIMUM_PATTERN_LENGTH - 10) + "$" to "a".repeat(BoundedRecursivePatternRule.MAXIMUM_PATTERN_LENGTH) + "!"),
+        "the most character classes a pattern can hold, matched up to its end" to ("^" + "[a]".repeat(CLASSES) + "$" to "a".repeat(CLASSES) + "!"),
+        "the most anchors a pattern can hold, all matching" to ("^" + "$".repeat(BoundedRecursivePatternRule.MAXIMUM_PATTERN_LENGTH - 1) to ""),
+        "the one quantifier, then the most classes the rest can hold" to ("^[a]?" + "[a]".repeat(CLASSES - 2) + "$" to "a".repeat(CLASSES) + "!"),
     )
 
     // An object that may hold an object of its own kind under "next", and a string under "value" matching [pattern].
@@ -193,6 +196,8 @@ class BoundedRecursivePatternRuleTests {
     private fun q(text: String): String = JSONObject.quote(text)
 
     private companion object {
+        // The most one-character classes fitting between a pattern's leading ^ and trailing $.
+        const val CLASSES = (BoundedRecursivePatternRule.MAXIMUM_PATTERN_LENGTH - 2) / 3
         const val REFUSED = "^[a-z]+(-[a-z]+)*$"
     }
 }

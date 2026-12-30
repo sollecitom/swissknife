@@ -6,7 +6,7 @@ import sollecitom.libs.swissknife.compliance.checker.domain.ComplianceRule
 import sollecitom.libs.swissknife.json.utils.JsonSchema
 
 /**
- * Accepts only schema patterns that Java's regex engine matches without recursing with the input, and without backtracking beyond a small power of it.
+ * Accepts only schema patterns that Java's regex engine matches without recursing with the input, in time linear in it.
  * A stack overflow while reading a request halts the process, and `java.util.regex` recurses once per repetition of a quantified group, and once per change of match width in a greedy counted range, so this is an allow-list, not a list of what's dangerous.
  *
  * A `pattern`, and each `patternProperties` key, starts with `^` and is made only of:
@@ -15,7 +15,7 @@ import sollecitom.libs.swissknife.json.utils.JsonSchema
  * 3. character classes of such characters and ranges between them, with no negation, nested class, intersection or escape standing for more than one character;
  * 4. on a literal or a class, the greedy quantifiers `*`, `+`, `?`, `{n}`, `{n,}` and `{n,m}` with `m` at most [MAXIMUM_COUNTED_REPETITIONS].
  *
- * A pattern is at most [MAXIMUM_PATTERN_LENGTH] characters long, since the matcher recurses as deep as the pattern is long, and has at most [MAXIMUM_VARIABLE_WIDTH_QUANTIFIERS] variable-width quantifiers (all but a fixed `{n}`), since optional atoms in sequence backtrack exponentially in their number.
+ * A pattern is at most [MAXIMUM_PATTERN_LENGTH] characters long, since the matcher recurses as deep as the pattern is long, and has at most [MAXIMUM_VARIABLE_WIDTH_QUANTIFIERS] variable-width quantifier (any but a fixed `{n}`): quantifiers in sequence backtrack polynomially in the input, and optional ones exponentially in their number, while json-sKema runs the pattern whatever `maxLength` says. Anchored at the start, with one such quantifier, a match is tried once and backs off at most once per character, so it's linear.
  * Every allowed atom matches exactly one UTF-16 unit, so its greedy loop never recurses; groups, alternation, flags, backreferences and anything the reader doesn't recognise are refused, whatever `maxLength` says.
  *
  * It checks every object anywhere in the schema's JSON that has a string `pattern` or an object `patternProperties`, data such as `examples`, `default` and `enum` included, since a `$ref` can make any of them a schema.
@@ -31,7 +31,7 @@ data object BoundedRecursivePatternRule : ComplianceRule<JsonSchema> {
     const val MAXIMUM_COUNTED_REPETITIONS = 100
 
     /** The most variable-width quantifiers (`*`, `+`, `?`, `{n,}`, and `{n,m}` with `n < m`) a pattern may have. */
-    const val MAXIMUM_VARIABLE_WIDTH_QUANTIFIERS = 4
+    const val MAXIMUM_VARIABLE_WIDTH_QUANTIFIERS = 1
 
     override fun invoke(target: JsonSchema): ComplianceRule.Result<JsonSchema> {
 
@@ -192,7 +192,7 @@ data object BoundedRecursivePatternRule : ComplianceRule<JsonSchema> {
         QUANTIFIER_WITHOUT_ATOM("it has a quantifier that follows no literal or class, or follows another quantifier (lazy and possessive ones included)"),
         MALFORMED_BOUND("it has a '{' that isn't a bound {n}, {n,} or {n,m}"),
         COUNTED_RANGE_OVER_MAXIMUM("it has a counted range allowing more than $MAXIMUM_COUNTED_REPETITIONS repetitions"),
-        TOO_MANY_VARIABLE_WIDTH_QUANTIFIERS("it has more than $MAXIMUM_VARIABLE_WIDTH_QUANTIFIERS variable-width quantifiers"),
+        TOO_MANY_VARIABLE_WIDTH_QUANTIFIERS("it has more than $MAXIMUM_VARIABLE_WIDTH_QUANTIFIERS variable-width quantifier"),
         OUTSIDE_THE_BASIC_MULTILINGUAL_PLANE("it has a character outside the Basic Multilingual Plane"),
         UNRECOGNISED("it has a character the rule doesn't recognise as a literal"),
     }

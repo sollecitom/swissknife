@@ -11,10 +11,11 @@ val ClientInfoAnalyzer.Companion.instance: ClientInfoAnalyzer get() = YauaaClien
 
 /**
  * The longest User-Agent the analyzer parses; a longer one isn't parsed, so its client is unknown.
- * The length is checked before Yauaa runs, so parsing a value stays cheap; Yauaa's own maximum, set to this too, would report an over-long value's client as a hacker's, which mislabels a legitimate long User-Agent.
- * Its nesting is bounded on its own, by [MAXIMUM_PARSED_USER_AGENT_NESTING_DEPTH]. Real User-Agents are a few hundred characters at most.
+ * Parsing costs time that grows with the square of the value's length (about 0.8 seconds at 512 characters), on every request, so the cap is low: browsers' User-Agents are 100 to 200 characters, though some apps' embedded browsers write longer ones, whose clients are then unknown.
+ * The length is checked before Yauaa runs; Yauaa's own maximum, set to this too, would report an over-long value's client as a hacker's, which mislabels a legitimate long User-Agent.
+ * Its nesting is bounded on its own, by [MAXIMUM_PARSED_USER_AGENT_NESTING_DEPTH].
  */
-const val MAXIMUM_PARSED_USER_AGENT_LENGTH = 512
+const val MAXIMUM_PARSED_USER_AGENT_LENGTH = 256
 
 /**
  * The deepest bracket nesting (`(`, `[` or `{` not yet closed, of any kind) a User-Agent the analyzer parses may reach; a deeper one isn't parsed, so its client is unknown.
@@ -34,7 +35,7 @@ private object YauaaClientInfoAnalyzer : Loggable(), ClientInfoAnalyzer {
         }
         val userAgent = analyzer.parse(userAgentValue)
         if (userAgent.hasSyntaxError()) {
-            logger.warn { "User agent has syntax error! Value is '$userAgentValue'" } // TODO throw here instead?
+            logger.warn { "User agent has syntax error! Value is ${userAgentValue.asLoggedText()}" } // TODO throw here instead?
         }
         return userAgent.adapted().data()
     }
@@ -103,4 +104,18 @@ private object YauaaClientInfoAnalyzer : Loggable(), ClientInfoAnalyzer {
             val isUnknown get() = confidence <= 0 || isDefaultValue
         }
     }
+}
+
+// The client's text as a log line shows it: quoted, with control and non-ASCII characters escaped, so it can't forge or split lines. Within the length cap, so it's short.
+// A local copy until core-domain's OutsideText (moving there on the Pulsar branch) can replace it.
+internal fun String.asLoggedText(): String = buildString {
+    append('\'')
+    for (character in this@asLoggedText) {
+        when {
+            character == '\'' || character == '\\' -> append('\\').append(character)
+            character.code in 0x20..0x7E -> append(character)
+            else -> append("\\u").append(character.code.toString(16).padStart(4, '0'))
+        }
+    }
+    append('\'')
 }

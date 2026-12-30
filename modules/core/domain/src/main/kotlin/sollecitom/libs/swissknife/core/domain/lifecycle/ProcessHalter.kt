@@ -101,7 +101,7 @@ internal class StandardProcessHalter(
     }
 
     // A deadline that can't start, as when the process is out of memory for a new thread, leaves no orderly exit to wait for: the process stops at once, through a path that allocates nothing.
-    // The last count is logged within the grace period's final FINAL_COUNT_LOG_WAIT, so the forced halt comes when the period ends, not after it, and never before it unless the deadline is interrupted, which forces the halt early rather than never.
+    // The last count is logged within the grace period's final FINAL_COUNT_LOG_WAIT, so the forced halt comes when the period ends, not after it, and never before it unless the deadline is interrupted: an interrupted sleep clears the thread's interrupted flag, then the last count is waited for at most FINAL_COUNT_LOG_WAIT and the halt forced at once, early rather than never.
     private fun startDeadline() {
 
         var started = false
@@ -125,7 +125,7 @@ internal class StandardProcessHalter(
         }
     }
 
-    // Logging can block for good (a full stdout pipe), so the last count is logged on a daemon thread of its own, waited for until the deadline at most: nothing before the forced halt can block longer than that.
+    // Logging can block for good (a full stdout pipe), so the last count is logged on a daemon thread of its own, waited for at most FINAL_COUNT_LOG_WAIT and never past the deadline: nothing before the forced halt can block longer than that.
     private fun logTheFinalCountBefore(deadline: TimeMark) {
 
         val count = state.countNotYetLogged() ?: return
@@ -137,7 +137,7 @@ internal class StandardProcessHalter(
                 logged.countDown()
             }
         }
-        val _ = logged.await(deadline.timeLeft().inWholeMilliseconds, MILLISECONDS)
+        val _ = logged.await(minOf(FINAL_COUNT_LOG_WAIT, deadline.timeLeft()).inWholeMilliseconds, MILLISECONDS)
     }
 
     private fun TimeMark.timeLeft(): Duration = (-elapsedNow()).coerceAtLeast(Duration.ZERO)

@@ -159,6 +159,24 @@ class ProcessHalterTests {
         assertThat(forcedStatus.get(5, SECONDS)).isEqualTo(1)
     }
 
+    // Interrupting the sleep clears the deadline thread's interrupted flag, so only the bounded wait keeps a blocked log from holding the halt for the rest of the grace period.
+    @Test
+    fun `an interrupted deadline forces the halt soon even when logging the last count blocks for good`() {
+
+        val deadline = CompletableFuture<Thread>()
+        val forcedStatus = CompletableFuture<Int>()
+        val loggingBlocked = CountDownLatch(1)
+        val halter = halter(forceHalt = { forcedStatus.complete(it) }, shutdownGracePeriod = 1.minutes, log = BlockingCountHaltLog(loggingBlocked), startThread = { name, isDaemon, body -> platformThread(name, isDaemon, body).also { if (name == ProcessHalter.DEADLINE_THREAD_NAME) deadline.complete(it) } })
+
+        halter.halt(IllegalStateException("Corrupted data"), CIRCUMSTANCES)
+        repeat(2) { halter.halt(NoClassDefFoundError("missing"), "serving GET /again") }
+        deadline.get(5, SECONDS).interrupt()
+        val status = forcedStatus.get(5, SECONDS)
+        loggingBlocked.countDown()
+
+        assertThat(status).isEqualTo(1)
+    }
+
     @Test
     fun `a halt during a shutdown starts the deadline and returns`() {
 
