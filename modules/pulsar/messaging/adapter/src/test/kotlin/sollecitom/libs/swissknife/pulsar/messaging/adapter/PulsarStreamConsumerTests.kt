@@ -297,7 +297,7 @@ class PulsarStreamConsumerTests : Generators by Generators.from() {
     }
 
     @Test
-    fun `starting a started consumer changes nothing: it subscribes once, and receives`() = test(timeout = 60.seconds) {
+    fun `starting a started consumer changes nothing, as it subscribes once and receives`() = test(timeout = 60.seconds) {
 
         val topic = newTopic()
         produce(topic, json(1))
