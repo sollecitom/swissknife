@@ -1,6 +1,7 @@
 package sollecitom.libs.swissknife.json.utils.checker
 
 import assertk.assertThat
+import assertk.assertions.isEqualTo
 import assertk.assertions.isNotNull
 import assertk.assertions.isNull
 import org.json.JSONObject
@@ -53,14 +54,10 @@ class BoundedRecursivePatternRuleTests {
         "an empty class" to ("^[]a]+$" to Refusal.EMPTY_CLASS),
         "a nested class" to ("^[a-z[0-9]]+$" to Refusal.NESTED_CLASS),
         "an intersection" to ("^[a-z&&b]+$" to Refusal.NESTED_CLASS),
-        "an unclosed class" to ("^[a-z+$" to Refusal.UNCLOSED_CLASS),
         "an unanchored pattern" to ("[a-z]+$" to Refusal.UNANCHORED),
         "a lazy quantifier" to ("^[a-z]+?$" to Refusal.QUANTIFIER_WITHOUT_ATOM),
         "a possessive quantifier" to ("^[a-z]*+$" to Refusal.QUANTIFIER_WITHOUT_ATOM),
         "a quantified anchor" to ("^*a$" to Refusal.QUANTIFIER_WITHOUT_ATOM),
-        "a bound with no minimum" to ("^a{,5}$" to Refusal.MALFORMED_BOUND),
-        "a bound whose maximum is below its minimum" to ("^a{5,2}$" to Refusal.MALFORMED_BOUND),
-        "an unclosed bound" to ("^a{5$" to Refusal.MALFORMED_BOUND),
         "a counted range over the maximum" to ("^[0-9]{1,${BoundedRecursivePatternRule.MAXIMUM_COUNTED_REPETITIONS + 1}}$" to Refusal.COUNTED_RANGE_OVER_MAXIMUM),
         "one more variable-width quantifier than the maximum" to ("^a?b*c+d{1,2}e{3,}$" to Refusal.TOO_MANY_VARIABLE_WIDTH_QUANTIFIERS),
         "optional characters in sequence" to ("^" + "a?".repeat(127) + "$" to Refusal.TOO_MANY_VARIABLE_WIDTH_QUANTIFIERS),
@@ -68,6 +65,25 @@ class BoundedRecursivePatternRuleTests {
         "one character longer than the maximum" to ("^" + "a".repeat(BoundedRecursivePatternRule.MAXIMUM_PATTERN_LENGTH) to Refusal.TOO_LONG),
         "a character outside the Basic Multilingual Plane" to ("^\uD83D\uDE00+$" to Refusal.OUTSIDE_THE_BASIC_MULTILINGUAL_PLANE),
         "an unbalanced bracket" to ("^a]$" to Refusal.UNRECOGNISED),
+    )
+
+    // Java can't compile these, so no schema can hold them; the reader refuses them all the same, rather than reading past them.
+    @ParameterizedTest
+    @MethodSource("patternsJavaCantCompile")
+    fun `a pattern Java can't compile is refused by the reader too`(case: TestArgument<Pair<String, Refusal>>) {
+
+        val (pattern, refusal) = case.value
+
+        val refused = BoundedRecursivePatternRule.run { pattern.refusalOrNull() }
+
+        assertThat(refused).isEqualTo(refusal)
+    }
+
+    private fun patternsJavaCantCompile() = parameterizedTestArguments(
+        "an unclosed class" to ("^[a-z+$" to Refusal.UNCLOSED_CLASS),
+        "a bound with no minimum" to ("^a{,5}$" to Refusal.MALFORMED_BOUND),
+        "a bound whose maximum is below its minimum" to ("^a{5,2}$" to Refusal.MALFORMED_BOUND),
+        "an unclosed bound" to ("^a{5$" to Refusal.MALFORMED_BOUND),
     )
 
     @ParameterizedTest

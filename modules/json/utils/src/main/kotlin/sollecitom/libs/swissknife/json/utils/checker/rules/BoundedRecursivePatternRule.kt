@@ -27,7 +27,7 @@ data object BoundedRecursivePatternRule : ComplianceRule<JsonSchema> {
     /** The longest pattern accepted, in characters. */
     const val MAXIMUM_PATTERN_LENGTH = 256
 
-    /** The highest upper bound a counted range (`{n,m}`) may have. */
+    /** The highest upper bound a counted range (`{n,m}` with `n < m`) may have; a fixed count (`{n}`) repeats in a loop, so any is accepted. */
     const val MAXIMUM_COUNTED_REPETITIONS = 100
 
     /** The most variable-width quantifiers (`*`, `+`, `?`, `{n,}`, and `{n,m}` with `n < m`) a pattern may have. */
@@ -99,8 +99,10 @@ data object BoundedRecursivePatternRule : ComplianceRule<JsonSchema> {
                 '{' -> {
                     if (!quantifiable) return Refusal.QUANTIFIER_WITHOUT_ATOM
                     val bound = boundAt(index) ?: return Refusal.MALFORMED_BOUND
-                    if (bound.maximum != null && bound.maximum > MAXIMUM_COUNTED_REPETITIONS) return Refusal.COUNTED_RANGE_OVER_MAXIMUM
-                    if (bound.isVariableWidth) variableWidthQuantifiers++
+                    if (bound.isVariableWidth) {
+                        if (bound.maximum != null && bound.maximum > MAXIMUM_COUNTED_REPETITIONS) return Refusal.COUNTED_RANGE_OVER_MAXIMUM
+                        variableWidthQuantifiers++
+                    }
                     quantifiable = false
                     index = bound.end + 1
                 }
