@@ -33,6 +33,14 @@ import kotlin.time.Duration.Companion.seconds
 @TestInstance(PER_CLASS)
 class SuspendRethrowingAfterTests {
 
+    // Records the cancellation the act throws, the very instance (under -ea, kotlinx hands each coroutine its own copy of a shared cancellation), and rethrows it.
+    private suspend fun rethrowingInto(thrown: MutableList<CancellationException>, act: suspend () -> Unit) = try {
+        act()
+    } catch (cancellation: CancellationException) {
+        thrown += cancellation
+        throw cancellation
+    }
+
     @Test
     fun `a block that returns`() = runTest {
 
@@ -121,14 +129,17 @@ class SuspendRethrowingAfterTests {
 
         val started = CompletableDeferred<Unit>()
         var cleanupFinished = false
+        val thrown = mutableListOf<CancellationException>()
         val completion = CompletableDeferred<Throwable?>()
         val caller = launch {
-            suspendRethrowingAfter(cleanUp = {
-                delay(1.seconds)
-                cleanupFinished = true
-            }) {
-                started.complete(Unit)
-                awaitCancellation()
+            rethrowingInto(thrown) {
+                suspendRethrowingAfter(cleanUp = {
+                    delay(1.seconds)
+                    cleanupFinished = true
+                }) {
+                    started.complete(Unit)
+                    awaitCancellation()
+                }
             }
         }
         caller.invokeOnCompletion { cause -> completion.complete(cause) }
@@ -136,7 +147,8 @@ class SuspendRethrowingAfterTests {
 
         caller.cancelAndJoin()
 
-        assertThat(completion.await()).isNotNull().all { isInstanceOf<CancellationException>(); prop("suppressed") { failure -> failure.suppressed.toList() }.isEmpty() }
+        assertThat(thrown).hasSize(1)
+        assertThat(thrown + completion.await()).each { it.isNotNull().all { isInstanceOf<CancellationException>(); prop("suppressed") { failure -> failure.suppressed.toList() }.isEmpty() } }
         assertThat(cleanupFinished).isFalse()
     }
 
@@ -178,13 +190,16 @@ class SuspendRethrowingAfterTests {
     fun `cleanups failing while their callers are cancelled through a shared parent leave the shared cancellation untouched`() = runTest {
 
         val started = CompletableDeferred<Unit>()
+        val thrown = mutableListOf<CancellationException>()
         val completions = mutableListOf<Throwable?>()
         val parent = launch {
             repeat(2) {
                 launch {
-                    suspendRethrowingAfter(cleanUp = { throw IllegalStateException("the rollback failed") }) {
-                        if (it == 1) started.complete(Unit)
-                        awaitCancellation()
+                    rethrowingInto(thrown) {
+                        suspendRethrowingAfter(cleanUp = { throw IllegalStateException("the rollback failed") }) {
+                            if (it == 1) started.complete(Unit)
+                            awaitCancellation()
+                        }
                     }
                 }.invokeOnCompletion { cause -> completions += cause }
             }
@@ -193,8 +208,8 @@ class SuspendRethrowingAfterTests {
 
         parent.cancelAndJoin()
 
-        assertThat(completions).hasSize(2)
-        assertThat(completions).each { it.isNotNull().all { isInstanceOf<CancellationException>(); prop("suppressed") { failure -> failure.suppressed.toList() }.isEmpty() } }
+        assertThat(thrown).hasSize(2)
+        assertThat(thrown + completions).each { it.isNotNull().all { isInstanceOf<CancellationException>(); prop("suppressed") { failure -> failure.suppressed.toList() }.isEmpty() } }
     }
 
     @Test
@@ -216,6 +231,37 @@ class SuspendRethrowingAfterTests {
         caller.cancelAndJoin()
 
         assertThat(outcome.await().exceptionOrNull()).isSameInstanceAs(outOfMemory)
+    }
+
+    @Test
+    fun `a cleanup failing with a fatal failure carried in a JDK wrapper`() = runTest {
+
+        val thrown = IllegalStateException("broken")
+        val outOfMemory = OutOfMemoryError("no memory left while rolling back, carried by a future")
+
+        assertFailure { suspendRethrowingAfter(cleanUp = { throw ExecutionException(outOfMemory) }) { throw thrown } }.isSameInstanceAs(outOfMemory)
+        assertThat(outOfMemory.suppressedExceptions).containsExactly(thrown)
+    }
+
+    @Test
+    fun `a cleanup failing fatally with a fatal failure that already carries a suppressed one`() = runTest {
+
+        val thrown = IllegalStateException("broken")
+        val shared = OutOfMemoryError("no memory left, shared by many callers").apply { addSuppressed(IllegalStateException("the first caller's failure")) }
+
+        assertFailure { suspendRethrowingAfter(cleanUp = { throw shared }) { throw thrown } }.isSameInstanceAs(shared)
+        assertThat(shared.suppressedExceptions).hasSize(1)
+    }
+
+    @Test
+    fun `what's thrown when a cleanup fails after the caller's own cancellation`() {
+
+        val cancellation = CancellationException("the caller was cancelled")
+
+        val thrown = failureAfterCleanUp(cancellation, IllegalStateException("the rollback failed"), callerCancelled = true)
+
+        assertThat(thrown).isSameInstanceAs(cancellation)
+        assertThat(cancellation.suppressedExceptions).isEmpty()
     }
 
     @Test

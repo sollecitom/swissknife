@@ -22,7 +22,8 @@ inline fun <RESULT> rethrowingAfter(crossinline cleanUp: (Throwable) -> Unit, bl
  * onto it, as the policy's other forms pass it on.
  *
  * What [cleanUp] throws never hides a fatal failure:
- * 1. a fatal failure of [cleanUp] is thrown instead, with the failure suppressed onto it, whatever [block] threw;
+ * 1. a fatal failure of [cleanUp] is thrown instead, with the failure suppressed onto it, whatever [block] threw. A fatal failure can be shared, so, as where the policy unwraps one,
+ *    only one failure is ever suppressed onto it, and only if it carries none yet; the runtime's own fatal failures take none at all, so with one of those the failure is lost;
  * 2. any other failure of [cleanUp] is suppressed onto the failure (never onto itself), except when that's the caller's own cancellation, which the caller's scope may share with other
  *    coroutines and reuse: then it's dropped, a consequence of the cancellation, as [suspendCatchingFailures] drops a failure the cancellation caused. A cancellation thrown while the
  *    caller is still active is the block's own, such as a timeout's, and keeps the cleanup's failure: losing a rollback's failure after a timeout costs more than the rare cancellation
@@ -48,7 +49,12 @@ suspend inline fun <RESULT> suspendRethrowingAfter(crossinline cleanUp: suspend 
 @PublishedApi
 internal fun failureAfterCleanUp(failure: Throwable, cleanUpFailure: Throwable?, callerCancelled: Boolean): Throwable = when {
     cleanUpFailure == null || cleanUpFailure === failure -> failure
-    cleanUpFailure.isFatal && !failure.isFatal -> cleanUpFailure.unwrappedIfCarryingAFatalFailure().also { fatal -> if (fatal !== failure) fatal.addSuppressed(failure) }
-    failure is CancellationException && callerCancelled && !cleanUpFailure.isFatal -> failure
+    cleanUpFailure.isFatal && !failure.isFatal -> cleanUpFailure.fatalFailure!!.also { fatal ->
+        // The block's failure says more than how the fatal failure travelled, so it's the one suppressed when only one can be.
+        fatal.addSuppressedIfItHasNone(failure)
+        if (cleanUpFailure !== fatal) fatal.addSuppressedIfItHasNone(cleanUpFailure)
+    }
+    failure is CancellationException && callerCancelled -> failure
+    failure.isFatal -> failure.also { it.addSuppressedIfItHasNone(cleanUpFailure) }
     else -> failure.also { it.addSuppressed(cleanUpFailure) }
 }

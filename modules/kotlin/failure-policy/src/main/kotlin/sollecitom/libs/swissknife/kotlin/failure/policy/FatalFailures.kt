@@ -57,9 +57,15 @@ internal fun Throwable.unwrappedIfCarryingAFatalFailure(): Throwable {
 private fun Throwable.suppressWrapperOnto(fatal: Throwable) {
 
     if (fatal === this) return
-    // Throwable's own suppression methods lock the throwable itself, so this check and add are atomic against callers unwrapping the same failure at once.
-    synchronized(fatal) {
-        if (fatal.suppressed.isEmpty()) fatal.addSuppressed(this)
+    fatal.addSuppressedIfItHasNone(this)
+}
+
+// Adds [other] to this failure's suppressed ones only if it has none yet, for a fatal failure, which can be shared: its suppressed list can't grow without bound.
+// Throwable's own suppression methods lock the throwable itself, so this check and add are atomic against callers adding to the same failure at once.
+internal fun Throwable.addSuppressedIfItHasNone(other: Throwable) {
+
+    synchronized(this) {
+        if (suppressed.isEmpty()) addSuppressed(other)
     }
 }
 
