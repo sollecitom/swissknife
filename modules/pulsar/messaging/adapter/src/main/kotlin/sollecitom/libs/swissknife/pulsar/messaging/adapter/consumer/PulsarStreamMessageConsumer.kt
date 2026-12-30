@@ -79,8 +79,9 @@ internal class PulsarStreamMessageConsumer<RAW, DECODED : Any, VALUE>(
 
     private val health = ConsumerHealth(consumerName = name.value, handOverLimit = options.consumerHandOverLimit)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO + CoroutineName("pulsar-consumer-${name.value}"))
-    // A message a receive() cancelled while taking it would lose becomes the one in flight, so the next receive() takes it. That happens only when a receive() is cancelled or
-    // the channel closes on stop or failure, and never while a message is in flight: receive() takes one from the channel only when none is, one caller at a time.
+    // A message a receive() cancelled while taking it would lose becomes the one in flight, so the next receive() takes it: receive() takes from the channel only when nothing
+    // is in flight. It also runs for the message a pump was sending when its scope is cancelled, and that can overwrite the slot; it happens only on stop or failure, after
+    // which no receive() resumes the slot.
     private val deliveries = Channel<Delivery>(Channel.RENDEZVOUS, onUndeliveredElement = { inFlight = it })
     private val lifecycle = Mutex()
     private val receiving = Mutex()
