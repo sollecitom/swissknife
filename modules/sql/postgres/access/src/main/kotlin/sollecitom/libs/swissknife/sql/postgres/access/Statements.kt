@@ -4,6 +4,7 @@ import java.sql.Connection
 import java.sql.PreparedStatement
 import java.sql.ResultSet
 import java.sql.Statement
+import sollecitom.libs.swissknife.kotlin.failure.policy.rethrowingAfter
 
 /** A statement in JDBC's form with each set of its values in parameter order, checked before anything is sent. */
 internal class SqlCall private constructor(val sql: String, val valueSets: List<List<Pair<String, Any?>>>, val returnsChangedRows: () -> Boolean) {
@@ -84,13 +85,10 @@ internal class Cursor private constructor(val statement: PreparedStatement, priv
         fun open(connection: Connection, statements: StatementRegistry, call: SqlCall, fetchSize: Int): Cursor {
 
             val statement = statements.register(connection.prepareStatement(call.sql))
-            try {
+            return rethrowingAfter(cleanUp = { statement.close() }) {
                 statement.fetchSize = fetchSize
                 call.bindTo(statement, call.valueSets.single())
-                return Cursor(statement, statement.executeQuery(), fetchSize)
-            } catch (failure: Throwable) {
-                statement.close()
-                throw failure
+                Cursor(statement, statement.executeQuery(), fetchSize)
             }
         }
     }
