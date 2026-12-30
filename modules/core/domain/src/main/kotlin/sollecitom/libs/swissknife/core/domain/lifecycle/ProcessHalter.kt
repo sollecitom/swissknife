@@ -37,9 +37,9 @@ interface ProcessHalter {
         /**
          * The process's halter with the default shutdown grace period. It shares [HaltingState.process] with every halter built by `fromEnvironment`, so it never acts as a second, independent halter: whichever of them halts first wins, and the rest record “already halting”.
          * That holds for these two only: a halter built on a fresh [HaltingState], as tests build them, is independent of it.
-         * Declared after the default and the range it reads, which would otherwise still be unset.
+         * Built on first use: building it checks its grace period against [acceptedShutdownGracePeriods], which an interface's companion can't read while it's still being initialised.
          */
-        val system: ProcessHalter = standard(state = HaltingState.process)
+        val system: ProcessHalter by lazy { standard(state = HaltingState.process) }
     }
 }
 

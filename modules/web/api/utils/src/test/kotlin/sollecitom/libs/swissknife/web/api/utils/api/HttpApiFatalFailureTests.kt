@@ -5,12 +5,14 @@ import assertk.assertions.containsExactly
 import assertk.assertions.isEmpty
 import assertk.assertions.isEqualTo
 import assertk.assertions.isInstanceOf
+import assertk.assertions.isNotNull
 import assertk.assertions.prop
 import assertk.assertions.single
 import kotlinx.coroutines.runBlocking
 import org.http4k.core.Body
 import org.http4k.core.Filter
 import org.http4k.core.Method
+import org.http4k.core.NoOp
 import org.http4k.core.Request
 import org.http4k.core.Response
 import org.http4k.core.Status
@@ -180,7 +182,7 @@ class HttpApiFatalFailureTests {
 
         val api = HttpApi(app = { Response(Status.OK) }, requestedPort = RequestedPort.randomAvailable, halter = RecordingProcessHalter())
 
-        assertThat(api.jettyHandler).isInstanceOf<FatalFailureHaltingHandler>()
+        assertThat(api.jettyHandler).isNotNull().isInstanceOf<FatalFailureHaltingHandler>()
     }
 
     private fun <RESULT> serving(halter: ProcessHalter, endpoints: Set<Endpoint>, requestFilter: Filter = Filter.NoOp, exchanges: HttpApi.() -> RESULT): RESULT {
