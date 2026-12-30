@@ -33,6 +33,14 @@ sealed interface ConfigurationProblem {
         override fun toString() = "'$setting' and '$otherName' set the same setting: set only '$setting'"
     }
 
+    /** One setting given twice within one [source], such as a file: by [key] and by [otherKey], as the source spells them, which are the same key when it's written twice. */
+    data class SetTwiceInSource(val source: String, val key: String, val otherKey: String) : ConfigurationProblem {
+        override fun toString() = when (key) {
+            otherKey -> "'$key' is set twice in '$source': set it once"
+            else -> "'$key' and '$otherKey' in '$source' set the same setting: set only one of them"
+        }
+    }
+
     /**
      * A [source] of configuration, such as a file, that can't be read as configuration, for one of a fixed set of [reason]s, at [position] when the problem has one.
      * It keeps nothing the source holds, not even a parser's message, which can quote the source's text, a secret included.
@@ -42,6 +50,7 @@ sealed interface ConfigurationProblem {
 
         /** Why a source can't be read, each one a fixed phrase. */
         enum class Reason(val description: String) {
+            NOT_FOUND("there's nothing there"),
             CANNOT_OPEN("it can't be opened or read"),
             NOT_YAML("it isn't valid YAML"),
             NOT_A_MAP("its top level isn't a map of settings"),

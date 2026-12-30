@@ -175,7 +175,17 @@ class YamlConfigurationTests {
 
             val attempt = catchingFailures { StandardEnvironment.fromYaml("server_port: 1\nserver:\n  port: 2\n".byteInputStream(), source = "collisions") }
 
-            assertThat(attempt).failedThrowing<ConfigurationRefused>().prop(ConfigurationRefused::problems).containsExactly(ConfigurationProblem.SetTwice(setting = "server_port", otherName = "server.port"))
+            assertThat(attempt).failedThrowing<ConfigurationRefused>().prop(ConfigurationRefused::problems).containsExactly(ConfigurationProblem.SetTwiceInSource(source = "collisions", key = "server_port", otherKey = "server.port"))
+            assertThat(attempt.exceptionOrNull()?.message).isEqualTo("'server_port' and 'server.port' in 'collisions' set the same setting: set only one of them")
+        }
+
+        @Test
+        fun `attempting to read one key written twice, once nested and once with dots`() {
+
+            val attempt = catchingFailures { StandardEnvironment.fromYaml("a.b: 1\na:\n  b: 2\n".byteInputStream(), source = "twice.yml") }
+
+            assertThat(attempt).failedThrowing<ConfigurationRefused>().prop(ConfigurationRefused::problems).containsExactly(ConfigurationProblem.SetTwiceInSource(source = "twice.yml", key = "a.b", otherKey = "a.b"))
+            assertThat(attempt.exceptionOrNull()?.message).isEqualTo("'a.b' is set twice in 'twice.yml': set it once")
         }
 
         @Test
@@ -233,7 +243,7 @@ class YamlConfigurationTests {
         }
 
         @Test
-        fun `attempting to read a missing file, a missing resource and a resource whose URL can't be opened`(@TempDir directory: Path) {
+        fun `attempting to read a missing file, a missing resource and a resource whose URL names nothing`(@TempDir directory: Path) {
 
             val missingFile = directory.resolve("missing.yml")
             val missingURL = directory.resolve("missing-too.yml").toUri().toString()
@@ -242,9 +252,27 @@ class YamlConfigurationTests {
             val resource = catchingFailures { StandardEnvironment.fromYamlResource("no-such-resource.yml") }
             val url = catchingFailures { StandardEnvironment.fromYamlResource(missingURL) }
 
-            assertThat(file).failedThrowing<ConfigurationRefused>().prop(ConfigurationRefused::problems).single().isEqualTo(UnreadableSource(source = missingFile.toString(), reason = Reason.CANNOT_OPEN))
-            assertThat(resource).failedThrowing<ConfigurationRefused>().prop(ConfigurationRefused::problems).single().isEqualTo(UnreadableSource(source = "no-such-resource.yml", reason = Reason.CANNOT_OPEN))
-            assertThat(url).failedThrowing<ConfigurationRefused>().prop(ConfigurationRefused::problems).single().isEqualTo(UnreadableSource(source = missingURL, reason = Reason.CANNOT_OPEN))
+            assertThat(file).failedThrowing<ConfigurationRefused>().prop(ConfigurationRefused::problems).single().isEqualTo(UnreadableSource(source = missingFile.toString(), reason = Reason.NOT_FOUND))
+            assertThat(resource).failedThrowing<ConfigurationRefused>().prop(ConfigurationRefused::problems).single().isEqualTo(UnreadableSource(source = "no-such-resource.yml", reason = Reason.NOT_FOUND))
+            assertThat(url).failedThrowing<ConfigurationRefused>().prop(ConfigurationRefused::problems).single().isEqualTo(UnreadableSource(source = missingURL, reason = Reason.NOT_FOUND))
+        }
+
+        @Test
+        fun `attempting to read a file that is there but can't be read, such as a directory`(@TempDir directory: Path) {
+
+            val attempt = catchingFailures { StandardEnvironment.fromYamlFile(directory) }
+
+            assertThat(attempt).failedThrowing<ConfigurationRefused>().prop(ConfigurationRefused::problems).single().isEqualTo(UnreadableSource(source = directory.toString(), reason = Reason.CANNOT_OPEN))
+        }
+
+        @Test
+        fun `attempting to read a document over the parser's limit of 3,145,728 code points`() {
+
+            val document = "a: ${"x".repeat(3_145_728)}\n"
+
+            val attempt = catchingFailures { StandardEnvironment.fromYaml(document.byteInputStream(), source = "large.yml") }
+
+            assertThat(attempt).failedThrowing<ConfigurationRefused>().prop(ConfigurationRefused::problems).single().isEqualTo(UnreadableSource(source = "large.yml", reason = Reason.TOO_LARGE))
         }
 
         @Test
