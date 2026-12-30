@@ -7,6 +7,8 @@ import assertk.assertions.isEqualTo
 import assertk.assertions.isFalse
 import assertk.assertions.isInstanceOf
 import assertk.assertions.isNotEqualTo
+import assertk.assertions.isSameInstanceAs
+import assertk.assertions.prop
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.TestInstance
 import org.junit.jupiter.api.TestInstance.Lifecycle.PER_CLASS
@@ -20,6 +22,7 @@ import java.util.concurrent.CompletableFuture
 import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit.SECONDS
+import java.util.concurrent.atomic.AtomicInteger
 import kotlin.concurrent.thread
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.microseconds
@@ -34,7 +37,7 @@ class ProcessHalterTests {
     @MethodSource("unacceptedShutdownGracePeriods")
     fun `attempting to create a process halter with a shutdown grace period it doesn't accept`(shutdownGracePeriod: TestArgument<Duration>) {
 
-        val attempt = catchingFailures { ProcessHalter(exit = {}, forceHalt = {}, shutdownGracePeriod = shutdownGracePeriod.value) }
+        val attempt = catchingFailures { ProcessHalter.standard(state = HaltingState(), exit = {}, forceHalt = {}, shutdownGracePeriod = shutdownGracePeriod.value) }
 
         assertThat(attempt).failedThrowing<IllegalArgumentException>()
     }
@@ -51,9 +54,9 @@ class ProcessHalterTests {
     fun `halting exits with a non-zero status`() {
 
         val exitStatus = CompletableFuture<Int>()
-        val halter = ProcessHalter(exit = { exitStatus.complete(it) }, forceHalt = {}, shutdownGracePeriod = 1.minutes)
+        val halter = ProcessHalter.standard(state = HaltingState(), exit = { exitStatus.complete(it) }, forceHalt = {}, shutdownGracePeriod = 1.minutes)
 
-        halter.halt(IllegalStateException("Corrupted data"))
+        halter.halt(IllegalStateException("Corrupted data"), CIRCUMSTANCES)
 
         assertThat(exitStatus.get(5, SECONDS)).isEqualTo(1)
     }
@@ -62,9 +65,9 @@ class ProcessHalterTests {
     fun `halting for a reason whose message can't be read`() {
 
         val exitStatus = CompletableFuture<Int>()
-        val halter = ProcessHalter(exit = { exitStatus.complete(it) }, forceHalt = {}, shutdownGracePeriod = 1.minutes)
+        val halter = ProcessHalter.standard(state = HaltingState(), exit = { exitStatus.complete(it) }, forceHalt = {}, shutdownGracePeriod = 1.minutes)
 
-        halter.halt(UnreadableMessage())
+        halter.halt(UnreadableMessage(), CIRCUMSTANCES)
 
         assertThat(exitStatus.get(5, SECONDS)).isEqualTo(1)
     }
@@ -73,9 +76,9 @@ class ProcessHalterTests {
     fun `halting exits from a thread other than the caller's`() {
 
         val exitingThread = CompletableFuture<Thread>()
-        val halter = ProcessHalter(exit = { exitingThread.complete(Thread.currentThread()) }, forceHalt = {}, shutdownGracePeriod = 1.minutes)
+        val halter = ProcessHalter.standard(state = HaltingState(), exit = { exitingThread.complete(Thread.currentThread()) }, forceHalt = {}, shutdownGracePeriod = 1.minutes)
 
-        halter.halt(IllegalStateException("Corrupted data"))
+        halter.halt(IllegalStateException("Corrupted data"), CIRCUMSTANCES)
 
         assertThat(exitingThread.get(5, SECONDS)).isNotEqualTo(Thread.currentThread())
     }
@@ -85,9 +88,9 @@ class ProcessHalterTests {
 
         val forcedStatus = CompletableFuture<Int>()
         val hungShutdown = CountDownLatch(1)
-        val halter = ProcessHalter(exit = { hungShutdown.await() }, forceHalt = { forcedStatus.complete(it) }, shutdownGracePeriod = 50.milliseconds)
+        val halter = ProcessHalter.standard(state = HaltingState(), exit = { hungShutdown.await() }, forceHalt = { forcedStatus.complete(it) }, shutdownGracePeriod = 50.milliseconds)
 
-        halter.halt(IllegalStateException("Corrupted data"))
+        halter.halt(IllegalStateException("Corrupted data"), CIRCUMSTANCES)
         val status = forcedStatus.get(5, SECONDS)
         hungShutdown.countDown()
 
@@ -99,9 +102,9 @@ class ProcessHalterTests {
 
         val forced = CompletableFuture<Int>()
         val exited = CompletableFuture<Int>()
-        val halter = ProcessHalter(exit = { exited.complete(it) }, forceHalt = { forced.complete(it) }, shutdownGracePeriod = 1.minutes)
+        val halter = ProcessHalter.standard(state = HaltingState(), exit = { exited.complete(it) }, forceHalt = { forced.complete(it) }, shutdownGracePeriod = 1.minutes)
 
-        halter.halt(IllegalStateException("Corrupted data"))
+        halter.halt(IllegalStateException("Corrupted data"), CIRCUMSTANCES)
         exited.get(5, SECONDS)
 
         assertThat(forced.isDone).isFalse()
@@ -112,9 +115,9 @@ class ProcessHalterTests {
 
         val exitStatus = CompletableFuture<Int>()
         val forcedStatus = CompletableFuture<Int>()
-        val halter = ProcessHalter(exit = { exitStatus.complete(it) }, forceHalt = { forcedStatus.complete(it) }, shutdownGracePeriod = 1.milliseconds, logHalt = { throw IllegalStateException("the log sink is broken") }, startThread = ::platformThread)
+        val halter = halter(exit = { exitStatus.complete(it) }, forceHalt = { forcedStatus.complete(it) }, shutdownGracePeriod = 1.milliseconds, log = FailingHaltLog)
 
-        val attempt = catchingFailures { halter.halt(IllegalStateException("Corrupted data")) }
+        val attempt = catchingFailures { halter.halt(IllegalStateException("Corrupted data"), CIRCUMSTANCES) }
 
         assertThat(attempt).failedThrowing<IllegalStateException>()
         assertThat(exitStatus.get(5, SECONDS)).isEqualTo(1)
@@ -125,20 +128,20 @@ class ProcessHalterTests {
     fun `the deadline starts before the reason is logged`() {
 
         val steps = ConcurrentLinkedQueue<String>()
-        val halter = ProcessHalter(exit = {}, forceHalt = {}, shutdownGracePeriod = 1.minutes, logHalt = { steps.add("log") }, startThread = { name, _, _ -> steps.add(name) })
+        val halter = halter(log = RecordingHaltLog(steps), startThread = { name, _, _ -> steps.add(name) })
 
-        halter.halt(IllegalStateException("Corrupted data"))
+        halter.halt(IllegalStateException("Corrupted data"), CIRCUMSTANCES)
 
-        assertThat(steps.toList()).containsExactly(ProcessHalter.DEADLINE_THREAD_NAME, "log", ProcessHalter.EXIT_THREAD_NAME)
+        assertThat(steps.toList()).containsExactly(ProcessHalter.DEADLINE_THREAD_NAME, "halting while $CIRCUMSTANCES", ProcessHalter.EXIT_THREAD_NAME)
     }
 
     @Test
     fun `halting when the deadline thread can't start`() {
 
         var forcedStatus: Int? = null
-        val halter = ProcessHalter(exit = {}, forceHalt = { forcedStatus = it }, shutdownGracePeriod = 1.minutes, logHalt = {}, startThread = { _, _, _ -> throw OutOfMemoryError("unable to create native thread") })
+        val halter = halter(forceHalt = { forcedStatus = it }, startThread = { _, _, _ -> throw OutOfMemoryError("unable to create native thread") })
 
-        assertFailure { halter.halt(IllegalStateException("Corrupted data")) }.isInstanceOf<OutOfMemoryError>()
+        assertFailure { halter.halt(IllegalStateException("Corrupted data"), CIRCUMSTANCES) }.isInstanceOf<OutOfMemoryError>()
         assertThat(forcedStatus).isEqualTo(1)
     }
 
@@ -147,18 +150,160 @@ class ProcessHalterTests {
 
         val deadline = CompletableFuture<Thread>()
         val forcedStatus = CompletableFuture<Int>()
-        val halter = ProcessHalter(exit = {}, forceHalt = { forcedStatus.complete(it) }, shutdownGracePeriod = 1.minutes, logHalt = {}, startThread = { name, isDaemon, body -> platformThread(name, isDaemon, body).also { if (name == ProcessHalter.DEADLINE_THREAD_NAME) deadline.complete(it) } })
+        val halter = halter(forceHalt = { forcedStatus.complete(it) }, startThread = { name, isDaemon, body -> platformThread(name, isDaemon, body).also { if (name == ProcessHalter.DEADLINE_THREAD_NAME) deadline.complete(it) } })
 
-        halter.halt(IllegalStateException("Corrupted data"))
+        halter.halt(IllegalStateException("Corrupted data"), CIRCUMSTANCES)
         deadline.get(5, SECONDS).interrupt()
 
         assertThat(forcedStatus.get(5, SECONDS)).isEqualTo(1)
     }
 
+    @Test
+    fun `a halt during a shutdown starts the deadline and returns`() {
+
+        val shutdownInProgress = CountDownLatch(1)
+        val startedThreads = ConcurrentLinkedQueue<String>()
+        val halter = halter(exit = { shutdownInProgress.await() }, startThread = { name, isDaemon, body -> startedThreads.add(name).also { platformThread(name, isDaemon, body) } })
+
+        halter.halt(IllegalStateException("Corrupted data"), CIRCUMSTANCES)
+        shutdownInProgress.countDown()
+
+        assertThat(startedThreads.toList()).containsExactly(ProcessHalter.DEADLINE_THREAD_NAME, ProcessHalter.EXIT_THREAD_NAME)
+    }
+
+    @Test
+    fun `fatal failures at once give one halt`() {
+
+        val exits = AtomicInteger(0)
+        val deadlines = AtomicInteger(0)
+        val halter = halter(exit = { exits.incrementAndGet() }, startThread = { name, _, body -> if (name == ProcessHalter.DEADLINE_THREAD_NAME) deadlines.incrementAndGet() else body() })
+        val start = CountDownLatch(1)
+
+        val callers = (1..16).map { platformThread("caller-$it", isDaemon = false) { start.await(); halter.halt(IllegalStateException("Corrupted data"), CIRCUMSTANCES) } }
+        start.countDown()
+        callers.forEach { it.join(5_000) }
+
+        assertThat(exits.get()).isEqualTo(1)
+        assertThat(deadlines.get()).isEqualTo(1)
+    }
+
+    @Test
+    fun `later fatal failures are logged in full once per class, and the rest counted at each power of ten`() {
+
+        val lines = ConcurrentLinkedQueue<String>()
+        val halter = halter(log = RecordingHaltLog(lines), startThread = { _, _, _ -> })
+
+        halter.halt(IllegalStateException("Corrupted data"), CIRCUMSTANCES)
+        halter.halt(NoClassDefFoundError("missing"), "serving GET /first")
+        halter.halt(StackOverflowError("too deep"), "serving GET /second")
+        repeat(10) { halter.halt(NoClassDefFoundError("missing"), "serving GET /again") }
+        repeat(5) { halter.halt(StackOverflowError("too deep"), "serving GET /again") }
+
+        assertThat(lines.toList()).containsExactly(
+            "halting while $CIRCUMSTANCES",
+            "already halting: NoClassDefFoundError while serving GET /first",
+            "already halting: StackOverflowError while serving GET /second",
+            "already halting: 10 more",
+        )
+    }
+
+    @Test
+    fun `the count of later fatal failures not logged yet is logged just before the forced halt`() {
+
+        val lines = ConcurrentLinkedQueue<String>()
+        val forced = CompletableFuture<Unit>()
+        val hungShutdown = CountDownLatch(1)
+        val halter = halter(exit = { hungShutdown.await() }, forceHalt = { lines.add("forced"); forced.complete(Unit) }, shutdownGracePeriod = 1.seconds, log = RecordingHaltLog(lines))
+
+        halter.halt(IllegalStateException("Corrupted data"), CIRCUMSTANCES)
+        repeat(4) { halter.halt(NoClassDefFoundError("missing"), "serving GET /again") }
+        forced.get(5, SECONDS)
+        hungShutdown.countDown()
+
+        assertThat(lines.toList()).containsExactly(
+            "halting while $CIRCUMSTANCES",
+            "already halting: NoClassDefFoundError while serving GET /again",
+            "already halting: 3 more",
+            "forced",
+        )
+    }
+
+    @Test
+    fun `halters built on one state act once between them`() {
+
+        val exits = AtomicInteger(0)
+        val lines = ConcurrentLinkedQueue<String>()
+        val state = HaltingState()
+        val first = halter(state = state, exit = { exits.incrementAndGet() }, log = RecordingHaltLog(lines), startThread = ::runningOnlyTheExit)
+        val second = halter(state = state, exit = { exits.incrementAndGet() }, log = RecordingHaltLog(lines), startThread = ::runningOnlyTheExit)
+
+        first.halt(IllegalStateException("Corrupted data"), CIRCUMSTANCES)
+        second.halt(NoClassDefFoundError("missing"), "serving GET /second")
+
+        assertThat(exits.get()).isEqualTo(1)
+        assertThat(lines.toList()).containsExactly("halting while $CIRCUMSTANCES", "already halting: NoClassDefFoundError while serving GET /second")
+    }
+
+    // Allowed because it only reads which state the system halter holds: no test may change the process's halting state or halt through it.
+    @Test
+    fun `the system halter uses the process's halting state`() {
+
+        assertThat(ProcessHalter.system).isInstanceOf<StandardProcessHalter>().prop(StandardProcessHalter::state).isSameInstanceAs(HaltingState.process)
+    }
+
+    // A halter on a fresh state whose deadline never runs, unless a test says otherwise: a real deadline would call forceHalt once the grace period ends.
+    private fun halter(
+        state: HaltingState = HaltingState(),
+        exit: (Int) -> Unit = {},
+        forceHalt: (Int) -> Unit = {},
+        shutdownGracePeriod: Duration = 1.minutes,
+        log: HaltLog = RecordingHaltLog(ConcurrentLinkedQueue()),
+        startThread: (String, Boolean, () -> Unit) -> Unit = ::platformThreadIgnoringItsHandle
+    ) = StandardProcessHalter(state, exit, forceHalt, shutdownGracePeriod, log, startThread)
+
+    // Runs the orderly exit on the caller's thread and never starts the deadline, so a test sees every exit by the time halt returns.
+    private fun runningOnlyTheExit(name: String, @Suppress("unused") isDaemon: Boolean, body: () -> Unit) {
+
+        if (name == ProcessHalter.EXIT_THREAD_NAME) body()
+    }
+
     private fun platformThread(name: String, isDaemon: Boolean, body: () -> Unit): Thread = thread(name = name, isDaemon = isDaemon, block = body)
+
+    private fun platformThreadIgnoringItsHandle(name: String, isDaemon: Boolean, body: () -> Unit) {
+
+        val _ = platformThread(name, isDaemon, body)
+    }
+
+    private class RecordingHaltLog(private val lines: ConcurrentLinkedQueue<String>) : HaltLog {
+
+        override fun halting(reason: Throwable, circumstances: String) {
+            lines.add("halting while $circumstances")
+        }
+
+        override fun alreadyHalting(reason: Throwable, circumstances: String) {
+            lines.add("already halting: ${reason.javaClass.simpleName} while $circumstances")
+        }
+
+        override fun alreadyHaltingCount(count: Long) {
+            lines.add("already halting: $count more")
+        }
+    }
+
+    private object FailingHaltLog : HaltLog {
+
+        override fun halting(reason: Throwable, circumstances: String) = throw IllegalStateException("the log sink is broken")
+
+        override fun alreadyHalting(reason: Throwable, circumstances: String) = throw IllegalStateException("the log sink is broken")
+
+        override fun alreadyHaltingCount(count: Long) = throw IllegalStateException("the log sink is broken")
+    }
 
     private class UnreadableMessage : RuntimeException() {
 
         override val message: String get() = error("can't read the message")
+    }
+
+    private companion object {
+        const val CIRCUMSTANCES = "processing an event"
     }
 }

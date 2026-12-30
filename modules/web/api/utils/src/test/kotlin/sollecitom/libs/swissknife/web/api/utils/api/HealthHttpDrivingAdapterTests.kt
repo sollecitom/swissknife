@@ -1,5 +1,6 @@
 package sollecitom.libs.swissknife.web.api.utils.api
 
+import sollecitom.libs.swissknife.core.test.utils.lifecycle.RecordingProcessHalter
 import sollecitom.libs.swissknife.kotlin.failure.policy.catchingFailures
 import assertk.assertThat
 import assertk.assertions.containsExactly
@@ -79,7 +80,7 @@ class HealthHttpDrivingAdapterTests {
 
         val environment = Environment.from(EnvironmentKey.healthPort.name to RANDOM_PORT, EnvironmentKey.healthReadinessTimeout.name to READINESS_TIMEOUT.toString())
         val checks = (1..UNANSWERING_CHECKS).map { index -> readinessAware(Name("dependency $index")) { awaitCancellation() } }.toSet()
-        val adapter = HealthHttpDrivingAdapter.create(environment = environment, meterRegistry = PrometheusMeterRegistry(PrometheusConfig.DEFAULT), checks = checks)
+        val adapter = HealthHttpDrivingAdapter.create(environment = environment, meterRegistry = PrometheusMeterRegistry(PrometheusConfig.DEFAULT), halter = RecordingProcessHalter(), checks = checks)
         adapter.start()
 
         try {
@@ -102,7 +103,7 @@ class HealthHttpDrivingAdapterTests {
             unblock.await()
             ReadinessCheckResult.Passed
         }
-        val adapter = HealthHttpDrivingAdapter.create(environment = environmentWithReadinessTimeout(READINESS_TIMEOUT), meterRegistry = PrometheusMeterRegistry(PrometheusConfig.DEFAULT), checks = setOf(blocked))
+        val adapter = HealthHttpDrivingAdapter.create(environment = environmentWithReadinessTimeout(READINESS_TIMEOUT), meterRegistry = PrometheusMeterRegistry(PrometheusConfig.DEFAULT), halter = RecordingProcessHalter(), checks = setOf(blocked))
         adapter.start()
 
         try {
@@ -130,7 +131,7 @@ class HealthHttpDrivingAdapterTests {
                 cancelled.complete(Unit)
             }
         }
-        val adapter = HealthHttpDrivingAdapter.create(environment = environmentWithReadinessTimeout(LONG_READINESS_TIMEOUT), meterRegistry = PrometheusMeterRegistry(PrometheusConfig.DEFAULT), checks = setOf(waiting))
+        val adapter = HealthHttpDrivingAdapter.create(environment = environmentWithReadinessTimeout(LONG_READINESS_TIMEOUT), meterRegistry = PrometheusMeterRegistry(PrometheusConfig.DEFAULT), halter = RecordingProcessHalter(), checks = setOf(waiting))
         adapter.start()
         val request = async(Dispatchers.IO) { JavaHttpClient()(Request(GET, "http://localhost:${adapter.port.value}/readiness")) }
         started.await()

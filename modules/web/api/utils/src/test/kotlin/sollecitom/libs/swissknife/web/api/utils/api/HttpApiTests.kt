@@ -2,6 +2,7 @@ package sollecitom.libs.swissknife.web.api.utils.api
 
 import sollecitom.libs.swissknife.kotlin.failure.policy.catchingFailures
 import assertk.assertThat
+import assertk.assertions.contains
 import assertk.assertions.containsExactly
 import assertk.assertions.doesNotContain
 import assertk.assertions.isNull
@@ -41,6 +42,7 @@ import org.http4k.core.Response
 import org.http4k.core.Status
 import org.http4k.routing.bind
 import org.junit.jupiter.api.AfterAll
+import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeAll
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Nested
@@ -48,6 +50,7 @@ import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.TestInstance
 import org.junit.jupiter.api.TestInstance.Lifecycle.PER_CLASS
 import sollecitom.libs.swissknife.core.domain.networking.RequestedPort
+import sollecitom.libs.swissknife.core.test.utils.lifecycle.RecordingProcessHalter
 import sollecitom.libs.swissknife.test.utils.assertions.failedThrowing
 import sollecitom.libs.swissknife.test.utils.execution.utils.test
 import sollecitom.libs.swissknife.web.api.domain.endpoint.Endpoint
@@ -64,7 +67,7 @@ class HttpApiTests {
     @Test
     fun `listening on a random port`() = test {
 
-        val api = HttpApi(app = { Response(Status.OK) }, requestedPort = RequestedPort.randomAvailable)
+        val api = HttpApi(app = { Response(Status.OK) }, requestedPort = RequestedPort.randomAvailable, halter = RecordingProcessHalter())
 
         api.start()
         val sharesItsAddress = try {
@@ -79,7 +82,7 @@ class HttpApiTests {
     @Test
     fun `listening on a specified port`() = test {
 
-        val api = HttpApi(app = { Response(Status.OK) }, requestedPort = RequestedPort(freePort()))
+        val api = HttpApi(app = { Response(Status.OK) }, requestedPort = RequestedPort(freePort()), halter = RecordingProcessHalter())
 
         api.start()
         val sharesItsAddress = try {
@@ -94,7 +97,7 @@ class HttpApiTests {
     @Test
     fun `reading the listening channel of a server not started`() {
 
-        val api = HttpApi(app = { Response(Status.OK) }, requestedPort = RequestedPort.randomAvailable)
+        val api = HttpApi(app = { Response(Status.OK) }, requestedPort = RequestedPort.randomAvailable, halter = RecordingProcessHalter())
 
         val attempt = catchingFailures { api.listeningChannel }
 
@@ -109,13 +112,17 @@ class HttpApiTests {
         private val receivedBodies = ConcurrentLinkedQueue<ByteArray>()
         private val bodiesSeenByFilter = ConcurrentLinkedQueue<ByteArray>()
         private val statusesSeenByResponseFilter = ConcurrentLinkedQueue<Status>()
-        private val api = HttpApi(endpoints = setOf(BodyRecordingEndpoint(receivedBodies)), requestedPort = RequestedPort.randomAvailable, maximumRequestBodySize = maximumSize, requestFilter = ServerFilters.catchAndLogErrors.then(BodyRecordingFilter(bodiesSeenByFilter)), responseFilter = StatusRecordingFilter(statusesSeenByResponseFilter))
+        private val halter = RecordingProcessHalter()
+        private val api = HttpApi(endpoints = setOf(BodyRecordingEndpoint(receivedBodies)), requestedPort = RequestedPort.randomAvailable, maximumRequestBodySize = maximumSize, halter = halter, requestFilter = ServerFilters.catchAndLogErrors.then(BodyRecordingFilter(bodiesSeenByFilter)), responseFilter = StatusRecordingFilter(statusesSeenByResponseFilter))
 
         @BeforeAll
         fun startServer() = runBlocking { api.start() }
 
         @AfterAll
         fun stopServer() = runBlocking { api.stop() }
+
+        @AfterEach
+        fun nothingHalted() = halter.assertNoHalts()
 
         @BeforeEach
         fun forgetReceivedBodies() {
@@ -220,7 +227,8 @@ class HttpApiTests {
     @TestInstance(PER_CLASS)
     inner class AnswersJettyGivesItself {
 
-        private val api = HttpApi(endpoints = setOf(FatallyFailingEndpoint, OkEndpoint), requestedPort = RequestedPort.randomAvailable, maximumRequestBodySize = 1024, requestFilter = ServerFilters.catchAndLogErrors)
+        private val halter = RecordingProcessHalter()
+        private val api = HttpApi(endpoints = setOf(FatallyFailingEndpoint, OkEndpoint), requestedPort = RequestedPort.randomAvailable, maximumRequestBodySize = 1024, halter = halter, requestFilter = ServerFilters.catchAndLogErrors)
 
         @BeforeAll
         fun startServer() = runBlocking { api.start() }
@@ -240,6 +248,7 @@ class HttpApiTests {
             assertThat(response.text).doesNotContain("NoClassDefFoundError")
             assertThat(response.text.lowercase()).doesNotContain("jetty")
             assertThat(response.header("Server")).isNull()
+            assertThat(halter.halts.map { it.circumstances }).contains("serving GET ${FatallyFailingEndpoint.PATH}")
         }
 
         @Test
@@ -305,7 +314,7 @@ class HttpApiTests {
     @MethodSource("unacceptedRequestBodySizes")
     fun `attempting to create a server with a request body size limit it doesn't accept`(size: TestArgument<Long>) {
 
-        val attempt = catchingFailures { HttpApi(endpoints = emptySet(), requestedPort = RequestedPort.randomAvailable, maximumRequestBodySize = size.value) }
+        val attempt = catchingFailures { HttpApi(endpoints = emptySet(), requestedPort = RequestedPort.randomAvailable, maximumRequestBodySize = size.value, halter = RecordingProcessHalter()) }
 
         assertThat(attempt).failedThrowing<IllegalArgumentException>()
     }

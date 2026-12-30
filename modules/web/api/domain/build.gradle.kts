@@ -8,4 +8,5 @@ dependencies {
     api(platform(libs.http4k.bom))
 
     testImplementation(projects.testUtils)
+    testImplementation(projects.kotlinFailurePolicy)
 }

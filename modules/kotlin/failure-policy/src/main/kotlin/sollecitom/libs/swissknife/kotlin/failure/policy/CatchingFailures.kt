@@ -8,7 +8,7 @@ import kotlinx.coroutines.ensureActive
 /**
  * The failure policy for code that runs on a thread of its own: runs [block] and returns what it returned, or the failure it threw.
  *
- * It passes on what no caller can handle by rethrowing it: the runtime's own fatal failures ([VirtualMachineError], such as running out of memory, and [LinkageError]).
+ * It passes on what no caller can handle by rethrowing it: the runtime's own fatal failures ([VirtualMachineError], such as running out of memory, and [LinkageError]), and a JDK transport wrapper carrying one, as [isFatal] says.
  * An [InterruptedException] is returned as a failure with the thread's interrupt flag set again, so the code above still sees the interruption.
  * A [java.util.concurrent.CancellationException] is returned as a failure: in blocking code it means a task the block waited on was cancelled, which the caller can handle like any other failure.
  * Unlike a hand-written catch-all that rethrows every [Error], it returns an [AssertionError] or a [NotImplementedError] as a failure.

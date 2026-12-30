@@ -4,6 +4,8 @@ import sollecitom.libs.swissknife.kotlin.failure.policy.catchingFailures
 import assertk.assertThat
 import assertk.assertions.containsExactly
 import assertk.assertions.isEqualTo
+import assertk.assertions.isInstanceOf
+import assertk.assertions.isSameInstanceAs
 import assertk.assertions.prop
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.TestInstance
@@ -13,7 +15,9 @@ import sollecitom.libs.swissknife.configuration.domain.ConfigurationRefused
 import sollecitom.libs.swissknife.configuration.domain.Environment
 import sollecitom.libs.swissknife.configuration.domain.EnvironmentKey
 import sollecitom.libs.swissknife.configuration.domain.durationsInWholeMilliseconds
+import sollecitom.libs.swissknife.core.domain.lifecycle.HaltingState
 import sollecitom.libs.swissknife.core.domain.lifecycle.ProcessHalter
+import sollecitom.libs.swissknife.core.domain.lifecycle.StandardProcessHalter
 import sollecitom.libs.swissknife.test.utils.assertions.failedThrowing
 import kotlin.time.Duration.Companion.seconds
 
@@ -66,6 +70,15 @@ class ProcessHalterFromEnvironmentTests {
         val attempt = catchingFailures { ProcessHalter.fromEnvironment(environment) }
 
         assertThat(attempt).failedThrowing<ConfigurationRefused>().prop(ConfigurationRefused::problems).containsExactly(OutOfRange(setting = EnvironmentKey.shutdownGracePeriod.name, value = "Infinity", accepts = ACCEPTED_PERIODS))
+    }
+
+    // Allowed because it only reads which state the halter holds: no test may change the process's halting state or halt through it.
+    @Test
+    fun `a process halter from the environment uses the process's halting state`() {
+
+        val halter = ProcessHalter.fromEnvironment(Environment.EMPTY)
+
+        assertThat(halter).isInstanceOf<StandardProcessHalter>().prop(StandardProcessHalter::state).isSameInstanceAs(HaltingState.process)
     }
 
     private companion object {

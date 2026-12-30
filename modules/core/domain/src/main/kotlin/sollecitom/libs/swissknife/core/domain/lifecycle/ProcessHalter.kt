@@ -8,62 +8,22 @@ import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 
-/** Halts the process on a fatal failure: it starts an orderly exit, and forces the process to stop if that exit hasn't finished within [shutdownGracePeriod], which must be within [acceptedShutdownGracePeriods] so the forced stop always comes, and after the orderly exit had its chance. */
-class ProcessHalter internal constructor(
-    private val exit: (status: Int) -> Unit,
-    private val forceHalt: (status: Int) -> Unit,
-    private val shutdownGracePeriod: Duration,
-    private val logHalt: (reason: Throwable) -> Unit,
-    private val startThread: (name: String, isDaemon: Boolean, body: () -> Unit) -> Unit
-) {
+/**
+ * Halts the process on a fatal failure. A process has one halter, which every processor and every HTTP server it runs is given, so the first halt wins.
+ * Build one with [fromEnvironment][ProcessHalter.Companion] in a service's starter, or use [system]; a test passes an implementation of its own that records the halts, so it can never exit the test JVM.
+ */
+interface ProcessHalter {
 
-    constructor(exit: (status: Int) -> Unit = ::exitProcess, forceHalt: (status: Int) -> Unit = Runtime.getRuntime()::halt, shutdownGracePeriod: Duration = defaultShutdownGracePeriod) : this(exit, forceHalt, shutdownGracePeriod, logHalt = ::logHalting, startThread = ::startPlatformThread)
-
-    init {
-        require(shutdownGracePeriod in acceptedShutdownGracePeriods) { "the shutdown grace period must be at least ${acceptedShutdownGracePeriods.start} and at most ${acceptedShutdownGracePeriods.endInclusive} but was $shutdownGracePeriod" }
-    }
-
-    // The deadline starts before anything else, and the orderly exit even if logging the reason fails, so the halt is certain.
-    fun halt(reason: Throwable) {
-
-        startDeadline()
-        try {
-            logHalt(reason)
-        } finally {
-            startThread(EXIT_THREAD_NAME, false) { exit(HALTED_STATUS) }
-        }
-    }
-
-    // A deadline that can't start, as when the process is out of memory for a new thread, leaves no orderly exit to wait for: the process stops at once, through a path that allocates nothing.
-    // An interrupted deadline forces the halt early rather than never.
-    private fun startDeadline() {
-
-        var started = false
-        try {
-            startThread(DEADLINE_THREAD_NAME, true) {
-                try {
-                    Thread.sleep(shutdownGracePeriod.inWholeMilliseconds)
-                } finally {
-                    forceHalt(HALTED_STATUS)
-                }
-            }
-            started = true
-        } finally {
-            if (!started) forceHalt(HALTED_STATUS)
-        }
-    }
+    /**
+     * Halts the process because of [reason], a failure that happened while the process was doing what [circumstances] describes, such as `serving GET /v1/things`.
+     * It returns at once: the orderly exit and the deadline that forces the process to stop run on threads of their own.
+     */
+    fun halt(reason: Throwable, circumstances: String)
 
     companion object : Loggable() {
         const val HALTED_STATUS = 1
         internal const val DEADLINE_THREAD_NAME = "process-halter-deadline"
         internal const val EXIT_THREAD_NAME = "process-halter"
-
-        private fun logHalting(reason: Throwable) = logger.error(error = reason) { "Halting the process: ${reason.description()}" }
-
-        private fun startPlatformThread(name: String, isDaemon: Boolean, body: () -> Unit) {
-
-            val _ = thread(name = name, isDaemon = isDaemon, block = body)
-        }
 
         /** How long a halted process waits for an orderly exit before it's forced to stop, unless configured otherwise. */
         val defaultShutdownGracePeriod = 30.seconds
@@ -74,7 +34,109 @@ class ProcessHalter internal constructor(
          */
         val acceptedShutdownGracePeriods: ClosedRange<Duration> = 1.milliseconds..Int.MAX_VALUE.milliseconds
 
-        // Declared after the default and the range it reads, which would otherwise still be unset.
-        val system = ProcessHalter()
+        /**
+         * The process's halter with the default shutdown grace period. It shares [HaltingState.process] with every halter built by `fromEnvironment`, so it never acts as a second, independent halter: whichever of them halts first wins, and the rest record “already halting”.
+         * That holds for these two only: a halter built on a fresh [HaltingState], as tests build them, is independent of it.
+         * Declared after the default and the range it reads, which would otherwise still be unset.
+         */
+        val system: ProcessHalter = standard(state = HaltingState.process)
     }
+}
+
+/**
+ * The standard process halter, sharing [state] with every halter built on it: the first halt starts an orderly exit, and forces the process to stop if that exit hasn't finished within [shutdownGracePeriod], which must be within [ProcessHalter.acceptedShutdownGracePeriods] so the forced stop always comes, and after the orderly exit had its chance.
+ * A service's halters use [HaltingState.process], through `fromEnvironment` or [ProcessHalter.system]; a test passes a fresh [HaltingState] and recording [exit] and [forceHalt], and never the process's state.
+ */
+fun ProcessHalter.Companion.standard(state: HaltingState, exit: (status: Int) -> Unit = ::exitProcess, forceHalt: (status: Int) -> Unit = Runtime.getRuntime()::halt, shutdownGracePeriod: Duration = defaultShutdownGracePeriod): ProcessHalter = StandardProcessHalter(state, exit, forceHalt, shutdownGracePeriod, log = HaltLog.standard, startThread = ::startPlatformThread)
+
+/**
+ * The standard process halter, built by [ProcessHalter.Companion.standard].
+ * Only the first [halt] on its [state] acts. Each later one is recorded as “already halting”: the first of each failure class in full, the rest counted, with the count logged as it crosses each power of ten and once more just before the forced halt.
+ * A shutdown already under way needs nothing special: the JVM's exit then parks the exit thread, and the JVM halts after its hooks, with the shutdown's own status, while the deadline still bounds a shutdown that gets stuck.
+ */
+class StandardProcessHalter internal constructor(
+    val state: HaltingState,
+    private val exit: (status: Int) -> Unit,
+    private val forceHalt: (status: Int) -> Unit,
+    private val shutdownGracePeriod: Duration,
+    private val log: HaltLog,
+    private val startThread: (name: String, isDaemon: Boolean, body: () -> Unit) -> Unit
+) : ProcessHalter {
+
+    init {
+        require(shutdownGracePeriod in ProcessHalter.acceptedShutdownGracePeriods) { "the shutdown grace period must be at least ${ProcessHalter.acceptedShutdownGracePeriods.start} and at most ${ProcessHalter.acceptedShutdownGracePeriods.endInclusive} but was $shutdownGracePeriod" }
+    }
+
+    // The deadline starts before anything else, and the orderly exit even if logging the reason fails, so the halt is certain.
+    override fun halt(reason: Throwable, circumstances: String) {
+
+        if (!state.claimTheHalt()) {
+            recordLater(reason, circumstances)
+            return
+        }
+        startDeadline()
+        try {
+            log.halting(reason, circumstances)
+        } finally {
+            startThread(ProcessHalter.EXIT_THREAD_NAME, false) { exit(ProcessHalter.HALTED_STATUS) }
+        }
+    }
+
+    private fun recordLater(reason: Throwable, circumstances: String) {
+
+        when (val record = state.recordLater(reason)) {
+            HaltingState.LaterFailure.FirstOfItsClass -> log.alreadyHalting(reason, circumstances)
+            is HaltingState.LaterFailure.Counted -> if (record.isReportable) log.alreadyHaltingCount(record.count)
+        }
+    }
+
+    // A deadline that can't start, as when the process is out of memory for a new thread, leaves no orderly exit to wait for: the process stops at once, through a path that allocates nothing.
+    // An interrupted deadline forces the halt early rather than never. The last count of later failures is logged just before the forced halt, which comes whatever that logging does.
+    private fun startDeadline() {
+
+        var started = false
+        try {
+            startThread(ProcessHalter.DEADLINE_THREAD_NAME, true) {
+                try {
+                    Thread.sleep(shutdownGracePeriod.inWholeMilliseconds)
+                } finally {
+                    try {
+                        state.countNotYetLogged()?.let(log::alreadyHaltingCount)
+                    } finally {
+                        forceHalt(ProcessHalter.HALTED_STATUS)
+                    }
+                }
+            }
+            started = true
+        } finally {
+            if (!started) forceHalt(ProcessHalter.HALTED_STATUS)
+        }
+    }
+}
+
+/** What a halter logs: the halt, the first later failure of each class in full, and the count of the rest. */
+internal interface HaltLog {
+
+    fun halting(reason: Throwable, circumstances: String)
+
+    fun alreadyHalting(reason: Throwable, circumstances: String)
+
+    fun alreadyHaltingCount(count: Long)
+
+    companion object {
+
+        val standard: HaltLog = object : HaltLog {
+
+            override fun halting(reason: Throwable, circumstances: String) = ProcessHalter.logger.error(error = reason) { "Halting the process after a fatal failure while $circumstances: ${reason.description()}" }
+
+            override fun alreadyHalting(reason: Throwable, circumstances: String) = ProcessHalter.logger.error(error = reason) { "Already halting; another fatal failure while $circumstances: ${reason.description()}" }
+
+            override fun alreadyHaltingCount(count: Long) = ProcessHalter.logger.error { "Already halting; $count more fatal failures since, each of a class already logged" }
+        }
+    }
+}
+
+private fun startPlatformThread(name: String, isDaemon: Boolean, body: () -> Unit) {
+
+    val _ = thread(name = name, isDaemon = isDaemon, block = body)
 }

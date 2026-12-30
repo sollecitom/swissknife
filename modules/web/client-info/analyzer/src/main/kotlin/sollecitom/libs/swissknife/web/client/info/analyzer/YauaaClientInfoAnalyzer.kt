@@ -9,9 +9,15 @@ import nl.basjes.parse.useragent.UserAgentAnalyzer
 
 val ClientInfoAnalyzer.Companion.instance: ClientInfoAnalyzer get() = YauaaClientInfoAnalyzer
 
+/**
+ * The longest User-Agent the analyzer parses; a longer one isn't parsed.
+ * Yauaa's parser recurses with the value's nesting, and a stack overflow while serving a request halts the process, so the cap is set here, pinned by a test, rather than left to the library's default (2,048 in Yauaa 8.4.0).
+ */
+const val MAXIMUM_PARSED_USER_AGENT_LENGTH = 2_048
+
 private object YauaaClientInfoAnalyzer : Loggable(), ClientInfoAnalyzer {
 
-    private val analyzer = UserAgentAnalyzer.newBuilder().hideMatcherLoadStats().withAllFields().build()
+    private val analyzer = UserAgentAnalyzer.newBuilder().hideMatcherLoadStats().withAllFields().withUserAgentMaxLength(MAXIMUM_PARSED_USER_AGENT_LENGTH).build()
 
     override fun invoke(userAgentValue: String): ClientInfo {
 
