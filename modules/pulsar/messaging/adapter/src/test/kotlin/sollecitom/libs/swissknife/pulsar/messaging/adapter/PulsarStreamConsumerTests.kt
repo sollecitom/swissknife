@@ -55,6 +55,7 @@ import sollecitom.libs.swissknife.test.utils.assertions.failedThrowing
 import sollecitom.libs.swissknife.test.utils.execution.utils.test
 import java.io.ByteArrayOutputStream
 import java.util.Collections
+import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.minutes
@@ -417,19 +418,49 @@ class PulsarStreamConsumerTests : Generators by Generators.from() {
 
         produceKeyedAndKeyless(topic, 1..30)
         eventually { received.sumOf { it.size } == 30 }
-        delay(3.seconds)
+        eventually { backlog(topic, subscription) == 0L }
         val active = received.indexOfFirst { it.isNotEmpty() }
         val firstRound = received.map { it.toList() }
         consumers[active].stop()
         produceKeyedAndKeyless(topic, 31..60)
         eventually { received.sumOf { it.size } == 60 }
-        delay(3.seconds)
+        eventually { backlog(topic, subscription) == 0L }
         val secondRound = received.mapIndexed { index, values -> values.drop(firstRound[index].size) }
         collecting.forEach { it.cancel() }
         consumers.forEach { it.stop() }
 
         assertThat(firstRound.filter { it.isNotEmpty() }).containsExactly((1..30).toList())
         assertThat(secondRound.filter { it.isNotEmpty() }).containsExactly((31..60).toList())
+        assertThat(secondRound[active]).isEmpty()
+    }
+
+    @Test
+    fun `with more consumers than segments, one stopping with messages unacknowledged hands the segment over, and the next owner resumes at the first of them in order`() = test(timeout = 180.seconds) {
+
+        val topic = newTopic()
+        val subscription = Name.random()
+        val consumers = List(3) { client.newJsonMessageConsumer(setOf(topic), consumerName = Name.random(), subscriptionName = subscription, read = { it.getInt("n") }) }
+        val received = consumers.map { Collections.synchronizedList(mutableListOf<Int>()) }
+        val acknowledgingUpTo = AtomicInteger(20)
+        consumers.forEach { it.start() }
+        val collecting = consumers.mapIndexed { index, consumer -> launch { collectAcknowledging(consumer, received[index], upTo = acknowledgingUpTo::get) } }
+
+        produceKeyedAndKeyless(topic, 1..30)
+        eventually { received.sumOf { it.size } == 30 }
+        eventually { backlog(topic, subscription) == 10L }
+        val active = received.indexOfFirst { it.isNotEmpty() }
+        val firstRound = received.map { it.toList() }
+        acknowledgingUpTo.set(Int.MAX_VALUE)
+        consumers[active].stop()
+        produceKeyedAndKeyless(topic, 31..60)
+        eventually { received.filterIndexed { index, _ -> index != active }.sumOf { it.size } == 40 }
+        eventually { backlog(topic, subscription) == 0L }
+        val secondRound = received.mapIndexed { index, values -> values.drop(firstRound[index].size) }
+        collecting.forEach { it.cancel() }
+        consumers.forEach { it.stop() }
+
+        assertThat(firstRound[active]).isEqualTo((1..30).toList())
+        assertThat(secondRound.filter { it.isNotEmpty() }).containsExactly((21..60).toList())
         assertThat(secondRound[active]).isEmpty()
     }
 
@@ -468,21 +499,24 @@ class PulsarStreamConsumerTests : Generators by Generators.from() {
         val afterTheSkips = withTimeoutOrNull(5.seconds) { first.receive() }
 
         val second = client.newJsonMessageConsumer(setOf(topic), consumerName = Name("a-${Name.random().value}"), subscriptionName = subscription, read = { it.getInt("n") })
+        val secondAfter = Collections.synchronizedList(mutableListOf<Int>())
         second.start()
-        delay(3.seconds)
+        val collectingSecond = launch { collectAcknowledging(second, secondAfter) }
+        eventually { segmentsAssigned(topic, subscription, consumerName = second.name).isNotEmpty() }
+        val secondWhileHeld = secondAfter.toList()
         handedOver.last().acknowledge()
         keys.forEachIndexed { index, key -> producer.produce(outboundMessage(key = key, value = json(100 + index + 1))) }
         producer.stop()
         val firstAfter = Collections.synchronizedList(mutableListOf<Int>())
-        val secondAfter = Collections.synchronizedList(mutableListOf<Int>())
-        val collecting = listOf(launch { collectAcknowledging(first, firstAfter) }, launch { collectAcknowledging(second, secondAfter) })
+        val collecting = listOf(launch { collectAcknowledging(first, firstAfter) }, collectingSecond)
         eventually(within = 90.seconds) { firstAfter.size + secondAfter.size >= 20 }
-        delay(3.seconds)
+        eventually { backlog(topic, subscription) == 0L }
         collecting.forEach { it.cancel() }
         first.stop()
         second.stop()
 
         assertThat(afterTheSkips).isNull()
+        assertThat(secondWhileHeld).isEmpty()
         assertThat(secondAfter).isNotEmpty()
         assertThat((firstAfter + secondAfter).sorted()).isEqualTo((101..120).toList())
     }
@@ -528,11 +562,18 @@ class PulsarStreamConsumerTests : Generators by Generators.from() {
         }
     }
 
-    private suspend fun collectAcknowledging(consumer: MessageConsumer<Int>, into: MutableList<Int>) {
+    // Acknowledges each message whose value is at most what [upTo] says when it arrives; one above it is kept unacknowledged.
+    private suspend fun collectAcknowledging(consumer: MessageConsumer<Int>, into: MutableList<Int>, upTo: () -> Int = { Int.MAX_VALUE }) {
         suspendCatchingFailures {
-            while (true) consumer.receive().also { into += it.value }.acknowledge()
+            while (true) consumer.receive().also { into += it.value }.let { message -> if (message.value <= upTo()) message.acknowledge() }
         }
     }
+
+    // The messages of [subscription] the broker holds unacknowledged, so a test can wait until acknowledgements have gone out.
+    private fun backlog(topic: Topic, subscription: Name): Long? = admin.scalableTopics().getStats(topic.fullName.value).subscriptions[subscription.value]?.msgBacklog
+
+    // The segments the broker has assigned to [consumerName] on [subscription].
+    private fun segmentsAssigned(topic: Topic, subscription: Name, consumerName: Name): List<Long> = admin.scalableTopics().getStats(topic.fullName.value).subscriptions[subscription.value]?.consumers?.filter { it.consumerName == consumerName.value }?.flatMap { it.segmentIds } ?: emptyList()
 
     private fun produceKeyedAndKeyless(topic: Topic, values: IntRange) {
         client.newProducer(Schema.string()).topic(topic.fullName.value).create().use { producer ->

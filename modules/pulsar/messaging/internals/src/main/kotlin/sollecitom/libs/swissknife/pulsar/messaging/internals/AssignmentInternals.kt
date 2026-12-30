@@ -59,7 +59,17 @@ class AssignmentWatching private constructor(private val handles: AssignmentHand
     }
 }
 
+/**
+ * Marks implementing an interface of this module outside it: the only implementation that reaches Pulsar is this module's own, so another is a test double, and implementing
+ * one says so.
+ */
+@RequiresOptIn(message = "Only this module's implementation reaches Pulsar's internals; implement it elsewhere only as a test double", level = RequiresOptIn.Level.ERROR)
+@Retention(AnnotationRetention.BINARY)
+@Target(AnnotationTarget.CLASS)
+annotation class ImplementsPulsarInternals
+
 /** The installed watch over one subscribed Stream consumer. Thread-safe: it only reads v5's state. An interface so what reports through it can be tested without a broker. */
+@SubclassOptInRequired(ImplementsPulsarInternals::class)
 interface AssignmentWatch {
 
     /** The segments v5 has recorded as this consumer's now. */
@@ -78,6 +88,7 @@ interface AssignmentWatch {
     fun stillReading(holder: SegmentHolder): Reached<Boolean>
 }
 
+@OptIn(ImplementsPulsarInternals::class)
 private class ReflectiveAssignmentWatch(private val handles: AssignmentHandles, private val consumer: StreamConsumer<*>, private val session: Any) : AssignmentWatch {
 
     override fun current(): Reached<List<AssignedSegment>> = reaching {

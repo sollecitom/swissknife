@@ -18,6 +18,7 @@ import sollecitom.libs.swissknife.messaging.domain.topic.Topic
 import sollecitom.libs.swissknife.pulsar.messaging.adapter.PulsarClientUnsupported
 import sollecitom.libs.swissknife.pulsar.messaging.internals.AssignedSegment
 import sollecitom.libs.swissknife.pulsar.messaging.internals.AssignmentWatch
+import sollecitom.libs.swissknife.pulsar.messaging.internals.ImplementsPulsarInternals
 import sollecitom.libs.swissknife.pulsar.messaging.internals.Reached
 import sollecitom.libs.swissknife.pulsar.messaging.internals.SegmentHolder
 import sollecitom.libs.swissknife.test.utils.assertions.failedThrowing
@@ -110,6 +111,7 @@ class PartitionAssignmentsTests {
     }
 
     /* Answers current() from [readings] in turn, repeating the last; holds no segment consumers, so a release waits only on acknowledgements. */
+    @OptIn(ImplementsPulsarInternals::class)
     private class ScriptedWatch(private vararg val readings: Reached<List<AssignedSegment>>) : AssignmentWatch {
 
         private var read = 0

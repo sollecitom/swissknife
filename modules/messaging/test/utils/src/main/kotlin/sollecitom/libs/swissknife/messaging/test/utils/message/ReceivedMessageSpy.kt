@@ -16,6 +16,7 @@ import sollecitom.libs.swissknife.messaging.domain.message.converter.asMessage
 import sollecitom.libs.swissknife.messaging.domain.topic.Topic
 import sollecitom.libs.swissknife.messaging.test.utils.topic.create
 import kotlinx.coroutines.*
+import java.util.concurrent.CopyOnWriteArrayList
 import kotlin.time.Instant
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
@@ -38,6 +39,15 @@ data class ReceivedMessageSpy<VALUE>(override val id: Message.Id, override val k
     override suspend fun acknowledge() {
         acknowledge(this)
         acknowledgedSuccessfully = true
+    }
+
+    private val failures = CopyOnWriteArrayList<Throwable>()
+
+    /** Every failure a processor reported processing this message with, through [processingFailed], in order: empty when it was never retried. */
+    val processingFailures: List<Throwable> get() = failures.toList()
+
+    override fun processingFailed(failure: Throwable, attempt: Int, retryingIn: Duration) {
+        failures += failure
     }
 
     override fun toString() = "ReceivedMessageSpy(id=$id, properties=$properties, topic=$topic, context=$context, wasAcknowledgedSuccessfully=$wasAcknowledgedSuccessfully)"

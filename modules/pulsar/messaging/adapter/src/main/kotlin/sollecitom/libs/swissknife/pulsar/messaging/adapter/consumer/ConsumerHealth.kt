@@ -1,6 +1,9 @@
 package sollecitom.libs.swissknife.pulsar.messaging.adapter.consumer
 
 import org.apache.pulsar.client.api.v5.PulsarClientException
+import sollecitom.libs.swissknife.kotlin.failure.policy.description
+import sollecitom.libs.swissknife.messaging.domain.message.Message
+import sollecitom.libs.swissknife.messaging.domain.text.OutsideText
 import sollecitom.libs.swissknife.messaging.domain.topic.Topic
 import sollecitom.libs.swissknife.readiness.domain.ReadinessCheckResult
 import java.util.concurrent.ConcurrentHashMap
@@ -17,6 +20,7 @@ internal class ConsumerHealth(private val consumerName: String, private val hand
     @Volatile private var closedFor: String? = null
     private val subscribing = ConcurrentHashMap<Topic, SubscribeTrouble>()
     private val decoding = ConcurrentHashMap<Topic, String>()
+    private val processing = ConcurrentHashMap<Message.Id, String>()
     @Volatile private var logEntriesLost: String? = null
 
     val readiness: ReadinessCheckResult
@@ -26,7 +30,7 @@ internal class ConsumerHealth(private val consumerName: String, private val hand
             return ReadinessCheckResult.Failed(refused)
         }
 
-    val detail: List<String> get() = listOfNotNull(closedFor) + subscribing.values.map { it.describe() } + decoding.values + listOfNotNull(logEntriesLost)
+    val detail: List<String> get() = listOfNotNull(closedFor) + subscribing.values.map { it.describe() } + decoding.values + processing.values + listOfNotNull(logEntriesLost)
 
     /** The consumer closed, for [reason], which no retry can fix: the Pulsar client can't give it what it needs, or the broker breaks a promise it makes. It fails readiness for good. */
     fun closed(reason: String) {
@@ -54,6 +58,15 @@ internal class ConsumerHealth(private val consumerName: String, private val hand
 
     fun decodeSettled(topic: Topic) {
         decoding.remove(topic)
+    }
+
+    /** A processor failed on the message [id] for the [attempt]th time, with [failure], and tries it again in [retryingIn]: a line of detail, never a readiness failure. */
+    fun processingRetrying(id: Message.Id, failure: Throwable, attempt: Int, retryingIn: Duration) {
+        processing[id] = "retrying the processing of message ${id.stringRepresentation} in $retryingIn (attempt $attempt failed): ${OutsideText.forLogs(failure.description())}"
+    }
+
+    fun processingEnded(id: Message.Id) {
+        processing.remove(id)
     }
 
     fun logEntriesLost(reason: String) {

@@ -1,4 +1,4 @@
-package sollecitom.libs.swissknife.pulsar.messaging.adapter.protocol.ids
+package sollecitom.libs.swissknife.messaging.domain.text
 
 import assertk.assertThat
 import assertk.assertions.endsWith

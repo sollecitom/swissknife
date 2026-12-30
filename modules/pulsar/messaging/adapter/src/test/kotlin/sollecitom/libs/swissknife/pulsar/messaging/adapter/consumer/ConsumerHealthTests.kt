@@ -1,6 +1,8 @@
 package sollecitom.libs.swissknife.pulsar.messaging.adapter.consumer
 
+import assertk.all
 import assertk.assertThat
+import assertk.assertions.contains
 import assertk.assertions.containsExactly
 import assertk.assertions.isEmpty
 import assertk.assertions.isEqualTo
@@ -14,6 +16,7 @@ import org.junit.jupiter.api.TestInstance
 import org.junit.jupiter.api.TestInstance.Lifecycle.PER_CLASS
 import sollecitom.libs.swissknife.core.domain.text.Name
 import sollecitom.libs.swissknife.messaging.domain.topic.Topic
+import sollecitom.libs.swissknife.pulsar.messaging.adapter.protocol.ids.PulsarMessageId
 import sollecitom.libs.swissknife.readiness.domain.ReadinessCheckResult
 import kotlin.time.Duration.Companion.hours
 import kotlin.time.Duration.Companion.minutes
@@ -114,6 +117,25 @@ class ConsumerHealthTests {
         health.subscribed(topic)
 
         assertThat(health.readiness).isEqualTo(ReadinessCheckResult.Passed)
+        assertThat(health.detail).isEmpty()
+    }
+
+    @Test
+    fun `a message a processor keeps retrying shows in the detail, escaped, and readiness stays green until processing ends`() {
+
+        val health = ConsumerHealth(consumerName = CONSUMER, handOverLimit = 2.minutes)
+        val message = PulsarMessageId(topic = topic, segment = 0, ledger = 7, entry = 3, batchIndex = -1)
+
+        health.processingRetrying(message, IllegalStateException("no handler deployed\nfor v2"), attempt = 3, retryingIn = 4.seconds)
+        val whileRetrying = health.detail
+
+        health.processingEnded(message)
+
+        assertThat(health.readiness).isEqualTo(ReadinessCheckResult.Passed)
+        assertThat(whileRetrying).single().all {
+            startsWith("retrying the processing of message ${message.stringRepresentation} in 4s (attempt 3 failed)")
+            contains("no handler deployed\\u000afor v2")
+        }
         assertThat(health.detail).isEmpty()
     }
 

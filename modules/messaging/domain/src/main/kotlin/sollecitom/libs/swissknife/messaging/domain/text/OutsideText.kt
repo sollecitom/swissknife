@@ -1,9 +1,12 @@
-package sollecitom.libs.swissknife.pulsar.messaging.adapter.protocol.ids
+package sollecitom.libs.swissknife.messaging.domain.text
 
 import java.util.Locale
 
-/** Makes text that came from outside the process safe to log or show in a health detail. */
-internal object OutsideText {
+/**
+ * Makes text that came from outside the process (a message key, a header, a failure's message) safe to log or show in a health detail: escaped, so it can't forge lines or
+ * hide characters, and capped, so it can't flood the log.
+ */
+object OutsideText {
 
     const val MAX_LENGTH = 256
 

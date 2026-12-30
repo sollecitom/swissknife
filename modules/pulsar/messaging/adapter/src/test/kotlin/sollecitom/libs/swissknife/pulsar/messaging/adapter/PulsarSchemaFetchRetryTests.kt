@@ -25,6 +25,7 @@ import sollecitom.libs.swissknife.core.utils.from
 import sollecitom.libs.swissknife.messaging.domain.topic.Topic
 import sollecitom.libs.swissknife.pulsar.test.utils.admin
 import sollecitom.libs.swissknife.pulsar.test.utils.client
+import sollecitom.libs.swissknife.pulsar.test.utils.dispatching
 import sollecitom.libs.swissknife.pulsar.test.utils.ensureTopicExists
 import sollecitom.libs.swissknife.pulsar.test.utils.newPulsarContainer
 import sollecitom.libs.swissknife.test.utils.execution.utils.test
@@ -34,7 +35,8 @@ import kotlin.time.Duration.Companion.seconds
 
 /*
  * A decode that must be retried decodes the same received message again, so a retry only helps if Pulsar doesn't remember the failure. The writer schema is fetched when a
- * message is first decoded; pausing the broker makes that fetch time out (row 13), and once the broker is back the same message decodes. Its own broker, since it's paused.
+ * message is first decoded; pausing the broker once the message is in the consumer's receive queue makes that fetch time out (row 13), and once the broker is back the same
+ * message decodes. Its own broker, since it's paused. It waits on what the broker and the consumer report, never on fixed delays.
  */
 @TestInstance(PER_CLASS)
 class PulsarSchemaFetchRetryTests : Generators by Generators.from() {
@@ -47,15 +49,17 @@ class PulsarSchemaFetchRetryTests : Generators by Generators.from() {
     fun `a message whose writer schema couldn't be fetched decodes once the broker is back`() = test(timeout = 180.seconds) {
 
         val topic = Topic.scalable(Name.random(), Topic.Namespace(Name.random(), Name.random())).also { admin.ensureTopicExists(it, isAllowAutoUpdateSchema = true) }
-        val consumer = client.newAvroMessageConsumer(setOf(topic), consumerName = Name.random(), subscriptionName = Name.random(), read = { bytes, writerSchema -> writerSchema.name to bytes.size }, options = PulsarStreamConsumerOptions(decodeRetry = DecodeRetry(initialDelay = 200.milliseconds, maximumDelay = 1.seconds)))
+        val subscription = Name.random()
+        val consumer = client.newAvroMessageConsumer(setOf(topic), consumerName = Name.random(), subscriptionName = subscription, read = { bytes, writerSchema -> writerSchema.name to bytes.size }, options = PulsarStreamConsumerOptions(decodeRetry = DecodeRetry(initialDelay = 200.milliseconds, maximumDelay = 1.seconds)))
         consumer.start()
-        produceAvro(topic)
-        delay(3.seconds)
+        admin.dispatching(topic, subscription) { produceAvro(topic) }
 
         pause()
         val receiving = async { consumer.receive() }
-        delay(10.seconds)
-        val whilePaused = consumer.healthDetail
+        val whilePaused = withTimeout(60.seconds) {
+            while (consumer.healthDetail.none { it.contains("retrying the decode") }) delay(100.milliseconds)
+            consumer.healthDetail
+        }
         unpause()
         val received = withTimeout(90.seconds) { receiving.await() }
         consumer.stop()

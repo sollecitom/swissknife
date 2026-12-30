@@ -17,6 +17,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.launch
+import kotlin.time.Duration
 import kotlin.time.Instant
 
 /** A message received from a messaging system, with an ID, publish timestamp, and acknowledgment support. */
@@ -38,6 +39,15 @@ interface ReceivedMessage<out VALUE> : Message<VALUE>, Comparable<ReceivedMessag
      * receipt, so a message may still come again.
      */
     suspend fun acknowledge()
+
+    /**
+     * Processing this message failed for the [attempt]th time, with [failure], and it's tried again in [retryingIn]. The source it came from may show it, for example in its
+     * health detail, so an instance stuck on one message is visible; by default nothing happens.
+     */
+    fun processingFailed(failure: Throwable, attempt: Int, retryingIn: Duration) {}
+
+    /** Processing this message ended, so whatever [processingFailed] showed is over. By default nothing happens. */
+    fun processingEnded() {}
 
     override fun compareTo(other: ReceivedMessage<*>) = id.compareTo(other.id)
 

@@ -1,5 +1,6 @@
 package sollecitom.libs.swissknife.pulsar.messaging.adapter.protocol.ids
 
+import sollecitom.libs.swissknife.messaging.domain.text.OutsideText
 import sollecitom.libs.swissknife.messaging.domain.message.Message
 import sollecitom.libs.swissknife.messaging.domain.topic.Topic
 

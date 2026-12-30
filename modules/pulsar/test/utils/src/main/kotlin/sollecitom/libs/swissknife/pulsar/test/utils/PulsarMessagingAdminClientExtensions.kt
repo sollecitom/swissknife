@@ -1,10 +1,16 @@
 package sollecitom.libs.swissknife.pulsar.test.utils
 
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withTimeout
 import org.apache.avro.Schema
 import org.apache.pulsar.client.admin.PulsarAdmin
 import org.apache.pulsar.common.policies.data.SchemaCompatibilityStrategy
+import sollecitom.libs.swissknife.core.domain.text.Name
 import sollecitom.libs.swissknife.messaging.domain.topic.Topic
 import sollecitom.libs.swissknife.pulsar.utils.clientTopicName
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.seconds
 
 /** Ensures the tenant and namespace for a [Topic] exist, extracting tenant/namespace from the topic's metadata. */
 fun PulsarAdmin.ensureTenantAndNamespaceExistForTopic(topic: Topic, allowTopicCreation: Boolean = false, isAllowAutoUpdateSchema: Boolean = false, schemaValidationEnforced: Boolean = true, schemaCompatibilityStrategy: SchemaCompatibilityStrategy = SchemaCompatibilityStrategy.BACKWARD_TRANSITIVE) {
@@ -28,3 +34,28 @@ fun PulsarAdmin.ensureTopicExistsWithSchema(topic: Topic, schema: Schema, segmen
     registerSchema(fullyQualifiedTopic = topicName, schema = schema)
 }
 
+
+/**
+ * Runs [produce], then waits until the broker has dispatched to [subscription]'s consumers of [topic]: once they're connected, their available permits fall below what they
+ * were before [produce] ran. So a test can disrupt the broker knowing a message is already in the consumer's receive queue, without a fixed wait.
+ */
+suspend fun PulsarAdmin.dispatching(topic: Topic, subscription: Name, timeout: Duration = 60.seconds, produce: suspend () -> Unit) {
+
+    val before = withTimeout(timeout) {
+        var permits = availablePermits(topic, subscription)
+        while (permits == null || permits == 0) {
+            delay(DISPATCH_POLLING_PERIOD)
+            permits = availablePermits(topic, subscription)
+        }
+        permits
+    }
+    produce()
+    withTimeout(timeout) {
+        while ((availablePermits(topic, subscription) ?: before) >= before) delay(DISPATCH_POLLING_PERIOD)
+    }
+}
+
+// The permits every connected consumer of the subscription has left, summed; null while none is connected.
+private fun PulsarAdmin.availablePermits(topic: Topic, subscription: Name): Int? = scalableTopics().getStats(topic.clientTopicName()).subscriptions[subscription.value]?.consumers?.filter { it.isConnected }?.takeIf { it.isNotEmpty() }?.sumOf { it.availablePermits }
+
+private val DISPATCH_POLLING_PERIOD = 100.milliseconds

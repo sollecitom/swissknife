@@ -32,7 +32,7 @@ import sollecitom.libs.swissknife.pulsar.messaging.adapter.decoding.PulsarDecodi
 import sollecitom.libs.swissknife.pulsar.messaging.adapter.protocol.MessageContextPropertiesSerde
 import sollecitom.libs.swissknife.pulsar.messaging.adapter.protocol.PulsarReceivedMessage
 import sollecitom.libs.swissknife.pulsar.messaging.adapter.protocol.ids.LineageReading
-import sollecitom.libs.swissknife.pulsar.messaging.adapter.protocol.ids.OutsideText
+import sollecitom.libs.swissknife.messaging.domain.text.OutsideText
 import sollecitom.libs.swissknife.pulsar.messaging.adapter.protocol.ids.PulsarMessageId
 import sollecitom.libs.swissknife.pulsar.messaging.internals.Reached
 import sollecitom.libs.swissknife.pulsar.messaging.internals.segmentPosition
@@ -153,7 +153,7 @@ internal class PulsarSharedMessageConsumer<RAW, DECODED : Any, VALUE>(
                 is LineageReading.Unreadable -> return skip(message, id, "lineage ${lineage.row}: ${lineage.reason}")
             }
             return when (val decoding = decoded(message, id)) {
-                is PulsarDecoding.Decoded -> PulsarReceivedMessage(id = id, message = message, decoded = decoding.raw, read = read, context = context, logEntry = logEntries.of(message, health)) { acknowledge(message) }
+                is PulsarDecoding.Decoded -> PulsarReceivedMessage(id = id, message = message, decoded = decoding.raw, read = read, context = context, logEntry = logEntries.of(message, health), health = health) { acknowledge(message) }
                 is PulsarDecoding.Undecodable -> skip(message, id, decoding.row.toString())
                 is PulsarDecoding.Retry, is PulsarDecoding.Unmatched -> error("A decode that must be retried was handed over")
             }

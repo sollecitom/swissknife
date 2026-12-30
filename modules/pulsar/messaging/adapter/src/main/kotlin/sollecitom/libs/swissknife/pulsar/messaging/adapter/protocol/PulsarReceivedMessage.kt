@@ -5,6 +5,8 @@ import sollecitom.libs.swissknife.core.domain.text.Name
 import sollecitom.libs.swissknife.messaging.domain.message.LogEntry
 import sollecitom.libs.swissknife.messaging.domain.message.ReceivedMessage
 import sollecitom.libs.swissknife.pulsar.messaging.adapter.protocol.ids.PulsarMessageId
+import sollecitom.libs.swissknife.pulsar.messaging.adapter.consumer.ConsumerHealth
+import kotlin.time.Duration
 import kotlin.time.Instant
 import kotlin.time.toKotlinInstant
 import sollecitom.libs.swissknife.messaging.domain.message.Message as DomainMessage
@@ -20,6 +22,7 @@ internal class PulsarReceivedMessage<RAW, DECODED, out VALUE>(
     private val read: (Message<RAW>, DECODED) -> VALUE,
     override val context: DomainMessage.Context,
     override val logEntry: LogEntry?,
+    private val health: ConsumerHealth,
     private val acknowledgement: suspend () -> Unit,
 ) : ReceivedMessage<VALUE> {
 
@@ -33,6 +36,11 @@ internal class PulsarReceivedMessage<RAW, DECODED, out VALUE>(
     override val producerName by lazy { producerNameOf(message.producerName().orElseThrow { IllegalStateException("Pulsar delivered message $id with no producer name, a required field of its metadata") }) }
 
     override suspend fun acknowledge() = acknowledgement()
+
+    // A processor retrying this message shows in its consumer's health detail, which stays ready, so an instance stuck on one message is visible.
+    override fun processingFailed(failure: Throwable, attempt: Int, retryingIn: Duration) = health.processingRetrying(id, failure, attempt, retryingIn)
+
+    override fun processingEnded() = health.processingEnded(id)
 
     override fun toString() = "PulsarReceivedMessage(id: $id)"
 }

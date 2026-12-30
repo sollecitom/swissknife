@@ -32,7 +32,7 @@ import sollecitom.libs.swissknife.pulsar.messaging.adapter.decoding.PulsarDecodi
 import sollecitom.libs.swissknife.pulsar.messaging.adapter.protocol.MessageContextPropertiesSerde
 import sollecitom.libs.swissknife.pulsar.messaging.adapter.protocol.PulsarReceivedMessage
 import sollecitom.libs.swissknife.pulsar.messaging.adapter.protocol.ids.LineageReading
-import sollecitom.libs.swissknife.pulsar.messaging.adapter.protocol.ids.OutsideText
+import sollecitom.libs.swissknife.messaging.domain.text.OutsideText
 import sollecitom.libs.swissknife.pulsar.messaging.adapter.protocol.ids.PulsarMessageId
 import sollecitom.libs.swissknife.messaging.domain.partitioning.PartitionAssignmentChange
 import sollecitom.libs.swissknife.pulsar.messaging.internals.AssignmentWatching
@@ -248,11 +248,12 @@ internal class PulsarStreamMessageConsumer<RAW, DECODED : Any, VALUE>(
 
         private suspend fun handOver(message: Message<RAW>, id: PulsarMessageId, place: Consumed<ConsumedPosition>, decoded: DECODED, context: DomainMessage.Context): ReceivedMessage<VALUE> {
 
-            val received = PulsarReceivedMessage(id = id, message = message, decoded = decoded, read = read, context = context, logEntry = logEntries.of(message, health)) { acknowledge(place) }
+            val received = PulsarReceivedMessage(id = id, message = message, decoded = decoded, read = read, context = context, logEntry = logEntries.of(message, health), health = health) { acknowledge(place) }
             ensureRunning()
-            // Decided under the lock stop() unassigns through, so nothing is handed over after its partition was unassigned: throws once the consumer stopped or failed.
-            assignments?.handingOver(id.segment, place.sequence)
             guard.withLock { bookkeeping.handedOver(place) }
+            // The last step: decided under the lock stop() unassigns through, and nothing waits after it, so nothing is handed over after its partition was unassigned. Throws
+            // once the consumer stopped or failed; the message stays in flight, and the bookkeeping holding it only keeps acknowledgements back on a consumer that's done.
+            assignments?.handingOver(id.segment, place.sequence)
             return received
         }
 
