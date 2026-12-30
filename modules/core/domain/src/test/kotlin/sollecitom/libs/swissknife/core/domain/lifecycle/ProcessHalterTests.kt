@@ -19,6 +19,7 @@ import sollecitom.libs.swissknife.test.utils.params.TestArgument
 import sollecitom.libs.swissknife.test.utils.params.parameterizedTestArguments
 import sollecitom.libs.swissknife.test.utils.assertions.failedThrowing
 import java.util.concurrent.CompletableFuture
+import java.util.concurrent.CompletionException
 import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit.SECONDS
@@ -196,7 +197,9 @@ class ProcessHalterTests {
         halter.halt(IllegalStateException("Corrupted data"), CIRCUMSTANCES)
         halter.halt(NoClassDefFoundError("missing"), "serving GET /first")
         halter.halt(StackOverflowError("too deep"), "serving GET /second")
-        repeat(10) { halter.halt(NoClassDefFoundError("missing"), "serving GET /again") }
+        halter.halt(CompletionException(StackOverflowError("too deep")), "serving GET /wrapped")
+        halter.halt(IllegalStateException("Corrupted data"), "serving GET /like-the-first")
+        repeat(8) { halter.halt(NoClassDefFoundError("missing"), "serving GET /again") }
         repeat(5) { halter.halt(StackOverflowError("too deep"), "serving GET /again") }
 
         assertThat(lines.toList()).containsExactly(
@@ -211,14 +214,17 @@ class ProcessHalterTests {
     fun `the count of later fatal failures not logged yet is logged just before the forced halt`() {
 
         val lines = ConcurrentLinkedQueue<String>()
-        val forced = CompletableFuture<Unit>()
-        val hungShutdown = CountDownLatch(1)
-        val halter = halter(exit = { hungShutdown.await() }, forceHalt = { lines.add("forced"); forced.complete(Unit) }, shutdownGracePeriod = 1.seconds, log = RecordingHaltLog(lines))
+        val deadline = CompletableFuture<() -> Unit>()
+        val halter = halter(forceHalt = { lines.add("forced") }, shutdownGracePeriod = 1.milliseconds, log = RecordingHaltLog(lines), startThread = { name, _, body ->
+            when (name) {
+                ProcessHalter.DEADLINE_THREAD_NAME -> deadline.complete(body)
+                ProcessHalter.FINAL_COUNT_THREAD_NAME -> body()
+            }
+        })
 
         halter.halt(IllegalStateException("Corrupted data"), CIRCUMSTANCES)
         repeat(4) { halter.halt(NoClassDefFoundError("missing"), "serving GET /again") }
-        forced.get(5, SECONDS)
-        hungShutdown.countDown()
+        deadline.get(5, SECONDS).invoke()
 
         assertThat(lines.toList()).containsExactly(
             "halting while $CIRCUMSTANCES",
@@ -226,6 +232,21 @@ class ProcessHalterTests {
             "already halting: 3 more",
             "forced",
         )
+    }
+
+    @Test
+    fun `the deadline forces the halt even when logging the last count blocks for good`() {
+
+        val forced = CompletableFuture<Int>()
+        val loggingBlocked = CountDownLatch(1)
+        val halter = halter(forceHalt = { forced.complete(it) }, shutdownGracePeriod = 1.milliseconds, log = BlockingCountHaltLog(loggingBlocked), startThread = ::platformThreadIgnoringItsHandle)
+
+        halter.halt(IllegalStateException("Corrupted data"), CIRCUMSTANCES)
+        repeat(2) { halter.halt(NoClassDefFoundError("missing"), "serving GET /again") }
+        val status = forced.get(5, SECONDS)
+        loggingBlocked.countDown()
+
+        assertThat(status).isEqualTo(1)
     }
 
     @Test
@@ -251,7 +272,14 @@ class ProcessHalterTests {
         assertThat(ProcessHalter.system).isInstanceOf<StandardProcessHalter>().prop(StandardProcessHalter::state).isSameInstanceAs(HaltingState.process)
     }
 
-    // A halter on a fresh state whose deadline never runs, unless a test says otherwise: a real deadline would call forceHalt once the grace period ends.
+    // Allowed because it only reads which state the halter holds, and never halts through it: no test may change the process's halting state or halt through it. `fromEnvironment` builds a service's halter this way.
+    @Test
+    fun `a halter of the process uses the process's halting state`() {
+
+        assertThat(ProcessHalter.ofTheProcess(shutdownGracePeriod = 45.seconds)).isInstanceOf<StandardProcessHalter>().prop(StandardProcessHalter::state).isSameInstanceAs(HaltingState.process)
+    }
+
+    // A halter on a fresh state, with recording exit and forceHalt by default. Its threads are real unless a test passes a starter of its own, so its deadline runs, and calls the recording forceHalt once its grace period ends, a minute by default, after the test.
     private fun halter(
         state: HaltingState = HaltingState(),
         exit: (Int) -> Unit = {},
@@ -287,6 +315,16 @@ class ProcessHalterTests {
         override fun alreadyHaltingCount(count: Long) {
             lines.add("already halting: $count more")
         }
+    }
+
+    // Logs the halt and later failures at once, but blocks for good when logging the count, as a log stuck on a full stdout pipe would.
+    private class BlockingCountHaltLog(private val released: CountDownLatch) : HaltLog {
+
+        override fun halting(reason: Throwable, circumstances: String) = Unit
+
+        override fun alreadyHalting(reason: Throwable, circumstances: String) = Unit
+
+        override fun alreadyHaltingCount(count: Long) = released.await()
     }
 
     private object FailingHaltLog : HaltLog {

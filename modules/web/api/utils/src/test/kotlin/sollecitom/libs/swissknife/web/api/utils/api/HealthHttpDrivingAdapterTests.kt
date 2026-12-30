@@ -1,5 +1,7 @@
 package sollecitom.libs.swissknife.web.api.utils.api
 
+import assertk.assertions.isInstanceOf
+import java.util.concurrent.CompletionException
 import sollecitom.libs.swissknife.core.test.utils.lifecycle.RecordingProcessHalter
 import sollecitom.libs.swissknife.kotlin.failure.policy.catchingFailures
 import assertk.assertThat
@@ -141,6 +143,26 @@ class HealthHttpDrivingAdapterTests {
         assertThat(cancelled.isCompleted).isTrue()
         assertThat(request.await().status).isEqualTo(Status.SERVICE_UNAVAILABLE)
         assertThat(took).isLessThan(LONG_READINESS_TIMEOUT)
+    }
+
+    @Test
+    fun `a fatal failure a readiness check's future carries halts, though http4k's health endpoint catches every exception`() = test {
+
+        val halter = RecordingProcessHalter()
+        val broken = readinessAware(Name("broken dependency")) { throw CompletionException(NoClassDefFoundError("missing")) }
+        val adapter = HealthHttpDrivingAdapter.create(environment = environmentWithReadinessTimeout(READINESS_TIMEOUT), meterRegistry = PrometheusMeterRegistry(PrometheusConfig.DEFAULT), halter = halter, checks = setOf(broken))
+        adapter.start()
+
+        try {
+            val response = JavaHttpClient()(Request(GET, "http://localhost:${adapter.port.value}/readiness"))
+            val halts = halter.awaitHalts(count = 1, timeout = 10.seconds)
+
+            assertThat(response.status).isEqualTo(Status.INTERNAL_SERVER_ERROR)
+            assertThat(halts.first().reason).isInstanceOf<NoClassDefFoundError>()
+            assertThat(halts.first().circumstances).isEqualTo("serving GET /readiness")
+        } finally {
+            adapter.stop()
+        }
     }
 
     private fun environmentWithReadinessTimeout(timeout: Duration) = Environment.from(EnvironmentKey.healthPort.name to RANDOM_PORT, EnvironmentKey.healthReadinessTimeout.name to timeout.toString())

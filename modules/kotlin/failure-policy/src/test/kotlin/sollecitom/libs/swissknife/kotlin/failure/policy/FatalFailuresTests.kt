@@ -2,9 +2,12 @@ package sollecitom.libs.swissknife.kotlin.failure.policy
 
 import assertk.assertFailure
 import assertk.assertThat
+import assertk.assertions.containsExactly
 import assertk.assertions.isFalse
+import assertk.assertions.isNull
 import assertk.assertions.isSameInstanceAs
 import assertk.assertions.isTrue
+import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.TestInstance
 import org.junit.jupiter.api.TestInstance.Lifecycle.PER_CLASS
@@ -86,11 +89,47 @@ class FatalFailuresTests {
     }
 
     @Test
-    fun `catching failures rethrows a fatal failure carried by a JDK transport wrapper`() {
+    fun `catching failures rethrows the fatal failure a JDK transport wrapper carries, with the wrapper suppressed onto it`() {
 
-        val wrapped = CompletionException(NoClassDefFoundError("missing"))
+        val carried = NoClassDefFoundError("missing")
+        val wrapped = CompletionException(carried)
 
-        assertFailure { val _ = catchingFailures { throw wrapped } }.isSameInstanceAs(wrapped)
+        assertFailure { val _ = catchingFailures { throw wrapped } }.given { thrown ->
+            assertThat(thrown).isSameInstanceAs(carried)
+            assertThat(thrown.suppressed.toList()).containsExactly(wrapped)
+        }
+    }
+
+    @Test
+    fun `catching failures in a coroutine rethrows the fatal failure a JDK transport wrapper carries`() = runTest {
+
+        val carried = StackOverflowError("too deep")
+
+        assertFailure { val _ = suspendCatchingFailures { throw ExecutionException(carried) } }.isSameInstanceAs(carried)
+    }
+
+    @Test
+    fun `catching everything returns the fatal failure a JDK transport wrapper carries`() = runTest {
+
+        val carried = NoClassDefFoundError("missing")
+
+        val outcome = suspendCatchingEverything { throw CompletionException(carried) }
+
+        assertThat(outcome.exceptionOrNull()).isSameInstanceAs(carried)
+    }
+
+    @Test
+    fun `the fatal failure a wrapper of a wrapper carries`() {
+
+        val carried = NoClassDefFoundError("missing")
+
+        assertThat(ExecutionException(CompletionException(carried)).fatalFailure).isSameInstanceAs(carried)
+    }
+
+    @Test
+    fun `a failure that isn't fatal carries no fatal failure`() {
+
+        assertThat(CompletionException(IllegalStateException("broken")).fatalFailure).isNull()
     }
 
     private fun fatalFailures() = parameterizedTestArguments<Throwable>(

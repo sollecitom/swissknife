@@ -7,7 +7,7 @@ import org.junit.jupiter.api.TestInstance
 import org.junit.jupiter.api.TestInstance.Lifecycle.PER_CLASS
 import sollecitom.libs.swissknife.kotlin.failure.policy.catchingFailures
 import sollecitom.libs.swissknife.test.utils.assertions.failedThrowing
-import sollecitom.libs.swissknife.test.utils.execution.utils.onAVirtualThread
+import sollecitom.libs.swissknife.test.utils.execution.utils.onASmallStack
 
 @TestInstance(PER_CLASS)
 class ReasonNameTests {
@@ -31,11 +31,11 @@ class ReasonNameTests {
     }
 
     @Test
-    fun `attempting to create a reason name long enough to overflow its format's matcher is refused on a request thread`() {
+    fun `attempting to create a reason name long enough to overflow its format's matcher is refused on a small stack`() {
 
         val overflowing = "a" + "-b".repeat(5_000) + ".c"
 
-        val attempt = onAVirtualThread { catchingFailures { ReasonName(overflowing) } }
+        val attempt = onASmallStack { catchingFailures { ReasonName(overflowing) } }
 
         assertThat(attempt).failedThrowing<IllegalArgumentException>()
     }

@@ -15,9 +15,19 @@ import sollecitom.libs.swissknife.kotlin.failure.policy.rethrowingAfter
  */
 internal class FatalFailureHaltingHandler(handler: Handler, private val halter: ProcessHalter) : Handler.Wrapper(handler) {
 
-    override fun handle(request: Request, response: Response, callback: Callback): Boolean = rethrowingAfter({ failure -> if (failure.isFatal) halter.halt(failure, request.servingCircumstances()) }) {
+    override fun handle(request: Request, response: Response, callback: Callback): Boolean = rethrowingAfter({ failure -> if (failure.isFatal) halter.halt(failure, request.servingCircumstancesOrFallback()) }) {
         super.handle(request, response, callback)
     }
 
-    private fun Request.servingCircumstances(): String = "serving $method ${httpURI.path}"
+    // The one catch-all on this path: the halt must run whatever describing the request throws, so a failure to describe it falls back to a fixed description.
+    private fun Request.servingCircumstancesOrFallback(): String = try {
+        "serving $method ${httpURI.path}"
+    } catch (_: Throwable) {
+        FALLBACK_CIRCUMSTANCES
+    }
+
+    companion object {
+        /** What the halt names when the request can't be described. */
+        const val FALLBACK_CIRCUMSTANCES = "serving a request"
+    }
 }

@@ -41,6 +41,9 @@ class HttpApi internal constructor(private val app: HttpHandler, private val req
         server.stop()
     }
 
+    // Whether the server has begun stopping, for tests waiting on a stop in progress.
+    internal val isStopping: Boolean get() = jetty.isStopping
+
     // The server's outermost handler, for tests checking what wraps everything else.
     internal val jettyHandler: Handler? get() = jetty.handler
 

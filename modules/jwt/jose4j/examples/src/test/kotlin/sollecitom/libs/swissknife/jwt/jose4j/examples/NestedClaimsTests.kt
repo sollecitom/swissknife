@@ -17,10 +17,10 @@ import sollecitom.libs.swissknife.jwt.test.utils.jwtClaimsJson
 import sollecitom.libs.swissknife.jwt.test.utils.newRandomRSAJwtIssuer
 import sollecitom.libs.swissknife.kotlin.failure.policy.catchingFailures
 import sollecitom.libs.swissknife.test.utils.assertions.failedThrowing
-import sollecitom.libs.swissknife.test.utils.execution.utils.onAVirtualThread
+import sollecitom.libs.swissknife.test.utils.execution.utils.onASmallStack
 import kotlin.time.Duration.Companion.minutes
 
-// jose4j reads a token's claims before it checks the signature, so a token's nesting is its sender's to choose: the deepest an 8 KiB header can carry is refused on a request thread, whoever signed it.
+// jose4j reads a token's claims before it checks the signature, so a token's nesting is its sender's to choose: the deepest an 8 KiB header can carry is refused on a small stack, whoever signed it.
 @TestInstance(PER_CLASS)
 class NestedClaimsTests : Generators by Generators.testProvider {
 
@@ -32,7 +32,7 @@ class NestedClaimsTests : Generators by Generators.testProvider {
 
         val token = tokenWithClaimsNested(depth = DEEPEST_IN_A_HEADER)
 
-        val attempt = onAVirtualThread { catchingFailures { processor.readWithoutVerifying(token) } }
+        val attempt = onASmallStack { catchingFailures { processor.readWithoutVerifying(token) } }
 
         assertThat(attempt).failedThrowing<IllegalArgumentException>()
     }
@@ -42,7 +42,7 @@ class NestedClaimsTests : Generators by Generators.testProvider {
 
         val token = tokenWithClaimsNested(depth = DEEPEST_IN_A_HEADER)
 
-        val attempt = onAVirtualThread { catchingFailures { processor.readAndVerify(token, time = now()) } }
+        val attempt = onASmallStack { catchingFailures { processor.readAndVerify(token, time = now()) } }
 
         assertThat(attempt).failedThrowing<IllegalArgumentException>()
     }
@@ -52,7 +52,7 @@ class NestedClaimsTests : Generators by Generators.testProvider {
 
         val token = tokenWithClaimsNested(depth = JsonParsing.MAX_NESTING_DEPTH)
 
-        val jwt = onAVirtualThread { processor.readAndVerify(token, time = now()) }
+        val jwt = onASmallStack { processor.readAndVerify(token, time = now()) }
 
         assertThat(jwt.issuerId).isEqualTo(issuer.id)
     }

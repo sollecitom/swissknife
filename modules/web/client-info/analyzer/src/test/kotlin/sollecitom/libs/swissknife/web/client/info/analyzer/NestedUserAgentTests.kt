@@ -1,16 +1,17 @@
 package sollecitom.libs.swissknife.web.client.info.analyzer
 
 import assertk.assertThat
-import assertk.assertions.isNotNull
+import assertk.assertions.isTrue
+import sollecitom.libs.swissknife.kotlin.failure.policy.catchingFailures
 import org.junit.jupiter.api.TestInstance
 import org.junit.jupiter.api.TestInstance.Lifecycle.PER_CLASS
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.MethodSource
-import sollecitom.libs.swissknife.test.utils.execution.utils.onAVirtualThread
+import sollecitom.libs.swissknife.test.utils.execution.utils.onASmallStack
 import sollecitom.libs.swissknife.test.utils.params.TestArgument
 import sollecitom.libs.swissknife.test.utils.params.parameterizedTestArguments
 
-// A User-Agent comes from the client, so its nesting is the client's to choose: reading the deepest one a request can carry stays within a request thread's stack.
+// A User-Agent comes from the client, so its nesting is the client's to choose: analysing the deepest one a request can carry neither throws nor overflows the smallest stack a service runs with.
 @TestInstance(PER_CLASS)
 class NestedUserAgentTests {
 
@@ -18,11 +19,11 @@ class NestedUserAgentTests {
 
     @ParameterizedTest
     @MethodSource("deeplyNestedUserAgents")
-    fun `analysing a deeply nested user agent on a request thread`(userAgent: TestArgument<String>) {
+    fun `analysing a deeply nested user agent on a small stack doesn't throw`(userAgent: TestArgument<String>) {
 
-        val clientInfo = onAVirtualThread { analyzer(userAgent.value) }
+        val outcome = onASmallStack { catchingFailures { analyzer(userAgent.value) } }
 
-        assertThat(clientInfo).isNotNull()
+        assertThat(outcome.isSuccess).isTrue()
     }
 
     private fun deeplyNestedUserAgents() = parameterizedTestArguments(

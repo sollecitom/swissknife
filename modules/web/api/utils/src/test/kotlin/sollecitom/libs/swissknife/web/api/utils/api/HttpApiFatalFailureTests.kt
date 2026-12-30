@@ -4,6 +4,7 @@ import assertk.assertThat
 import assertk.assertions.containsExactly
 import assertk.assertions.isEmpty
 import assertk.assertions.isEqualTo
+import assertk.assertions.isFalse
 import assertk.assertions.isInstanceOf
 import assertk.assertions.isNotNull
 import assertk.assertions.prop
@@ -33,6 +34,8 @@ import sollecitom.libs.swissknife.json.parsing.JsonParsing
 import sollecitom.libs.swissknife.json.utils.JsonSchema
 import sollecitom.libs.swissknife.json.utils.asSchema
 import sollecitom.libs.swissknife.kotlin.failure.policy.catchingFailures
+import sollecitom.libs.swissknife.logger.test.utils.hasMessagesContaining
+import sollecitom.libs.swissknife.logger.test.utils.withCapturedLogsOf
 import sollecitom.libs.swissknife.web.api.domain.endpoint.Endpoint
 import sollecitom.libs.swissknife.web.api.utils.filters.catchAndLogErrors
 import java.io.InputStream
@@ -45,6 +48,7 @@ import java.util.concurrent.TimeUnit.SECONDS
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.concurrent.thread
 import kotlin.time.Duration.Companion.minutes
+import kotlin.time.Duration.Companion.seconds
 
 // A fatal failure while serving a request goes to the halter, which these tests replace with recorders, so none of them can exit the test JVM.
 @TestInstance(PER_CLASS)
@@ -82,8 +86,9 @@ class HttpApiFatalFailureTests {
         val endpoint = AnsweringEndpoint("/streaming") { Response(Status.OK).body(Body(FailingAfterSomeBytes(StackOverflowError("too deep")))) }
 
         serving(halter, endpoints = setOf(endpoint)) { exchange("GET /streaming HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n") }
+        val halts = halter.awaitHalts(count = 1, timeout = 10.seconds)
 
-        assertThat(halter.halts).single().prop(RecordingProcessHalter.Halt::reason).isInstanceOf<StackOverflowError>()
+        assertThat(halts).single().prop(RecordingProcessHalter.Halt::reason).isInstanceOf<StackOverflowError>()
     }
 
     @Test
@@ -121,14 +126,17 @@ class HttpApiFatalFailureTests {
         val bothInFlight = CyclicBarrier(2)
         val endpoint = FailingEndpoint("/fatal") { bothInFlight.await(10, SECONDS); throw NoClassDefFoundError("missing") }
 
-        val statuses = serving(halter, endpoints = setOf(endpoint)) {
-            val requests = (1..2).map { CompletableFuture.supplyAsync { exchange("GET /fatal HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n").status } }
-            requests.map { it.get(10, SECONDS) }
+        val logged = withCapturedLogsOf(ProcessHalter) {
+            serving(halter, endpoints = setOf(endpoint)) {
+                val requests = (1..2).map { CompletableFuture.supplyAsync { exchange("GET /fatal HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n").status } }
+                requests.map { it.get(10, SECONDS) }
+            }
         }
         exited.get(5, SECONDS)
 
-        assertThat(statuses).containsExactly(500, 500)
+        assertThat(logged.result).containsExactly(500, 500)
         assertThat(exits.get()).isEqualTo(1)
+        assertThat(logged.entries).hasMessagesContaining("Halting the process after a fatal failure while serving GET /fatal", "Already halting; another fatal failure while serving GET /fatal")
     }
 
     @Test
@@ -144,12 +152,13 @@ class HttpApiFatalFailureTests {
         val response = CompletableFuture.supplyAsync { api.exchange("GET /slow HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n") }
         entered.await(10, SECONDS)
         val stopping = thread(name = "stopping") { runBlocking { api.stop() } }
-        Thread.sleep(200)
+        awaitUntil(timeoutMillis = 10_000) { api.isStopping }
         proceed.countDown()
         val status = response.get(10, SECONDS).status
         stopping.join(10_000)
 
         assertThat(status).isEqualTo(200)
+        assertThat(stopping.isAlive).isFalse()
         halter.assertNoHalts()
     }
 
@@ -183,6 +192,16 @@ class HttpApiFatalFailureTests {
         val api = HttpApi(app = { Response(Status.OK) }, requestedPort = RequestedPort.randomAvailable, halter = RecordingProcessHalter())
 
         assertThat(api.jettyHandler).isNotNull().isInstanceOf<FatalFailureHaltingHandler>()
+    }
+
+    // Waits for a condition the code under test exposes, checking it often, so the test moves on as soon as it holds.
+    private fun awaitUntil(timeoutMillis: Long, condition: () -> Boolean) {
+
+        val deadline = System.nanoTime() + timeoutMillis * 1_000_000
+        while (!condition()) {
+            check(System.nanoTime() < deadline) { "the condition didn't hold within ${timeoutMillis}ms" }
+            Thread.onSpinWait()
+        }
     }
 
     private fun <RESULT> serving(halter: ProcessHalter, endpoints: Set<Endpoint>, requestFilter: Filter = Filter.NoOp, exchanges: HttpApi.() -> RESULT): RESULT {

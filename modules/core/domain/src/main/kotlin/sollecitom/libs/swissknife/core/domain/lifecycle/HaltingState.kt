@@ -1,5 +1,6 @@
 package sollecitom.libs.swissknife.core.domain.lifecycle
 
+import sollecitom.libs.swissknife.kotlin.failure.policy.fatalFailure
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
@@ -18,13 +19,22 @@ class HaltingState {
     // True for the one call that starts the halt; it allocates nothing, so it works when the process is out of memory.
     internal fun claimTheHalt(): Boolean = halting.compareAndSet(false, true)
 
+    // The first halt's failure is logged in full, so a later failure of its class is counted.
+    internal fun recordTheHalt(reason: Throwable) {
+
+        val _ = loggedClasses.add(reason.loggedClass())
+    }
+
     internal fun recordLater(reason: Throwable): LaterFailure = when {
-        loggedClasses.add(reason.javaClass) -> LaterFailure.FirstOfItsClass
+        loggedClasses.add(reason.loggedClass()) -> LaterFailure.FirstOfItsClass
         else -> counted.incrementAndGet().let { count -> LaterFailure.Counted(count, isReportable = count.isPowerOfTen() && count.isNewlyLogged()) }
     }
 
     // The count of later failures not logged yet, if any, marking it logged.
     internal fun countNotYetLogged(): Long? = counted.get().takeIf { count -> count.isNewlyLogged() }
+
+    // A wrapper carrying a fatal failure is recorded under the class of the failure it carries, so repeats of the real cause are counted together.
+    private fun Throwable.loggedClass(): Class<out Throwable> = (fatalFailure ?: this).javaClass
 
     private fun Long.isNewlyLogged(): Boolean {
 

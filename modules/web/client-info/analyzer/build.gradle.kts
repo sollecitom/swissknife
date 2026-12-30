@@ -14,5 +14,6 @@ dependencies {
 
     testImplementation(projects.correlationCoreTestUtils)
     testImplementation(projects.coreTestUtils)
+    testImplementation(projects.kotlinFailurePolicy)
     testRuntimeOnly(projects.loggerSlf4jAdapter)
 }

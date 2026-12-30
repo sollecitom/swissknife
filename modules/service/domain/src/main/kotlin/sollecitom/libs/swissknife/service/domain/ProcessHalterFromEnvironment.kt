@@ -6,7 +6,7 @@ import sollecitom.libs.swissknife.configuration.domain.EnvironmentKey
 import sollecitom.libs.swissknife.configuration.domain.Key
 import sollecitom.libs.swissknife.core.domain.lifecycle.HaltingState
 import sollecitom.libs.swissknife.core.domain.lifecycle.ProcessHalter
-import sollecitom.libs.swissknife.core.domain.lifecycle.standard
+import sollecitom.libs.swissknife.core.domain.lifecycle.ofTheProcess
 import kotlin.time.Duration
 
 /** How long a halted process waits for an orderly exit before it's forced to stop, from `1ms` to `Int.MAX_VALUE` milliseconds. Keep it within the time the orchestrator allows a process to terminate. */
@@ -21,7 +21,7 @@ fun ProcessHalter.Companion.fromEnvironment(environment: Environment): ProcessHa
     val problems = ConfigurationProblems()
     val shutdownGracePeriod = problems.within(EnvironmentKey.shutdownGracePeriod, environment, accepted = ProcessHalter.acceptedShutdownGracePeriods)
     problems.reportAndRefuseIfAny()
-    return ProcessHalter.standard(state = HaltingState.process, shutdownGracePeriod = shutdownGracePeriod!!)
+    return ProcessHalter.ofTheProcess(shutdownGracePeriod = shutdownGracePeriod!!)
 }
 
 private val shutdownGracePeriodKey = EnvironmentKey.duration().defaulted("shutdown.grace.period", ProcessHalter.defaultShutdownGracePeriod)
