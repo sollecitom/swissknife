@@ -3,6 +3,8 @@ package sollecitom.libs.swissknife.pulsar.messaging.adapter.consumer
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.withTimeoutOrNull
 import org.apache.pulsar.client.api.v5.Message
 import sollecitom.libs.swissknife.kotlin.failure.policy.suspendCatchingFailures
 import sollecitom.libs.swissknife.logger.core.loggable.Loggable
@@ -36,13 +38,15 @@ internal suspend fun <CONSUMER> subscribingUntilStopped(consumerName: String, to
 
 /*
  * Decodes [message], re-attempting a decode that must be retried, waiting by [retry] between attempts, so receive() only ever hands over decoded messages. The wait is a
- * suspension, so it stops on the caller's cancellation. Each failed attempt is logged, an unmatched one as an error, and shown in the consumer's health detail.
+ * suspension, so it stops on the caller's cancellation, and it ends early once the consumer's [running] job ends; before each attempt [ensureRunning] throws if the consumer
+ * was stopped or closed, so a stop ends the retrying. Each failed attempt is logged, an unmatched one as an error, and shown in the consumer's health detail.
  */
-internal suspend fun <RAW, DECODED : Any> decodingUntilSettled(message: Message<RAW>, id: PulsarMessageId, retry: DecodeRetry, health: ConsumerHealth, decode: suspend (Message<RAW>) -> PulsarDecoding<DECODED>): PulsarDecoding<DECODED> {
+internal suspend fun <RAW, DECODED : Any> decodingUntilSettled(message: Message<RAW>, id: PulsarMessageId, retry: DecodeRetry, health: ConsumerHealth, decode: suspend (Message<RAW>) -> PulsarDecoding<DECODED>, running: Job, ensureRunning: () -> Unit): PulsarDecoding<DECODED> {
 
     val since = TimeSource.Monotonic.markNow()
     var failedAttempts = 0
     while (true) {
+        ensureRunning()
         when (val decoding = decode(message)) {
             is PulsarDecoding.Decoded, is PulsarDecoding.Undecodable -> return decoding.also { if (failedAttempts > 0) health.decodeSettled(id.topic) }
             is PulsarDecoding.Retry -> {
@@ -55,7 +59,7 @@ internal suspend fun <RAW, DECODED : Any> decodingUntilSettled(message: Message<
             }
         }
         failedAttempts++
-        delay(retry.delayAfter(failedAttempts))
+        withTimeoutOrNull(retry.delayAfter(failedAttempts)) { running.join() }
     }
 }
 

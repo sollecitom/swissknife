@@ -44,7 +44,7 @@ class TopicAcknowledgementsTests {
         val skip = acknowledgements.consumed(segment = B, position = "B1")
 
         assertThat(acknowledgements.skipped(skip)).isNull()
-        assertThat(acknowledgements.acknowledged(handed)).containsExactly(listOf("A1"), listOf("A1", "B1"))
+        assertThat(acknowledgements.acknowledge(handed)).containsExactly(listOf("A1"), listOf("A1", "B1"))
         assertThat(acknowledgements.heldSkips).isEqualTo(0)
     }
 
@@ -57,7 +57,7 @@ class TopicAcknowledgementsTests {
         val skip = acknowledgements.consumed(segment = A, position = "A3")
         acknowledgements.skipped(skip)
 
-        assertThat(acknowledgements.acknowledged(first)).containsExactly(listOf("A1"))
+        assertThat(acknowledgements.acknowledge(first)).containsExactly(listOf("A1"))
         assertThat(acknowledgements.heldSkips).isEqualTo(1)
     }
 
@@ -69,19 +69,88 @@ class TopicAcknowledgementsTests {
         acknowledgements.skipped(acknowledgements.consumed(segment = A, position = "A2"))
         val later = acknowledgements.consumed(segment = A, position = "A3").also(acknowledgements::handedOver)
 
-        assertThat(acknowledgements.acknowledged(later)).containsExactly(listOf("A3"))
+        assertThat(acknowledgements.acknowledge(later)).containsExactly(listOf("A3"))
         assertThat(acknowledgements.heldSkips).isEqualTo(0)
     }
 
     @Test
-    fun `consecutive held skips are released together, in order`() {
+    fun `of consecutive skips held after one message, only the last is kept, and its vector covers the rest`() {
 
         val acknowledgements = TopicAcknowledgements<String>()
         val handed = acknowledgements.consumed(segment = A, position = "A1").also(acknowledgements::handedOver)
         acknowledgements.skipped(acknowledgements.consumed(segment = A, position = "A2"))
         acknowledgements.skipped(acknowledgements.consumed(segment = B, position = "B1"))
 
-        assertThat(acknowledgements.acknowledged(handed)).containsExactly(listOf("A1"), listOf("A2"), listOf("A2", "B1"))
+        assertThat(acknowledgements.heldSkips).isEqualTo(1)
+        assertThat(acknowledgements.acknowledge(handed)).containsExactly(listOf("A1"), listOf("A2", "B1"))
+    }
+
+    @Test
+    fun `skips held after different messages are each kept, and each released by its own message`() {
+
+        val acknowledgements = TopicAcknowledgements<String>()
+        val first = acknowledgements.consumed(segment = A, position = "A1").also(acknowledgements::handedOver)
+        acknowledgements.skipped(acknowledgements.consumed(segment = A, position = "A2"))
+        val second = acknowledgements.consumed(segment = A, position = "A3").also(acknowledgements::handedOver)
+        acknowledgements.skipped(acknowledgements.consumed(segment = B, position = "B1"))
+
+        assertThat(acknowledgements.heldSkips).isEqualTo(2)
+        assertThat(acknowledgements.acknowledge(first)).containsExactly(listOf("A1"), listOf("A2"))
+        assertThat(acknowledgements.acknowledge(second)).containsExactly(listOf("A3"), listOf("A3", "B1"))
+    }
+
+    @Test
+    fun `an acknowledgement that failed to send plans the same vectors again, and releases nothing until it's sent`() {
+
+        val acknowledgements = TopicAcknowledgements<String>()
+        val handed = acknowledgements.consumed(segment = A, position = "A1").also(acknowledgements::handedOver)
+        acknowledgements.skipped(acknowledgements.consumed(segment = B, position = "B1"))
+
+        val failed = acknowledgements.acknowledging(handed)
+        val retried = acknowledgements.acknowledging(handed)
+
+        assertThat(retried.vectors).isEqualTo(failed.vectors)
+        assertThat(acknowledgements.heldSkips).isEqualTo(1)
+        assertThat(acknowledgements.skipped(acknowledgements.consumed(segment = B, position = "B2"))).isNull()
+    }
+
+    @Test
+    fun `a segment whose latest position is acknowledged leaves the vectors`() {
+
+        val acknowledgements = TopicAcknowledgements<String>()
+        acknowledgements.consumed(segment = A, position = "A1").also(acknowledgements::handedOver)
+        val b1 = acknowledgements.consumed(segment = B, position = "B1").also(acknowledgements::handedOver)
+
+        acknowledgements.acknowledge(b1)
+        val b2 = acknowledgements.consumed(segment = B, position = "B2")
+
+        assertThat(acknowledgements.segmentsTracked).isEqualTo(1)
+        assertThat(b2.vector).containsExactly("B2")
+    }
+
+    @Test
+    fun `a segment with a position consumed after the one acknowledged stays in the vectors`() {
+
+        val acknowledgements = TopicAcknowledgements<String>()
+        val a1 = acknowledgements.consumed(segment = A, position = "A1").also(acknowledgements::handedOver)
+        acknowledgements.consumed(segment = A, position = "A2").also(acknowledgements::handedOver)
+
+        acknowledgements.acknowledge(a1)
+
+        assertThat(acknowledgements.segmentsTracked).isEqualTo(1)
+        assertThat(acknowledgements.consumed(segment = B, position = "B1").vector).containsExactly("A2", "B1")
+    }
+
+    @Test
+    fun `a skip sent at once takes its segments out of the vectors`() {
+
+        val acknowledgements = TopicAcknowledgements<String>()
+        val skip = acknowledgements.consumed(segment = A, position = "A1")
+
+        acknowledgements.skipped(skip)
+        acknowledgements.skipSent(skip)
+
+        assertThat(acknowledgements.segmentsTracked).isEqualTo(0)
     }
 
     @Test
@@ -89,7 +158,7 @@ class TopicAcknowledgementsTests {
 
         val acknowledgements = TopicAcknowledgements<String>()
         val handed = acknowledgements.consumed(segment = A, position = "A1").also(acknowledgements::handedOver)
-        acknowledgements.acknowledged(handed)
+        acknowledgements.acknowledge(handed)
 
         assertThat(acknowledgements.skipped(acknowledgements.consumed(segment = A, position = "A2"))).isEqualTo(listOf("A2"))
     }
@@ -100,10 +169,12 @@ class TopicAcknowledgementsTests {
         val acknowledgements = TopicAcknowledgements<String>()
         val first = acknowledgements.consumed(segment = A, position = "A1").also(acknowledgements::handedOver)
         val second = acknowledgements.consumed(segment = A, position = "A2").also(acknowledgements::handedOver)
-        acknowledgements.acknowledged(second)
+        acknowledgements.acknowledge(second)
 
-        assertThat(acknowledgements.acknowledged(first)).isEmpty()
+        assertThat(acknowledgements.acknowledge(first)).isEmpty()
     }
+
+    private fun TopicAcknowledgements<String>.acknowledge(message: Consumed<String>): List<List<String>> = acknowledging(message).also(::acknowledged).vectors
 
     private companion object {
         const val A = 0L

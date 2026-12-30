@@ -17,14 +17,14 @@ import sollecitom.libs.swissknife.pulsar.messaging.adapter.decoding.DecodeRow
 import sollecitom.libs.swissknife.pulsar.messaging.adapter.decoding.PulsarDecoding
 import sollecitom.libs.swissknife.pulsar.messaging.adapter.decoding.PulsarMessageDecoding
 import sollecitom.libs.swissknife.pulsar.utils.clientTopicName
-import sollecitom.libs.swissknife.pulsar.utils.consumerHandOverLimit
 import java.time.Duration
 import org.apache.avro.Schema as AvroSchema
 
 /**
  * An ordered consumer of Avro values on [topics], one Stream consumer per topic, receiving under `Schema.autoConsume()`: Pulsar decodes each message with its writer's schema, and
  * [read] maps the message's bytes, given that writer schema, to a value when the value is first read. Undecodable messages are skipped, and anything that could decode later is
- * retried in place, under [options]. [customize] runs after the adapter's own settings. Refuses a topic of a kind this client can't address.
+ * retried in place, under [options]. [customize] runs after the adapter's own settings. Refuses a topic of a kind this client can't address, and a client built without a
+ * message size limit, as producers do: the consumer's memory bound assumes it.
  */
 fun <VALUE> PulsarClient.newAvroMessageConsumer(topics: Set<Topic>, consumerName: Name, subscriptionName: Name, read: (bytes: ByteArray, writerSchema: AvroSchema) -> VALUE, options: PulsarStreamConsumerOptions = PulsarStreamConsumerOptions(), customize: StreamConsumerBuilder<GenericRecord>.() -> StreamConsumerBuilder<GenericRecord> = { defaultConsumerCustomization() }): ReadinessAwareMessageConsumer<VALUE> {
 
@@ -74,7 +74,8 @@ fun <VALUE : Any> PulsarClient.newSharedMessageConsumer(topics: Set<Topic>, cons
 private fun <RAW, DECODED : Any, VALUE> PulsarClient.streamConsumer(topics: Set<Topic>, consumerName: Name, subscriptionName: Name, schema: Schema<RAW>, options: PulsarStreamConsumerOptions, customize: StreamConsumerBuilder<RAW>.() -> StreamConsumerBuilder<RAW>, decode: suspend (Message<RAW>) -> PulsarDecoding<DECODED>, read: (Message<RAW>, DECODED) -> VALUE): ReadinessAwareMessageConsumer<VALUE> {
 
     topics.forEach { it.clientTopicName() }
-    return PulsarStreamMessageConsumer(topics = topics, name = consumerName, subscriptionName = subscriptionName, handOverLimit = consumerHandOverLimit, options = options, decode = decode, read = read, newBuilder = { topic ->
+    requiredMessageSizeLimit()
+    return PulsarStreamMessageConsumer(topics = topics, name = consumerName, subscriptionName = subscriptionName, options = options, decode = decode, read = read, newBuilder = { topic ->
         newStreamConsumer(schema).topic(topic.clientTopicName()).subscriptionName(subscriptionName.value).consumerName(consumerName.value).acknowledgmentGroupTime(Duration.ZERO).customize()
     })
 }
@@ -82,7 +83,8 @@ private fun <RAW, DECODED : Any, VALUE> PulsarClient.streamConsumer(topics: Set<
 private fun <RAW, DECODED : Any, VALUE> PulsarClient.sharedConsumer(topics: Set<Topic>, consumerName: Name, subscriptionName: Name, schema: Schema<RAW>, options: PulsarStreamConsumerOptions, customize: QueueConsumerBuilder<RAW>.() -> QueueConsumerBuilder<RAW>, decode: suspend (Message<RAW>) -> PulsarDecoding<DECODED>, read: (Message<RAW>, DECODED) -> VALUE): ReadinessAwareMessageConsumer<VALUE> {
 
     topics.forEach { it.clientTopicName() }
-    return PulsarSharedMessageConsumer(topics = topics, name = consumerName, subscriptionName = subscriptionName, handOverLimit = consumerHandOverLimit, options = options, decode = decode, read = read, newBuilder = { topic ->
+    requiredMessageSizeLimit()
+    return PulsarSharedMessageConsumer(topics = topics, name = consumerName, subscriptionName = subscriptionName, options = options, decode = decode, read = read, newBuilder = { topic ->
         newQueueConsumer(schema).topic(topic.clientTopicName()).subscriptionName(subscriptionName.value).consumerName(consumerName.value).acknowledgmentGroupTime(Duration.ZERO).receiverQueueSize(SHARED_RECEIVE_QUEUE_SIZE).customize()
     })
 }

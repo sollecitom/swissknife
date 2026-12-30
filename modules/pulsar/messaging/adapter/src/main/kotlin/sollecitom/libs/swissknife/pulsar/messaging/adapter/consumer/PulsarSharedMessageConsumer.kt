@@ -7,6 +7,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.channels.ClosedReceiveChannelException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.future.await
 import kotlinx.coroutines.isActive
@@ -36,7 +37,6 @@ import sollecitom.libs.swissknife.pulsar.messaging.adapter.protocol.ids.PulsarMe
 import sollecitom.libs.swissknife.pulsar.messaging.internals.Reached
 import sollecitom.libs.swissknife.pulsar.messaging.internals.segmentPosition
 import sollecitom.libs.swissknife.readiness.domain.ReadinessCheckResult
-import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
 
 /**
@@ -47,7 +47,6 @@ internal class PulsarSharedMessageConsumer<RAW, DECODED : Any, VALUE>(
     override val topics: Set<Topic>,
     override val name: Name,
     override val subscriptionName: Name,
-    handOverLimit: Duration,
     private val options: PulsarStreamConsumerOptions,
     private val newBuilder: (Topic) -> QueueConsumerBuilder<RAW>,
     private val decode: suspend (Message<RAW>) -> PulsarDecoding<DECODED>,
@@ -55,7 +54,7 @@ internal class PulsarSharedMessageConsumer<RAW, DECODED : Any, VALUE>(
     private val logEntries: LogEntries = LogEntries(),
 ) : ReadinessAwareMessageConsumer<VALUE> {
 
-    private val health = ConsumerHealth(consumerName = name.value, handOverLimit = handOverLimit)
+    private val health = ConsumerHealth(consumerName = name.value, handOverLimit = options.consumerHandOverLimit)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO + CoroutineName("pulsar-shared-consumer-${name.value}"))
     private val deliveries = Channel<Delivery>(Channel.RENDEZVOUS)
     private val lifecycle = Mutex()
@@ -67,11 +66,12 @@ internal class PulsarSharedMessageConsumer<RAW, DECODED : Any, VALUE>(
     override val readinessCheck: suspend CoroutineScope.() -> ReadinessCheckResult get() = { health.readiness }
     override val healthDetail: List<String> get() = health.detail
 
+    // Starting a started consumer does nothing, as the v4 adapter's start() did; starting a stopped one is refused.
     override suspend fun start() {
         lifecycle.withLock {
 
-            check(streams.isEmpty()) { "Pulsar consumer '${name.value}' was already started" }
             check(!stopped) { "Pulsar consumer '${name.value}' was stopped" }
+            if (streams.isNotEmpty()) return
             streams = topics.map { topic -> TopicQueue(topic, newBuilder(topic)) }
             streams.forEach { stream -> scope.launch { stream.pump() } }
         }
@@ -80,7 +80,7 @@ internal class PulsarSharedMessageConsumer<RAW, DECODED : Any, VALUE>(
     override suspend fun receive(): ReceivedMessage<VALUE> {
 
         while (true) {
-            closedWith?.let { throw it }
+            ensureRunning()
             val delivery = deliveries.receive()
             delivery.stream.consume(delivery.message)?.let { return it }
         }
@@ -98,10 +98,15 @@ internal class PulsarSharedMessageConsumer<RAW, DECODED : Any, VALUE>(
 
     override fun close() = stopBlocking()
 
+    private fun ensureRunning() {
+        closedWith?.let { throw it }
+        if (stopped) throw ClosedReceiveChannelException("Pulsar consumer '${name.value}' was stopped")
+    }
+
     private fun failClosed(failure: PulsarClientUnsupported): Nothing {
 
         closedWith = failure
-        health.unsupported(failure.message.orEmpty())
+        health.closed(failure.message.orEmpty())
         logger.error(failure) { "Pulsar shared consumer '${name.value}' closes: ${failure.message}" }
         scope.cancel()
         streams.forEach { it.closeWithoutWaiting() }
@@ -166,7 +171,7 @@ internal class PulsarSharedMessageConsumer<RAW, DECODED : Any, VALUE>(
             current.async().acknowledge(message.id())
         }
 
-        private suspend fun decoded(message: Message<RAW>, id: PulsarMessageId): PulsarDecoding<DECODED> = decodingUntilSettled(message, id, options.decodeRetry, health, decode)
+        private suspend fun decoded(message: Message<RAW>, id: PulsarMessageId): PulsarDecoding<DECODED> = decodingUntilSettled(message, id, options.decodeRetry, health, decode, running = scope.coroutineContext.job, ensureRunning = ::ensureRunning)
 
         suspend fun close() {
             consumer?.let { subscribed -> suspendCatchingFailures { subscribed.async().close().await() }.onFailure { logger.warn(it) { "Failed to close Pulsar shared consumer '${name.value}' on topic ${topic.fullName.value}" } } }

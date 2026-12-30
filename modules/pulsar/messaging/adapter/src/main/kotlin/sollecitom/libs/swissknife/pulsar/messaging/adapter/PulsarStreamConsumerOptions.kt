@@ -1,18 +1,31 @@
 package sollecitom.libs.swissknife.pulsar.messaging.adapter
 
+import sollecitom.libs.swissknife.pulsar.domain.PulsarClientConfiguration
+import sollecitom.libs.swissknife.pulsar.domain.PulsarClientSettings
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 
-/** How a Pulsar consumer behaves where its caller decides: how it waits before re-attempting a decode that must be retried. Equal when every option is. */
-class PulsarStreamConsumerOptions(val decodeRetry: DecodeRetry = DecodeRetry()) {
+/**
+ * How a Pulsar consumer behaves where its caller decides: how it waits before re-attempting a decode that must be retried, and how long its subscribe may be refused as busy
+ * before it warns, [consumerHandOverLimit], which follows the broker's consumer session grace period. Services fill the limit from their client settings, with
+ * [PulsarClientSettings.consumerOptions]. Refuses a limit that isn't positive. Equal when every option is.
+ */
+class PulsarStreamConsumerOptions(val decodeRetry: DecodeRetry = DecodeRetry(), val consumerHandOverLimit: Duration = PulsarClientConfiguration.defaultConsumerHandOverLimit) {
 
-    override fun equals(other: Any?) = this === other || other is PulsarStreamConsumerOptions && decodeRetry == other.decodeRetry
+    init {
+        require(consumerHandOverLimit.isPositive()) { "The consumer hand-over limit must be positive: $consumerHandOverLimit" }
+    }
 
-    override fun hashCode() = decodeRetry.hashCode()
+    override fun equals(other: Any?) = this === other || other is PulsarStreamConsumerOptions && decodeRetry == other.decodeRetry && consumerHandOverLimit == other.consumerHandOverLimit
 
-    override fun toString() = "PulsarStreamConsumerOptions(decodeRetry: $decodeRetry)"
+    override fun hashCode() = 31 * decodeRetry.hashCode() + consumerHandOverLimit.hashCode()
+
+    override fun toString() = "PulsarStreamConsumerOptions(decodeRetry: $decodeRetry, consumerHandOverLimit: $consumerHandOverLimit)"
 }
+
+/** Consumer options with these settings' consumer hand-over limit, and [decodeRetry]. */
+fun PulsarClientSettings.consumerOptions(decodeRetry: DecodeRetry = DecodeRetry()): PulsarStreamConsumerOptions = PulsarStreamConsumerOptions(decodeRetry = decodeRetry, consumerHandOverLimit = consumerHandOverLimit)
 
 /**
  * How long `receive()` waits before re-attempting a decode that must be retried: [initialDelay] first, then doubling, up to [maximumDelay]. It never runs out, so a message that

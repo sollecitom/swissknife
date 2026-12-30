@@ -8,6 +8,8 @@ import assertk.assertions.isInstanceOf
 import assertk.assertions.isEmpty
 import assertk.assertions.isNotNull
 import assertk.assertions.isNull
+import assertk.assertions.isTrue
+import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withTimeoutOrNull
@@ -27,6 +29,7 @@ import sollecitom.libs.swissknife.core.test.utils.text.random
 import sollecitom.libs.swissknife.core.utils.Generators
 import sollecitom.libs.swissknife.core.utils.from
 import sollecitom.libs.swissknife.kotlin.failure.policy.catchingFailures
+import sollecitom.libs.swissknife.kotlin.failure.policy.suspendCatchingFailures
 import sollecitom.libs.swissknife.messaging.domain.message.Message
 import sollecitom.libs.swissknife.messaging.domain.message.consumer.MessageConsumer
 import sollecitom.libs.swissknife.messaging.domain.message.forkContext
@@ -44,6 +47,9 @@ import sollecitom.libs.swissknife.readiness.domain.ReadinessCheckResult
 import sollecitom.libs.swissknife.test.utils.assertions.failedThrowing
 import sollecitom.libs.swissknife.test.utils.execution.utils.test
 import java.io.ByteArrayOutputStream
+import java.util.concurrent.atomic.AtomicBoolean
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 
 /*
@@ -232,6 +238,81 @@ class PulsarStreamConsumerTests : Generators by Generators.from() {
         assertThat(redelivered).containsExactly(1, 2, 3)
     }
 
+    @Test
+    fun `a message whose receive() timed out while its decode was retried is handed over next, before any later one`() = test(timeout = 90.seconds) {
+
+        val topic = newTopic()
+        produce(topic, "1")
+        produce(topic, "2")
+        val stalling = AtomicBoolean(true)
+        val consumer = client.newMessageConsumer(setOf(topic), consumerName = Name.random(), subscriptionName = Name.random(), schema = StallingSchema(stalled = "1", stalling), options = QUICK_RETRY)
+        consumer.start()
+
+        val timedOut = withTimeoutOrNull(3.seconds) { consumer.receive() }
+        stalling.set(false)
+        val next = withTimeout(30.seconds) { consumer.receive() }
+        val after = withTimeout(30.seconds) { consumer.receive() }
+        consumer.stop()
+
+        assertThat(timedOut).isNull()
+        assertThat(next.value).isEqualTo("1")
+        assertThat(after.value).isEqualTo("2")
+    }
+
+    @Test
+    fun `a message whose receive() timed out while its decode was retried isn't acknowledged, and comes back after a restart`() = test(timeout = 90.seconds) {
+
+        val topic = newTopic()
+        produce(topic, "1")
+        produce(topic, "2")
+        val subscription = Name.random()
+        val stalling = AtomicBoolean(true)
+        val stalled = client.newMessageConsumer(setOf(topic), consumerName = Name.random(), subscriptionName = subscription, schema = StallingSchema(stalled = "1", stalling), options = QUICK_RETRY)
+        stalled.start()
+        val first = withTimeoutOrNull(3.seconds) { stalled.receive() }
+        val second = withTimeoutOrNull(3.seconds) { stalled.receive() }
+        stalled.stop()
+
+        val redelivered = consumingStrings(topic, subscription) { it.receive() }
+
+        assertThat(first).isNull()
+        assertThat(second).isNull()
+        assertThat(redelivered.value).isEqualTo("1")
+    }
+
+    @Test
+    fun `stopping a consumer ends a receive() waiting to retry a decode`() = test(timeout = 60.seconds) {
+
+        val topic = newTopic()
+        produce(topic, "1")
+        val consumer = client.newMessageConsumer(setOf(topic), consumerName = Name.random(), subscriptionName = Name.random(), schema = StallingSchema(stalled = "1", AtomicBoolean(true)), options = PulsarStreamConsumerOptions(decodeRetry = DecodeRetry(initialDelay = 1.minutes, maximumDelay = 1.minutes)))
+        consumer.start()
+        val receiving = async { suspendCatchingFailures { consumer.receive() } }
+        delay(3.seconds)
+
+        consumer.stop()
+        val outcome = withTimeout(10.seconds) { receiving.await() }
+
+        assertThat(outcome.isFailure).isTrue()
+    }
+
+    @Test
+    fun `starting a started consumer changes nothing: it subscribes once, and receives`() = test(timeout = 60.seconds) {
+
+        val topic = newTopic()
+        produce(topic, json(1))
+        val consumer = client.newJsonMessageConsumer(setOf(topic), consumerName = Name.random(), subscriptionName = Name.random(), read = { it.getInt("n") })
+
+        consumer.start()
+        consumer.start()
+        val received = withTimeout(30.seconds) { consumer.receive() }
+        val detail = consumer.healthDetail
+        consumer.stop()
+
+        assertThat(received.value).isEqualTo(1)
+        assertThat(detail).isEmpty()
+    }
+
     @AfterAll
     fun stopPulsar() {
         client.close()
@@ -262,9 +343,27 @@ class PulsarStreamConsumerTests : Generators by Generators.from() {
         }
     }
 
+    private suspend fun <RESULT> consumingStrings(topic: Topic, subscription: Name, action: suspend (MessageConsumer<String>) -> RESULT): RESULT {
+
+        val consumer = client.newMessageConsumer(setOf(topic), consumerName = Name.random(), subscriptionName = subscription, schema = Schema.string())
+        consumer.start()
+        return try {
+            withTimeout(30.seconds) { action(consumer) }
+        } finally {
+            consumer.stop()
+        }
+    }
+
     private suspend fun ReadinessAwareMessageConsumer<*>.check(): ReadinessCheckResult = kotlinx.coroutines.coroutineScope { readinessCheck() }
 
     private fun json(n: Int) = """{"n":$n}"""
+
+    /* Strings, whose decode of [stalled] fails while [stalling] is set: a decode the consumer retries in place. */
+    private class StallingSchema(private val stalled: String, private val stalling: AtomicBoolean) : Schema<String> {
+        override fun encode(message: String) = message.encodeToByteArray()
+        override fun decode(bytes: ByteArray) = bytes.decodeToString().also { check(it != stalled || !stalling.get()) { "Decoding $it stalls" } }
+        override fun schemaInfo(): SchemaInfo = Schema.string().schemaInfo()
+    }
 
     /* Writes its bytes as they are, under whatever schema it declares. */
     private class RawSchema(private val info: SchemaInfo) : Schema<ByteArray> {
@@ -274,6 +373,7 @@ class PulsarStreamConsumerTests : Generators by Generators.from() {
     }
 
     private companion object {
+        val QUICK_RETRY = PulsarStreamConsumerOptions(decodeRetry = DecodeRetry(initialDelay = 100.milliseconds, maximumDelay = 100.milliseconds))
         const val PARENT = "swissknife-protocol-MESSAGE-CONTEXT-PARENT-MESSAGE-ID"
         const val ORIGINATING = "swissknife-protocol-MESSAGE-CONTEXT-ORIGINATING-MESSAGE-ID"
     }

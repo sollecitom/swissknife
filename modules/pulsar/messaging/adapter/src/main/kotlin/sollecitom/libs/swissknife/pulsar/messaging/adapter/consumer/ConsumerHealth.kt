@@ -14,23 +14,23 @@ import kotlin.time.TimeSource
  */
 internal class ConsumerHealth(private val consumerName: String, private val handOverLimit: Duration, private val timeSource: TimeSource = TimeSource.Monotonic) {
 
-    @Volatile private var unsupported: String? = null
+    @Volatile private var closedFor: String? = null
     private val subscribing = ConcurrentHashMap<Topic, SubscribeTrouble>()
     private val decoding = ConcurrentHashMap<Topic, String>()
     @Volatile private var logEntriesLost: String? = null
 
     val readiness: ReadinessCheckResult
         get() {
-            unsupported?.let { return ReadinessCheckResult.Failed(it) }
+            closedFor?.let { return ReadinessCheckResult.Failed(it) }
             val refused = subscribing.values.firstNotNullOfOrNull { it.refusal } ?: return ReadinessCheckResult.Passed
             return ReadinessCheckResult.Failed(refused)
         }
 
-    val detail: List<String> get() = listOfNotNull(unsupported) + subscribing.values.map { it.describe() } + decoding.values + listOfNotNull(logEntriesLost)
+    val detail: List<String> get() = listOfNotNull(closedFor) + subscribing.values.map { it.describe() } + decoding.values + listOfNotNull(logEntriesLost)
 
-    /** The Pulsar client can't give the consumer what it needs: it fails readiness for good. */
-    fun unsupported(reason: String) {
-        unsupported = reason
+    /** The consumer closed, for [reason], which no retry can fix: the Pulsar client can't give it what it needs, or the broker breaks a promise it makes. It fails readiness for good. */
+    fun closed(reason: String) {
+        closedFor = reason
     }
 
     /** A subscribe attempt on [topic] failed with [failure]; true when it has just passed the hand-over limit while busy, which the caller warns about once. */
