@@ -5,7 +5,9 @@ import assertk.assertions.isEqualTo
 import io.swagger.v3.core.util.Json
 import io.swagger.v3.oas.models.PathItem.HttpMethod.POST
 import io.swagger.v3.oas.models.examples.Example
+import io.swagger.v3.oas.models.media.ObjectSchema
 import io.swagger.v3.oas.models.media.Schema
+import io.swagger.v3.oas.models.media.StringSchema
 import io.swagger.v3.oas.models.media.JsonSchema as SwaggerJsonSchema
 import io.swagger.v3.oas.models.parameters.Parameter
 import sollecitom.libs.swissknife.compliance.checker.domain.checkAgainstRules
@@ -235,6 +237,22 @@ class OpenApiRulesTests {
             val result = api.checkAgainstRules(problemJsonRule)
 
             assertThat(result).isCompliant()
+        }
+
+        @Test
+        fun `validates a single example against an inline schema of a structured JSON media type`() {
+
+            val problemJsonRule = ExamplesSchemaComplianceRule(mediaTypesToCheck = setOf("application/problem+json"))
+            val api = apiWithResponseMediaType(mediaTypeName = "application/problem+json") {
+                schema = ObjectSchema().addProperty("reason", StringSchema()).addRequiredItem("reason")
+                example = mapOf("type" to "/problems/refused")
+            }
+
+            val result = api.checkAgainstRules(problemJsonRule)
+
+            assertThat(result).isNotCompliantWithOnlyViolation<ExamplesSchemaComplianceRule.IncompatibleJsonSchemaViolation, OpenAPI> { violation ->
+                assertThat(violation.location).isEqualTo(ExamplesSchemaComplianceRule.Location.ResponseBody("200"))
+            }
         }
 
         private fun apiWithHeaderParameter(examples: Map<String, Example>) = buildOpenApi {
