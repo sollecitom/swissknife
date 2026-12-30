@@ -18,6 +18,7 @@ import java.nio.ByteBuffer
  * A 500, which Jetty answers when a failure gets past every filter (a fatal one, such as a [LinkageError], which the failure policy passes on), carries the fixed `http.server-failed` failure, as `CatchAndLogErrorsRequestFilter` answers.
  * Any other status Jetty answers itself (a malformed request, a URI or headers too long, a request arriving while the server stops) carries no body, since no reason declares those, and its status says it all.
  * Jetty has already logged the failure when it calls this; this only shapes the answer, and never sees or changes what happens to the failure.
+ * Jetty catches every `Throwable` a handler throws and keeps serving; a real out-of-memory still ends the process, since the services' images run with `-XX:+ExitOnOutOfMemoryError`, but any other fatal failure (a `StackOverflowError`, a `LinkageError`) leaves it serving.
  */
 internal object ProblemJsonErrorHandler : Request.Handler {
 
