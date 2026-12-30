@@ -21,6 +21,7 @@ import org.apache.pulsar.client.api.v5.QueueConsumer
 import org.apache.pulsar.client.api.v5.QueueConsumerBuilder
 import sollecitom.libs.swissknife.core.domain.lifecycle.stopBlocking
 import sollecitom.libs.swissknife.core.domain.text.Name
+import sollecitom.libs.swissknife.kotlin.failure.policy.suspendCatchingEverything
 import sollecitom.libs.swissknife.kotlin.failure.policy.suspendCatchingFailures
 import sollecitom.libs.swissknife.logger.core.loggable.Loggable
 import sollecitom.libs.swissknife.messaging.domain.message.ReceivedMessage
@@ -41,7 +42,8 @@ import kotlin.time.Duration.Companion.seconds
 
 /**
  * The shared consumer, over one v5 Queue consumer per topic: unordered, and acknowledged one message at a time, so a skip acknowledges only itself. Decoding, lineage and the
- * skip rule are the ordered consumer's; it needs nothing from Pulsar's internals but reading where a message sits, and fails closed if it can't.
+ * skip rule are the ordered consumer's; it needs nothing from Pulsar's internals but reading where a message sits, and fails closed if it can't. A failure escaping a pump,
+ * a fatal one included, closes it the same way, so `receive()` throws that failure, a waiting one included, and the caller's failure policy halts on a fatal one.
  */
 internal class PulsarSharedMessageConsumer<RAW, DECODED : Any, VALUE>(
     override val topics: Set<Topic>,
@@ -59,7 +61,7 @@ internal class PulsarSharedMessageConsumer<RAW, DECODED : Any, VALUE>(
     private val deliveries = Channel<Delivery>(Channel.RENDEZVOUS)
     private val lifecycle = Mutex()
     private var streams: List<TopicQueue> = emptyList()
-    @Volatile private var closedWith: PulsarClientUnsupported? = null
+    @Volatile private var closedWith: Throwable? = null
     @Volatile private var stopped = false
 
     override val readinessCheckName = Name("Pulsar shared consumer ${name.value}")
@@ -73,7 +75,7 @@ internal class PulsarSharedMessageConsumer<RAW, DECODED : Any, VALUE>(
             check(!stopped) { "Pulsar consumer '${name.value}' was stopped" }
             if (streams.isNotEmpty()) return
             streams = topics.map { topic -> TopicQueue(topic, newBuilder(topic)) }
-            streams.forEach { stream -> scope.launch { stream.pump() } }
+            streams.forEach { stream -> scope.launch { closingOnFailure { stream.pump() } } }
         }
     }
 
@@ -105,13 +107,25 @@ internal class PulsarSharedMessageConsumer<RAW, DECODED : Any, VALUE>(
     }
 
     private fun failClosed(failure: PulsarClientUnsupported): Nothing {
+        closeFailed(failure)
+        throw failure
+    }
+
+    // Closes at once, without waiting: the pumps stop, the queue consumers close, readiness fails, and every receive(), the one waiting included, throws the same failure.
+    private fun closeFailed(failure: Throwable) {
 
         closedWith = failure
-        health.closed(failure.message.orEmpty())
+        health.closed(failure.message ?: failure::class.java.name)
         logger.error(failure) { "Pulsar shared consumer '${name.value}' closes: ${failure.message}" }
         scope.cancel()
         streams.forEach { it.closeWithoutWaiting() }
-        throw failure
+        deliveries.close(failure)
+    }
+
+    // The top of each pump, where nothing above can handle a failure: one that escapes, a fatal one included, closes the consumer with it, so receive() throws it and the
+    // caller halts on a fatal one, instead of the pump ending unseen and receive() waiting for good.
+    private suspend fun closingOnFailure(block: suspend () -> Unit) {
+        suspendCatchingEverything(block).onFailure(::closeFailed)
     }
 
     private inner class TopicQueue(val topic: Topic, private val builder: QueueConsumerBuilder<RAW>) {

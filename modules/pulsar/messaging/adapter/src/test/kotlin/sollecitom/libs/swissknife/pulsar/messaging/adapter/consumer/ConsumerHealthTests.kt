@@ -184,6 +184,19 @@ class ConsumerHealthTests {
         assertThat(health.detail).isEmpty()
     }
 
+    @Test
+    fun `a stopped consumer isn't ready, as it consumes nothing any more`() {
+
+        val health = ConsumerHealth(consumerName = CONSUMER, handOverLimit = 2.minutes, topics = setOf(topic))
+        health.subscribed(topic)
+        val whileRunning = health.readiness
+
+        health.stopped()
+
+        assertThat(whileRunning).isEqualTo(ReadinessCheckResult.Passed)
+        assertThat(health.readiness).isEqualTo(ReadinessCheckResult.Failed("consumer '$CONSUMER' was stopped"))
+    }
+
     private fun busy() = PulsarClientException.ConsumerBusyException("Exclusive consumer is already connected")
 
     /* Named as Pulsar's own, which the adapter matches by its simple name. */

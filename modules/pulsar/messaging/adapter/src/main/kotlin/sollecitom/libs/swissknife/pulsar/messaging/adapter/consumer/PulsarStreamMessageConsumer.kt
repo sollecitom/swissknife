@@ -21,6 +21,7 @@ import org.apache.pulsar.client.api.v5.StreamConsumer
 import org.apache.pulsar.client.api.v5.StreamConsumerBuilder
 import sollecitom.libs.swissknife.core.domain.lifecycle.stopBlocking
 import sollecitom.libs.swissknife.core.domain.text.Name
+import sollecitom.libs.swissknife.kotlin.failure.policy.suspendCatchingEverything
 import sollecitom.libs.swissknife.kotlin.failure.policy.suspendCatchingFailures
 import sollecitom.libs.swissknife.logger.core.loggable.Loggable
 import sollecitom.libs.swissknife.messaging.domain.message.ReceivedMessage
@@ -59,7 +60,8 @@ import sollecitom.libs.swissknife.messaging.domain.message.Message as DomainMess
  * message is the consumer's own: a second caller waits for the first. An acknowledgement that fails to send records nothing, so acknowledging again sends it again.
  *
  * Fails closed: if the Pulsar client can't bound the receive queue or take the acknowledgement vector, `start()` fails with [PulsarClientUnsupported]; if a received message's
- * position can't be read, the consumer closes, fails readiness, and `receive()` throws it.
+ * position can't be read, the consumer closes, fails readiness, and `receive()` throws it. A failure escaping one of its coroutines, a fatal one included, closes it the same way,
+ * so `receive()` throws that failure, a waiting one included, and the caller's failure policy halts on a fatal one.
  *
  * Given [reportAssignment], it also reports each topic's partitions, its segments, as [PartitionAssignments] describes, through v5's internal assignment listener: if that can't
  * be resolved, `start()` fails with [PulsarClientUnsupported]; if it can't be installed or read once running, or a segment is held only in part, the consumer closes and fails
@@ -87,7 +89,7 @@ internal class PulsarStreamMessageConsumer<RAW, DECODED : Any, VALUE>(
     private val receiving = Mutex()
     private var streams: List<TopicStream> = emptyList()
     @Volatile private var inFlight: Delivery? = null
-    @Volatile private var closedWith: RuntimeException? = null
+    @Volatile private var closedWith: Throwable? = null
     @Volatile private var stopped = false
 
     override val readinessCheckName = Name("Pulsar consumer ${name.value}")
@@ -107,8 +109,8 @@ internal class PulsarStreamMessageConsumer<RAW, DECODED : Any, VALUE>(
                 builder.boundReceiveQueue(options.receiveQueueSize).orUnsupported("bound its receive queue")
                 TopicStream(topic, builder, acknowledgement, watching)
             }
-            streams.forEach { stream -> scope.launch { stream.pump() } }
-            streams.forEach { stream -> stream.assignments?.let { assignments -> scope.launch { checkingReleases(assignments) } } }
+            streams.forEach { stream -> scope.launch { closingOnFailure { stream.pump() } } }
+            streams.forEach { stream -> stream.assignments?.let { assignments -> scope.launch { closingOnFailure { checkingReleases(assignments) } } } }
         }
     }
 
@@ -150,14 +152,21 @@ internal class PulsarStreamMessageConsumer<RAW, DECODED : Any, VALUE>(
         is Reached.Refused -> throw PulsarClientUnsupported(need, cause).also { health.closed(it.message.orEmpty()) }
     }
 
-    // Closes at once, without waiting: the pumps stop, the segment consumers close, readiness fails, and every receive() from now on throws the same failure.
-    private fun closeFailed(failure: RuntimeException) {
+    // Closes at once, without waiting: the pumps stop, the segment consumers close, readiness fails, and every receive(), the one waiting included, throws the same failure.
+    private fun closeFailed(failure: Throwable) {
 
         closedWith = failure
-        health.closed(failure.message.orEmpty())
+        health.closed(failure.message ?: failure::class.java.name)
         logger.error(failure) { "Pulsar consumer '${name.value}' closes: ${failure.message}" }
         scope.cancel()
         streams.forEach { it.closeWithoutWaiting() }
+        deliveries.close(failure)
+    }
+
+    // The top of each of the consumer's coroutines, where nothing above can handle a failure: one that escapes, a fatal one included, closes the consumer with it, so receive()
+    // throws it and the caller halts on a fatal one, instead of the coroutine ending unseen and receive() waiting for good.
+    private suspend fun closingOnFailure(block: suspend () -> Unit) {
+        suspendCatchingEverything(block).onFailure(::closeFailed)
     }
 
     private suspend fun checkingReleases(assignments: PartitionAssignments) {

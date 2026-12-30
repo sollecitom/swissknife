@@ -15,7 +15,8 @@ import kotlin.time.TimeMark
 import kotlin.time.TimeSource
 
 /**
- * What a consumer reports about itself: whether it's ready, and what it's retrying or warning about. Readiness fails only for what no retry can fix; everything retried stays
+ * What a consumer reports about itself: whether it's ready, and what it's retrying or warning about. Readiness fails only for what no retry can fix, and once the consumer has
+ * stopped; everything retried stays
  * ready, and is a line of detail. Thread-safe.
  */
 internal class ConsumerHealth(private val consumerName: String, private val handOverLimit: Duration, topics: Set<Topic>, private val timeSource: TimeSource = TimeSource.Monotonic) {
@@ -25,6 +26,7 @@ internal class ConsumerHealth(private val consumerName: String, private val hand
     private val decoding = ConcurrentHashMap<Topic, String>()
     private val processing = ConcurrentHashMap<Message.Id, String>()
     @Volatile private var logEntriesLost: String? = null
+    @Volatile private var hasStopped = false
     // Each topic's first subscribe attempt, settled once it has an outcome, or the consumer closed or stopped: a readiness check waits for them, so one right after start()
     // reports what the broker said, as v4's start() did by awaiting its subscribe, instead of nothing yet.
     private val firstSubscribeOutcomes = topics.associateWith { CompletableDeferred<Unit>() }
@@ -32,6 +34,7 @@ internal class ConsumerHealth(private val consumerName: String, private val hand
     val readiness: ReadinessCheckResult
         get() {
             closedFor?.let { return ReadinessCheckResult.Failed(it) }
+            if (hasStopped) return ReadinessCheckResult.Failed("consumer '$consumerName' was stopped")
             val refused = subscribing.values.firstNotNullOfOrNull { it.refusal } ?: return ReadinessCheckResult.Passed
             return ReadinessCheckResult.Failed(refused)
         }
@@ -83,8 +86,9 @@ internal class ConsumerHealth(private val consumerName: String, private val hand
         processing.remove(id)
     }
 
-    /** The consumer stopped: no processor is retrying any of its messages any more, whether or not it said so. */
+    /** The consumer stopped: it fails readiness, as it consumes nothing any more, and no processor is retrying any of its messages, whether or not it said so. */
     fun stopped() {
+        hasStopped = true
         processing.clear()
         firstSubscribeOutcomes.values.forEach { it.complete(Unit) }
     }

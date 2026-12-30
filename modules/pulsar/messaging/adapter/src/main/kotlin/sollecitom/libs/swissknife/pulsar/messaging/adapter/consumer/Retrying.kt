@@ -19,7 +19,7 @@ import kotlin.time.TimeSource
 /*
  * Subscribes with [subscribe], retrying with capped exponential backoff until the caller is cancelled. A failed or timed-out subscribe fails for good in v5, and a refusal as busy
  * can last as long as an old instance holds a stuck message, so start() never fails for it: a fix can roll out while a message is stuck. Each attempt goes through the failure
- * policy, so a fatal failure halts and a stop ends the loop. Null once cancelled.
+ * policy, so a fatal failure escapes, closing the consumer with it, and a stop ends the loop. Null once cancelled.
  */
 internal suspend fun <CONSUMER> subscribingUntilStopped(consumerName: String, topic: Topic, health: ConsumerHealth, subscribe: suspend () -> CONSUMER): CONSUMER? {
 

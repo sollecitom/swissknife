@@ -13,7 +13,7 @@ import kotlin.time.Duration.Companion.seconds
 
 /**
  * Where the configuration of a Pulsar client sits in the environment, under [root]: the broker's URL, the client's timeouts, how long a consumer may wait for a segment to be handed
- * over before it warns, and the largest value it sends or accepts. Each has its default here, so the policy shows and any source can change it.
+ * over before it warns, and the largest value it sends. Each has its default here, so the policy shows and any source can change it.
  * Each duration has its unit, such as `30s`, between `1ms` and `Int.MAX_VALUE` milliseconds; the size limit has its binary unit, such as `5MiB`, between `1B` and `1GiB`.
  * A key under [root] that names no setting here is treated as [unknownKeys] says: by default reported, since other software sets keys under a name like `pulsar` (Kubernetes service
  * links set `PULSAR_BROKER_PORT` and the like, Pulsar's own JVM properties sit under `pulsar.`). Keys an earlier version read, `lookup.timeout` and `configuration.*`, fall under it
@@ -37,7 +37,8 @@ class PulsarClientConfiguration(val root: String, private val unknownKeys: Unkno
     val consumerHandOverLimit = EnvironmentKey.duration().defaulted("$root.consumer.hand.over.limit", defaultConsumerHandOverLimit)
 
     /**
-     * The largest value, in bytes, the client's producers send and its consumers accept, before compression. Raise it together with the broker's `maxMessageSize`, every broker first.
+     * The largest value, in bytes, the client's producers send, before compression. Its consumers accept up to the larger of it and the broker's `maxMessageSize`, from any
+     * producer, so a limit below the broker's bounds only what the client's own producers write. Raise it together with the broker's `maxMessageSize`, every broker first.
      */
     val messageSizeLimit = EnvironmentKey.sizeInBytes().defaulted("$root.message.size.limit", defaultMessageSizeLimit)
 
@@ -73,7 +74,7 @@ class PulsarClientConfiguration(val root: String, private val unknownKeys: Unkno
         /** How long a consumer's subscribe may be refused as busy before it warns, unless configured otherwise: twice the broker's default consumer session grace period of a minute. */
         val defaultConsumerHandOverLimit: Duration = 2.minutes
 
-        /** The largest value a client sends or accepts, unless configured otherwise: Pulsar's default broker limit, 5 MiB, so by default the client's limit is the broker's. */
+        /** The largest value a client sends, unless configured otherwise: Pulsar's default broker limit, 5 MiB, so by default the client's limit is the broker's, which its consumers accept. */
         const val defaultMessageSizeLimit: Long = 5L * 1024 * 1024
 
         /**
