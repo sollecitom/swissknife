@@ -30,6 +30,7 @@ import sollecitom.libs.swissknife.core.domain.networking.RequestedPort
 import sollecitom.libs.swissknife.core.test.utils.lifecycle.RecordingProcessHalter
 import sollecitom.libs.swissknife.http4k.utils.lens.jsonObject
 import sollecitom.libs.swissknife.json.parsing.JsonParsing
+import sollecitom.libs.swissknife.json.utils.JsonSchema
 import sollecitom.libs.swissknife.json.utils.asSchema
 import sollecitom.libs.swissknife.kotlin.failure.policy.catchingFailures
 import sollecitom.libs.swissknife.web.api.domain.endpoint.Endpoint
@@ -153,16 +154,15 @@ class HttpApiFatalFailureTests {
     }
 
     @Test
-    fun `a body nested as deeply as JSON parsing allows is read on a request thread, through parsing and schema validation`() {
+    fun `bodies nested up to and past what schema validation and JSON parsing allow are read on a request thread`() {
 
         val halter = RecordingProcessHalter()
+        val depths = listOf(JsonSchema.MAX_VALIDATED_NESTING_DEPTH, JsonSchema.MAX_VALIDATED_NESTING_DEPTH + 1, JsonParsing.MAX_NESTING_DEPTH, JsonParsing.MAX_NESTING_DEPTH + 1)
 
-        val statuses = serving(halter, endpoints = setOf(NestedJsonEndpoint)) {
-            listOf(JsonParsing.MAX_NESTING_DEPTH, JsonParsing.MAX_NESTING_DEPTH + 1).map { depth -> postJson(NestedJsonEndpoint.PATH, nestedObject(depth)).status }
-        }
+        val statuses = serving(halter, endpoints = setOf(NestedJsonEndpoint)) { depths.map { depth -> postJson(NestedJsonEndpoint.PATH, nestedObject(depth)).status } }
 
-        assertThat(statuses).containsExactly(200, 400)
         halter.assertNoHalts()
+        assertThat(statuses).containsExactly(200, 400, 400, 400)
     }
 
     @Test
@@ -235,8 +235,8 @@ class HttpApiFatalFailureTests {
         override val methods = setOf(Method.POST)
         override val route = path bind Method.POST to { request: Request -> read(request) }
 
-        private fun read(request: Request): Response = catchingFailures { lens(request) }.fold(
-            onSuccess = { json -> if (schema.validate(json) == null) Response(Status.OK) else Response(Status.BAD_REQUEST) },
+        private fun read(request: Request): Response = catchingFailures { schema.validate(lens(request)) }.fold(
+            onSuccess = { failure -> if (failure == null) Response(Status.OK) else Response(Status.BAD_REQUEST) },
             onFailure = { Response(Status.BAD_REQUEST) }
         )
     }
