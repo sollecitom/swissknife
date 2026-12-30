@@ -145,6 +145,17 @@ class BoundedSchemaNestingRuleTests {
     }
 
     @Test
+    fun `a schema reaching the same object's property names by more paths than allowed is refused`() {
+
+        val branches = (1..BoundedSchemaNestingRule.MAXIMUM_PATHS_TO_REPEATED_VALUES + 1).map { index -> JSONObject().put("propertyNames", JSONObject().put("minLength", index)) }
+        val schema = JSONObject().put("type", "object").put("anyOf", branches).asSchema()
+
+        val result = schema.checkAgainstRules(BoundedSchemaNestingRule)
+
+        assertThat(result).isNotCompliantWithOnlyViolation<BoundedSchemaNestingRule.TooManyPathsToRepeatedValues, JsonSchema> { violation -> assertThat(violation.paths).isGreaterThan(BoundedSchemaNestingRule.MAXIMUM_PATHS_TO_REPEATED_VALUES) }
+    }
+
+    @Test
     fun `a schema reaching many different arrays' items, each by one path, is accepted`() {
 
         val properties = (1..20).fold(JSONObject()) { all, index -> all.put("list$index", JSONObject().put("type", "array").put("items", JSONObject().put("type", "string"))) }

@@ -41,7 +41,7 @@ const val MAXIMUM_PARSED_USER_AGENT_NESTING_DEPTH = 8
 const val MAXIMUM_PARSED_USER_AGENT_PUNCTUATION = 48
 
 /**
- * Analyses User-Agents with Yauaa, at most [concurrentAnalyses]' permits at once: a request that finds none free within [permitWait] gets an unknown client, so however costly the values clients send, analysis can't take more of the machine than those permits.
+ * Analyses User-Agents with Yauaa, at most [concurrentAnalyses]' permits at once: a request that finds none free within [permitWait] gets an unknown client, so however costly the values clients send, at most that many analyses run at once (the process's one allows one per processor, so a flood of costly values can still keep every core busy, at about 15 crafted values a second per core).
  * The process's one, [ofTheProcess], has a permit per available processor (at least two) and waits [PERMIT_WAIT]: real parses take 0.2 ms and crafted ones within the caps about 60 ms at most, so ordinary traffic finds a permit, and a flood of costly values gets unknown clients.
  * Each skipped analysis is counted, and the count logged at most once every [REJECTIONS_REPORT_INTERVAL] while it rises, so an operator sees when clients go unanalysed.
  */

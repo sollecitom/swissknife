@@ -11,6 +11,7 @@ import com.github.erosb.jsonsKema.ItemsSchema
 import com.github.erosb.jsonsKema.NotSchema
 import com.github.erosb.jsonsKema.OneOfSchema
 import com.github.erosb.jsonsKema.PrefixItemsSchema
+import com.github.erosb.jsonsKema.PropertyNamesSchema
 import com.github.erosb.jsonsKema.ReferenceSchema
 import com.github.erosb.jsonsKema.Schema
 import com.github.erosb.jsonsKema.UnevaluatedItemsSchema
@@ -46,7 +47,7 @@ data object BoundedSchemaNestingRule : ComplianceRule<JsonSchema> {
     const val MAXIMUM_PATHS = 10_000L
 
     /**
-     * The most paths that may reach a keyword applying a schema to repeated values (`items`, `prefixItems`, `contains`, `unevaluatedItems` for an array's elements; `additionalProperties`, `patternProperties`, `unevaluatedProperties` for an object's properties) at the same place in the value.
+     * The most paths that may reach a keyword applying a schema to repeated values (`items`, `prefixItems`, `contains`, `unevaluatedItems` for an array's elements; `additionalProperties`, `patternProperties`, `unevaluatedProperties`, and `propertyNames` for their names, for an object's properties) at the same place in the value.
      * json-sKema validates every element once per such path, so their number multiplies the work and the memory a body costs: 2,500 paths to one `items` took 691 ms on 1,000 empty objects, and 9,801 ran out of a 3 GiB heap on 10,000.
      */
     const val MAXIMUM_PATHS_TO_REPEATED_VALUES = 16
@@ -135,7 +136,7 @@ data object BoundedSchemaNestingRule : ComplianceRule<JsonSchema> {
             propertySchemas.map { (name, schema) -> schema to "properties/$name" } +
             patternPropertySchemas.values.map { it to REPEATED_PROPERTIES }
         is ItemsSchema, is PrefixItemsSchema, is ContainsSchema, is UnevaluatedItemsSchema -> subschemas().map { it to REPEATED_ELEMENTS }
-        is AdditionalPropertiesSchema, is UnevaluatedPropertiesSchema -> subschemas().map { it to REPEATED_PROPERTIES }
+        is AdditionalPropertiesSchema, is UnevaluatedPropertiesSchema, is PropertyNamesSchema -> subschemas().map { it to REPEATED_PROPERTIES }
         is ReferenceSchema -> listOfNotNull(referredSchema).map { it to null }
         is AllOfSchema, is AnyOfSchema, is OneOfSchema, is NotSchema, is IfThenElseSchema -> subschemas().map { it to null }
         is DependentSchemasSchema -> dependentSchemas.values.map { it to null }
