@@ -15,10 +15,10 @@ import java.util.Collections
 import java.util.IdentityHashMap
 
 /**
- * Refuses a schema that refers to itself, directly or through others (a `$ref` cycle), or that nests JSON values deeper than [MAXIMUM_NESTING_DEPTH], following every `$ref` the schema resolved, in other files too.
- * Validation recurses as deep as the schema applies to nested values, several stack frames a level, and a stack overflow while reading a request halts the process.
- * A schema passing this rule bounds that depth by itself, so the headroom [JsonSchema.MAX_VALIDATED_NESTING_DEPTH] leaves on a request thread's stack is a checked fact rather than a measurement of today's schemas.
- * Each keyword applying a schema to a nested value (`properties`, `patternProperties`, `additionalProperties`, `items`, `prefixItems`, `contains`, `propertyNames`, `unevaluatedItems`, `unevaluatedProperties`) counts one level; combinators, conditionals and references apply theirs at the same level.
+ * Refuses a schema that refers to itself, directly or through others (a `$ref` cycle), that uses `$dynamicRef` or `$dynamicAnchor`, or whose deepest path applies schemas to nested values more than [MAXIMUM_NESTING_DEPTH] levels deep or takes more than [MAXIMUM_PATH_LENGTH] steps, following every `$ref` the schema resolved, in other files too.
+ * Validation recurses once for each schema it applies on the way down, several stack frames a step, and a stack overflow while reading a request halts the process; a schema passing this rule bounds that recursion by itself, so the headroom on a request thread's stack is checked rather than measured on today's schemas.
+ * A level is a keyword applying a schema to a nested value (`properties`, `patternProperties`, `additionalProperties`, `items`, `prefixItems`, `contains`, `propertyNames`, `unevaluatedItems`, `unevaluatedProperties`); combinators, conditionals and references apply theirs at the same level, but every one of them is a step.
+ * A `$dynamicRef` resolves through the dynamic scope while validating, which this can't follow, so it's refused, with the `$dynamicAnchor` it would resolve to; no workspace schema uses either.
  * It walks the resolved schema without recursing, so a deep or cyclic schema can't overflow the stack while it's checked.
  */
 data object BoundedSchemaNestingRule : ComplianceRule<JsonSchema> {
@@ -26,68 +26,102 @@ data object BoundedSchemaNestingRule : ComplianceRule<JsonSchema> {
     /** The most levels of nested values a schema may apply to (an object schema with a string property applies to one): the depth [JsonSchema.validate] accepts. */
     const val MAXIMUM_NESTING_DEPTH = JsonSchema.MAX_VALIDATED_NESTING_DEPTH
 
+    /**
+     * The most steps (each schema a schema applies: a keyword's, a combinator's, a reference's target) on any path down a schema.
+     * A chain of 100 `allOf`s validated within a 512 KiB stack and one of 300 overflowed it, at two steps a link, so this leaves the same margin as [MAXIMUM_NESTING_DEPTH] does for value levels; the workspace's deepest schemas take about 46.
+     */
+    const val MAXIMUM_PATH_LENGTH = 64
+
     override fun invoke(target: JsonSchema): ComplianceRule.Result<JsonSchema> {
 
         val violation = when (val nesting = target.value.nesting()) {
             is Nesting.Cycle -> Cycle(location = nesting.location)
-            is Nesting.Depth -> nesting.levels.takeIf { it > MAXIMUM_NESTING_DEPTH }?.let { TooDeep(depth = it) }
+            is Nesting.DynamicReference -> DynamicReference(location = nesting.location)
+            is Nesting.Depth -> when {
+                nesting.levels > MAXIMUM_NESTING_DEPTH -> TooDeep(depth = nesting.levels)
+                nesting.steps > MAXIMUM_PATH_LENGTH -> TooLong(steps = nesting.steps)
+                else -> null
+            }
         }
         return ComplianceRule.Result.withViolationOrNull(violation)
     }
 
-    // A depth-first walk with an explicit stack: the levels below each schema are remembered once it's done, so a schema many others refer to is walked once, and reaching a schema still on the path is a cycle.
+    // A depth-first walk with an explicit stack: the levels and steps below each schema are remembered once it's done, so a schema many others refer to is walked once, and reaching a schema still on the path is a cycle.
     private fun Schema.nesting(): Nesting {
 
-        val levelsBelow = IdentityHashMap<Schema, Int>()
+        val below = IdentityHashMap<Schema, Below>()
         val onPath = Collections.newSetFromMap(IdentityHashMap<Schema, Boolean>())
         val frames = ArrayDeque<Frame>()
-        fun enter(schema: Schema) {
+        fun enter(schema: Schema): Nesting? {
+            if (schema is CompositeSchema && (schema.dynamicRef != null || schema.dynamicAnchor != null)) return Nesting.DynamicReference(location = schema.location.toString())
             onPath += schema
             frames.addLast(Frame(schema, schema.applied().iterator()))
+            return null
         }
-        enter(this)
+        enter(this)?.let { return it }
         while (frames.isNotEmpty()) {
             val frame = frames.last()
             if (frame.applied.hasNext()) {
                 val (child, levels) = frame.applied.next()
-                val below = levelsBelow[child]
+                val known = below[child]
                 when {
                     child in onPath -> return Nesting.Cycle(location = child.location.toString())
-                    below != null -> frame.deepest = maxOf(frame.deepest, levels + below)
+                    known != null -> frame.add(levels, known)
                     else -> {
                         frame.levelsToChild = levels
-                        enter(child)
+                        enter(child)?.let { return it }
                     }
                 }
             } else {
                 val _ = frames.removeLast()
                 onPath -= frame.schema
-                levelsBelow[frame.schema] = frame.deepest
-                frames.lastOrNull()?.let { parent -> parent.deepest = maxOf(parent.deepest, parent.levelsToChild + frame.deepest) }
+                val done = Below(levels = frame.levels, steps = frame.steps)
+                below[frame.schema] = done
+                frames.lastOrNull()?.let { parent -> parent.add(parent.levelsToChild, done) }
             }
         }
-        return Nesting.Depth(levels = levelsBelow.getValue(this))
+        return below.getValue(this).let { Nesting.Depth(levels = it.levels, steps = it.steps) }
     }
 
-    // The schemas this one applies, each with the levels of nesting it adds: none for combinators, conditionals and references, one for a keyword applying a schema to nested values, and one for any keyword this doesn't know, to err deep.
+    // The schemas this one applies, each with the levels of nesting it adds: none for combinators, conditionals and references, one for a keyword applying a schema to nested values, and one for any keyword this doesn't know, to err deep. Each is one step.
+    // A composite's unevaluatedItems and unevaluatedProperties are reached through their keyword's schema among its subschemas, which counts their level.
     private fun Schema.applied(): List<Pair<Schema, Int>> = when (this) {
-        is CompositeSchema -> subschemas.map { it to 0 } +
-            (propertySchemas.values + patternPropertySchemas.values + listOfNotNull(unevaluatedItemsSchema, unevaluatedPropertiesSchema)).map { it to 1 } +
-            listOfNotNull(dynamicRef?.fallbackReferredSchema).map { it to 0 }
+        is CompositeSchema -> subschemas.map { it to 0 } + (propertySchemas.values + patternPropertySchemas.values).map { it to 1 }
         is ReferenceSchema -> listOfNotNull(referredSchema).map { it to 0 }
         is AllOfSchema, is AnyOfSchema, is OneOfSchema, is NotSchema, is IfThenElseSchema -> subschemas().map { it to 0 }
         is DependentSchemasSchema -> dependentSchemas.values.map { it to 0 }
         else -> subschemas().map { it to 1 }
     }
 
+    private data class Below(val levels: Int, val steps: Int)
+
     private class Frame(val schema: Schema, val applied: Iterator<Pair<Schema, Int>>) {
-        var deepest = 0
+        var levels = 0
+        var steps = 0
         var levelsToChild = 0
+
+        fun add(levelsToChild: Int, child: Below) {
+            levels = maxOf(levels, levelsToChild + child.levels)
+            steps = maxOf(steps, 1 + child.steps)
+        }
     }
 
     private sealed interface Nesting {
         data class Cycle(val location: String) : Nesting
-        data class Depth(val levels: Int) : Nesting
+        data class DynamicReference(val location: String) : Nesting
+        data class Depth(val levels: Int, val steps: Int) : Nesting
+    }
+
+    /** The schema uses `$dynamicRef` or `$dynamicAnchor`, at [location], which resolve while validating, where this rule can't follow them. */
+    data class DynamicReference(val location: String) : ComplianceRule.Result.Violation<JsonSchema> {
+
+        override val message = "JSON schema shouldn't use \$dynamicRef or \$dynamicAnchor, but it does at $location"
+    }
+
+    /** The schema's deepest path takes [steps] steps, more than [MAXIMUM_PATH_LENGTH]. */
+    data class TooLong(val steps: Int) : ComplianceRule.Result.Violation<JsonSchema> {
+
+        override val message = "JSON schema shouldn't take more than $MAXIMUM_PATH_LENGTH steps down any path, but it takes $steps"
     }
 
     /** The schema refers to itself, reaching the schema at [location] again. */

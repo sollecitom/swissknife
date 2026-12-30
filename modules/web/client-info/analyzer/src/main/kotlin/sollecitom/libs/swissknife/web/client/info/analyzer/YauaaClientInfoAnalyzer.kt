@@ -24,13 +24,21 @@ const val MAXIMUM_PARSED_USER_AGENT_LENGTH = 256
  */
 const val MAXIMUM_PARSED_USER_AGENT_NESTING_DEPTH = 8
 
+/**
+ * The most separators (`/`, `;` and `,`, combined) a User-Agent the analyzer parses may have; one with more isn't parsed, so its client is unknown.
+ * Yauaa's parsing time grows with the square of the number of separators: 256 characters of `/a` took about a third of a second, a few such requests a second keeping a core busy, while real User-Agents have about ten and take a millisecond or two.
+ */
+const val MAXIMUM_PARSED_USER_AGENT_SEPARATORS = 32
+
 private object YauaaClientInfoAnalyzer : Loggable(), ClientInfoAnalyzer {
+
+    private const val SEPARATORS = "/;,"
 
     private val analyzer = UserAgentAnalyzer.newBuilder().hideMatcherLoadStats().withAllFields().withUserAgentMaxLength(MAXIMUM_PARSED_USER_AGENT_LENGTH).build()
 
     override fun invoke(userAgentValue: String): ClientInfo {
 
-        if (userAgentValue.length > MAXIMUM_PARSED_USER_AGENT_LENGTH || userAgentValue.bracketNestingDepth() > MAXIMUM_PARSED_USER_AGENT_NESTING_DEPTH) {
+        if (userAgentValue.length > MAXIMUM_PARSED_USER_AGENT_LENGTH || userAgentValue.bracketNestingDepth() > MAXIMUM_PARSED_USER_AGENT_NESTING_DEPTH || userAgentValue.count { it in SEPARATORS } > MAXIMUM_PARSED_USER_AGENT_SEPARATORS) {
             return ClientInfo.unknown
         }
         val userAgent = analyzer.parse(userAgentValue)

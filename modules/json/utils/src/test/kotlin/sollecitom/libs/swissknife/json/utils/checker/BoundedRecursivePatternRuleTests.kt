@@ -59,6 +59,10 @@ class BoundedRecursivePatternRuleTests {
         "a lazy quantifier" to ("^[a-z]+?$" to Refusal.QUANTIFIER_WITHOUT_ATOM),
         "a possessive quantifier" to ("^[a-z]*+$" to Refusal.QUANTIFIER_WITHOUT_ATOM),
         "a quantified anchor" to ("^*a$" to Refusal.QUANTIFIER_WITHOUT_ATOM),
+        "a fixed count over the maximum" to ("^[0-9]{${BoundedRecursivePatternRule.MAXIMUM_COUNTED_REPETITIONS + 1}}$" to Refusal.COUNTED_RANGE_OVER_MAXIMUM),
+        "a huge fixed count after the variable-width quantifier" to ("^[a-z]*[a-z]{100000}$" to Refusal.COUNTED_RANGE_OVER_MAXIMUM),
+        "the largest fixed count Java reads, after the variable-width quantifier" to ("^a*a{999999999}$" to Refusal.COUNTED_RANGE_OVER_MAXIMUM),
+        "fixed counts after the variable-width quantifier, wider together than the maximum" to ("^a*" + "[a]{100}".repeat(3) + "$" to Refusal.TOO_WIDE_AFTER_THE_VARIABLE_QUANTIFIER),
         "a counted range over the maximum" to ("^[0-9]{1,${BoundedRecursivePatternRule.MAXIMUM_COUNTED_REPETITIONS + 1}}$" to Refusal.COUNTED_RANGE_OVER_MAXIMUM),
         "two variable-width quantifiers" to ("^[a-z]+-[0-9]*$" to Refusal.TOO_MANY_VARIABLE_WIDTH_QUANTIFIERS),
         "a counted range after an optional character" to ("^a?b{1,2}$" to Refusal.TOO_MANY_VARIABLE_WIDTH_QUANTIFIERS),
@@ -103,10 +107,11 @@ class BoundedRecursivePatternRuleTests {
         "a repeated character class, as currency amounts' units" to "^[0-9]{1,100}$",
         "a repeated character class, as the invocation context header's" to "^[A-Za-z0-9_-]+$",
         "escaped punctuation, in a class and out of it" to "^[a-z\\-\\]]+\\.com$",
-        "a fixed count beyond the counted range's maximum" to "^[0-9]{1000}$",
         "a range spanning the surrogates" to "^[ -\uFFFF]+$",
         "one variable-width quantifier, and fixed counts" to "^a{2}[0-9]{1,2}e{3}f{4}$",
         "as long as the maximum, with one variable-width quantifier" to ("^a?" + "x".repeat(BoundedRecursivePatternRule.MAXIMUM_PATTERN_LENGTH - 4) + "$").also { check(it.length == BoundedRecursivePatternRule.MAXIMUM_PATTERN_LENGTH) },
+        "a fixed count at the maximum" to "^[0-9]{${BoundedRecursivePatternRule.MAXIMUM_COUNTED_REPETITIONS}}$",
+        "fixed counts after the variable-width quantifier, as wide together as the maximum" to "^a*[a]{100}[a]{100}" + "b".repeat(56) + "$",
         "anchors only" to "^$",
     )
 

@@ -3,10 +3,12 @@ package sollecitom.libs.swissknife.web.client.info.analyzer
 import assertk.assertThat
 import assertk.assertions.isEqualTo
 import assertk.assertions.isLessThan
+import assertk.assertions.isNotEqualTo
 import assertk.assertions.isTrue
 import sollecitom.libs.swissknife.kotlin.failure.policy.catchingFailures
 import sollecitom.libs.swissknife.web.client.info.domain.ClientInfo
 import org.junit.jupiter.api.BeforeAll
+import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.TestInstance
 import org.junit.jupiter.api.TestInstance.Lifecycle.PER_CLASS
 import org.junit.jupiter.params.ParameterizedTest
@@ -66,6 +68,32 @@ class NestedUserAgentTests {
         "brackets of every kind, one deeper than the cap" to BROWSER_PREFIX + "(a/1 [b/2 {c/3 ".repeat(3),
     )
 
+    @Test
+    fun `a user agent with more separators than the cap isn't analysed, quickly, so its client is unknown`() {
+
+        val userAgent = "Mozilla" + "/a".repeat((MAXIMUM_PARSED_USER_AGENT_LENGTH - "Mozilla".length) / 2)
+
+        val (clientInfo, elapsed) = measureTimedValue { onASmallStack { analyzer(userAgent) } }
+
+        assertThat(clientInfo).isEqualTo(ClientInfo.unknown)
+        assertThat(elapsed).isLessThan(ANALYSIS_TIME_LIMIT)
+    }
+
+    @ParameterizedTest
+    @MethodSource("realUserAgents")
+    fun `real user agents are analysed`(userAgent: TestArgument<String>) {
+
+        val clientInfo = analyzer(userAgent.value)
+
+        assertThat(clientInfo).isNotEqualTo(ClientInfo.unknown)
+    }
+
+    private fun realUserAgents() = parameterizedTestArguments(
+        "Chrome on Windows" to REAL_BROWSER_USER_AGENT,
+        "Chrome on Android" to "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.6099.144 Mobile Safari/537.36",
+        "Safari on iOS" to "Mozilla/5.0 (iPhone; CPU iPhone OS 17_2 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.2 Mobile/15E148 Safari/604.1",
+    )
+
     @ParameterizedTest
     @MethodSource("userAgentsLongerThanTheCap")
     fun `a user agent longer than the cap isn't analysed, so its client is unknown`(userAgent: TestArgument<String>) {
@@ -83,19 +111,23 @@ class NestedUserAgentTests {
 
     private fun paddedTo(length: Int): String = (REAL_BROWSER_USER_AGENT + " a".repeat(length)).take(length)
 
-    // A browser's prefix, then product groups (`(a/1`) nested [depth] deep and closed, repeated up to [length] characters.
+    // A browser's prefix, then product groups (`(a/1`) nested [depth] deep and closed, repeated as often as the separator cap allows, padded without separators up to [length] characters.
     private fun closedProductGroups(depth: Int, length: Int): String {
         val groupDepth = minOf(depth, (length - BROWSER_PREFIX.length) / (PRODUCT_GROUP.length + 1))
         val group = PRODUCT_GROUP.repeat(groupDepth) + ")".repeat(groupDepth)
-        return (BROWSER_PREFIX + group.repeat((length - BROWSER_PREFIX.length) / group.length)).also { check(it.length <= length) }
+        val groups = minOf((length - BROWSER_PREFIX.length) / group.length, maxOf(1, SEPARATORS_AFTER_THE_PREFIX / groupDepth))
+        return paddedWithoutSeparators(BROWSER_PREFIX + group.repeat(groups), length)
     }
 
-    // A browser's prefix, then product groups (`(a/1`) nested [depth] deep and left open, then flat products up to [length] characters.
+    // A browser's prefix, then product groups (`(a/1`) nested [depth] deep and left open, then flat products as the separator cap allows, padded without separators up to [length] characters.
     private fun unclosedProductGroups(depth: Int, length: Int): String {
         val groupDepth = minOf(depth, (length - BROWSER_PREFIX.length) / PRODUCT_GROUP.length)
         val opened = BROWSER_PREFIX + PRODUCT_GROUP.repeat(groupDepth)
-        return (opened + FLAT_PRODUCT.repeat((length - opened.length) / FLAT_PRODUCT.length)).also { check(it.length <= length) }
+        val flatProducts = minOf((length - opened.length) / FLAT_PRODUCT.length, maxOf(0, SEPARATORS_AFTER_THE_PREFIX - groupDepth))
+        return paddedWithoutSeparators(opened + FLAT_PRODUCT.repeat(flatProducts), length)
     }
+
+    private fun paddedWithoutSeparators(text: String, length: Int): String = (text + " x".repeat(length)).take(length)
 
     private companion object {
         const val BROWSER_PREFIX = "Mozilla/5.0 "
@@ -104,6 +136,8 @@ class NestedUserAgentTests {
         const val YAUAA_DEFAULT_MAXIMUM_LENGTH = 2_048
         const val PRODUCT_GROUP = "(a/1"
         const val FLAT_PRODUCT = " a/1"
+        // The separators a value may hold after the browser prefix's own, so the values at the caps are analysed rather than skipped.
+        const val SEPARATORS_AFTER_THE_PREFIX = MAXIMUM_PARSED_USER_AGENT_SEPARATORS - 1
         // Jetty's default limit on the size of a request's headers, which bounds any one header's value.
         const val REQUEST_HEADER_SIZE_LIMIT = 8 * 1024
         // Far above the tens of milliseconds a value at the caps takes, and far below the seconds of CPU a deeply nested one took before the nesting cap.

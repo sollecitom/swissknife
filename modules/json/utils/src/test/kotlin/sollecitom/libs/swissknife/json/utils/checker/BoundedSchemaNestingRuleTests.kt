@@ -2,6 +2,7 @@ package sollecitom.libs.swissknife.json.utils.checker
 
 import assertk.assertThat
 import assertk.assertions.contains
+import assertk.assertions.isGreaterThan
 import org.json.JSONObject
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.TestInstance
@@ -72,6 +73,64 @@ class BoundedSchemaNestingRuleTests {
         val result = twice.asSchema().checkAgainstRules(BoundedSchemaNestingRule)
 
         assertThat(result).isNotCompliantWithOnlyViolation(BoundedSchemaNestingRule.TooDeep(depth = 2 + levels))
+    }
+
+    @Test
+    fun `a chain of combinators longer than the path allows is refused, though it nests no values`() {
+
+        val schema = (1..300).fold(JSONObject().put("type", "string")) { inner, _ -> JSONObject().put("allOf", listOf(inner)) }.asSchema()
+
+        val result = schema.checkAgainstRules(BoundedSchemaNestingRule)
+
+        assertThat(result).isNotCompliantWithOnlyViolation<BoundedSchemaNestingRule.TooLong, JsonSchema> { violation -> assertThat(violation.steps).isGreaterThan(BoundedSchemaNestingRule.MAXIMUM_PATH_LENGTH) }
+    }
+
+    // Each level an allOf, then an anyOf, then a oneOf, then an object whose property refers to the next level: within the value levels allowed, but many steps a level.
+    @Test
+    fun `combinators stacked on every level of a schema within the value levels allowed are refused`() {
+
+        val levels = BoundedSchemaNestingRule.MAXIMUM_NESTING_DEPTH
+        val definitions = (1..levels).fold(JSONObject()) { all, level ->
+            val next = if (level == levels) JSONObject().put("type", "string") else JSONObject().put("\$ref", "#/\$defs/level${level + 1}")
+            val objectSchema = JSONObject().put("type", "object").put("properties", JSONObject().put("a", next))
+            all.put("level$level", JSONObject().put("allOf", listOf(JSONObject().put("anyOf", listOf(JSONObject().put("oneOf", listOf(objectSchema)))))))
+        }
+        val schema = JSONObject().put("\$defs", definitions).put("\$ref", "#/\$defs/level1").asSchema()
+
+        val result = schema.checkAgainstRules(BoundedSchemaNestingRule)
+
+        assertThat(result).isNotCompliantWithOnlyViolation<BoundedSchemaNestingRule.TooLong, JsonSchema> { violation -> assertThat(violation.steps).isGreaterThan(BoundedSchemaNestingRule.MAXIMUM_PATH_LENGTH) }
+    }
+
+    @ParameterizedTest
+    @MethodSource("schemasWithDynamicReferences")
+    fun `a schema using a dynamic reference is refused`(schemaJson: TestArgument<String>) {
+
+        val schema = JSONObject(schemaJson.value).asSchema()
+
+        val result = schema.checkAgainstRules(BoundedSchemaNestingRule)
+
+        assertThat(result).isNotCompliantWithOnlyViolation<BoundedSchemaNestingRule.DynamicReference, JsonSchema> { violation -> assertThat(violation.location).contains("#") }
+    }
+
+    private fun schemasWithDynamicReferences() = parameterizedTestArguments(
+        "a dynamic anchor" to """{"${'$'}dynamicAnchor": "node", "type": "object", "properties": {"a": {"type": "string"}}}""",
+        "a dynamic reference" to """{"type": "object", "properties": {"a": {"${'$'}dynamicRef": "#/${'$'}defs/leaf"}}, "${'$'}defs": {"leaf": {"type": "string"}}}""",
+    )
+
+    @Test
+    fun `a schema like the workspace's deepest, with references on every level, is accepted`() {
+
+        val levels = 12
+        val definitions = (1..levels).fold(JSONObject()) { all, level ->
+            val next = if (level == levels) JSONObject().put("type", "string") else JSONObject().put("\$ref", "#/\$defs/level${level + 1}")
+            all.put("level$level", JSONObject().put("type", "object").put("additionalProperties", false).put("properties", JSONObject().put("id", JSONObject().put("type", "string")).put("next", next)))
+        }
+        val schema = JSONObject().put("\$defs", definitions).put("\$ref", "#/\$defs/level1").asSchema()
+
+        val result = schema.checkAgainstRules(BoundedSchemaNestingRule)
+
+        assertThat(result).isCompliant()
     }
 
     @Test
