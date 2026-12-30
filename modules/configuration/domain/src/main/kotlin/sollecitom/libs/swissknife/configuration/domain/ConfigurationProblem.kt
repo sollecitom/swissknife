@@ -1,5 +1,7 @@
 package sollecitom.libs.swissknife.configuration.domain
 
+import java.util.Objects
+
 /** A problem found reading configuration, naming the setting or key it's about; it prints as a sentence saying so, never printing a value it was given unless it's a bound it falls outside. */
 sealed interface ConfigurationProblem {
 
@@ -33,8 +35,12 @@ sealed interface ConfigurationProblem {
         override fun toString() = "'$setting' and '$otherName' set the same setting: set only '$setting'"
     }
 
+    // The cases below are plain classes with equality written by hand, so a property can be added without breaking a compiled caller (compatibility rule 7); the cases above follow in the data-class sweep.
+
     /** One setting given twice within one [source], such as a file: by [key] and by [otherKey], as the source spells them, which are the same key when it's written twice. */
-    data class SetTwiceInSource(val source: String, val key: String, val otherKey: String) : ConfigurationProblem {
+    class SetTwiceInSource(val source: String, val key: String, val otherKey: String) : ConfigurationProblem {
+        override fun equals(other: Any?) = other is SetTwiceInSource && source == other.source && key == other.key && otherKey == other.otherKey
+        override fun hashCode() = Objects.hash(source, key, otherKey)
         override fun toString() = when (key) {
             otherKey -> "'$key' is set twice in '$source': set it once"
             else -> "'$key' and '$otherKey' in '$source' set the same setting: set only one of them"
@@ -45,7 +51,9 @@ sealed interface ConfigurationProblem {
      * A [source] of configuration, such as a file, that can't be read as configuration, for one of a fixed set of [reason]s, at [position] when the problem has one.
      * It keeps nothing the source holds, not even a parser's message, which can quote the source's text, a secret included.
      */
-    data class UnreadableSource(val source: String, val reason: Reason, val position: Position? = null) : ConfigurationProblem {
+    class UnreadableSource(val source: String, val reason: Reason, val position: Position? = null) : ConfigurationProblem {
+        override fun equals(other: Any?) = other is UnreadableSource && source == other.source && reason == other.reason && position == other.position
+        override fun hashCode() = Objects.hash(source, reason, position)
         override fun toString() = "'$source' can't be read as configuration${position?.let { " at line ${it.line}, column ${it.column}" }.orEmpty()}: ${reason.description}"
 
         /** Why a source can't be read, each one a fixed phrase. */
@@ -58,6 +66,10 @@ sealed interface ConfigurationProblem {
         }
 
         /** Where in a source a problem is: its [line] and [column], both counted from 1. */
-        data class Position(val line: Int, val column: Int)
+        class Position(val line: Int, val column: Int) {
+            override fun equals(other: Any?) = other is Position && line == other.line && column == other.column
+            override fun hashCode() = Objects.hash(line, column)
+            override fun toString() = "Position(line=$line, column=$column)"
+        }
     }
 }
