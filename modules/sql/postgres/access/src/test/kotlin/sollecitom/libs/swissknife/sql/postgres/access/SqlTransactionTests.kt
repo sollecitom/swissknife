@@ -2,6 +2,7 @@ package sollecitom.libs.swissknife.sql.postgres.access
 
 import sollecitom.libs.swissknife.kotlin.failure.policy.suspendCatchingFailures
 import assertk.assertThat
+import assertk.assertions.isFailure
 import assertk.assertions.containsExactly
 import assertk.assertions.isEqualTo
 import assertk.assertions.isInstanceOf
@@ -63,7 +64,7 @@ class SqlTransactionTests {
 
         val table = table()
 
-        suspendCatchingFailures {
+        val attempt = suspendCatchingFailures {
             client.inTransaction {
                 other.update("INSERT INTO $table VALUES (1)")
                 update("INSERT INTO $table VALUES (2)")
@@ -71,6 +72,7 @@ class SqlTransactionTests {
             }
         }
 
+        assertThat(attempt).isFailure()
         assertThat(rowsOf(table)).containsExactly(1)
     }
 
@@ -79,7 +81,7 @@ class SqlTransactionTests {
 
         val table = table()
 
-        suspendCatchingFailures {
+        val attempt = suspendCatchingFailures {
             client.inTransaction {
                 val transaction = this
                 CoroutineScope(Dispatchers.Default).async { transaction.update("INSERT INTO $table VALUES (1)") }.await()
@@ -87,6 +89,7 @@ class SqlTransactionTests {
             }
         }
 
+        assertThat(attempt).isFailure()
         assertThat(rowsOf(table)).containsExactly()
     }
 
@@ -180,7 +183,8 @@ class SqlTransactionTests {
         val table = table()
 
         client.inTransaction {
-            suspendCatchingFailures { client.inTransaction { update("INSERT INTO $table VALUES (1)"); error("the inner call fails") } }
+            val inner = suspendCatchingFailures { client.inTransaction { update("INSERT INTO $table VALUES (1)"); error("the inner call fails") } }
+            assertThat(inner).isFailure()
             update("INSERT INTO $table VALUES (2)")
         }
 
