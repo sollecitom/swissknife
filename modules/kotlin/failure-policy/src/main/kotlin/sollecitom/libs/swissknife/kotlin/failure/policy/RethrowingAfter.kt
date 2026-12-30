@@ -1,5 +1,9 @@
 package sollecitom.libs.swissknife.kotlin.failure.policy
 
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.isActive
+import kotlin.coroutines.cancellation.CancellationException
+
 /**
  * Runs [block]; if it throws anything, fatal failures included, runs [cleanUp] with that failure and rethrows it, with any failure of [cleanUp] suppressed onto it through [addSuppressedFailureOf].
  *
@@ -14,21 +18,35 @@ inline fun <RESULT> rethrowingAfter(crossinline cleanUp: (Throwable) -> Unit, bl
 
 /**
  * The coroutine form of [rethrowingAfter], for a cleanup that has to suspend, such as rolling back a transaction: runs [block]; if it throws anything, fatal failures and cancellations
- * included, runs [cleanUp] with that failure and rethrows it, with anything [cleanUp] throws, fatal failures included, suppressed onto it (never onto itself), so it stays the one its
- * caller sees.
+ * included, runs [cleanUp] with that failure and rethrows it. A fatal failure the JDK's transport wrappers carry is the one handed to [cleanUp] and rethrown, with the wrapper suppressed
+ * onto it, as the policy's other forms pass it on.
+ *
+ * What [cleanUp] throws never hides a fatal failure:
+ * 1. a fatal failure of [cleanUp] is thrown instead, with the failure suppressed onto it, whatever [block] threw;
+ * 2. any other failure of [cleanUp] is suppressed onto the failure (never onto itself), except when that's the caller's own cancellation, which the caller's scope may share with other
+ *    coroutines and reuse: then it's dropped, a consequence of the cancellation, as [suspendCatchingFailures] drops a failure the cancellation caused.
  *
  * [cleanUp] runs in the caller's context, so if the caller is cancelled it suspends only as far as that context allows: a cleanup that must finish whatever happens runs itself under
  * `NonCancellable`. It never sets the interrupt flag, for the reason [suspendCatchingFailures] gives.
  */
 suspend inline fun <RESULT> suspendRethrowingAfter(crossinline cleanUp: suspend (Throwable) -> Unit, block: () -> RESULT): RESULT = try {
     block()
-} catch (failure: Throwable) {
-    try {
+} catch (thrown: Throwable) {
+    val failure = thrown.unwrappedIfCarryingAFatalFailure()
+    val cleanUpFailure = try {
         cleanUp(failure)
+        null
     } catch (cleanUpFailure: Throwable) {
-        if (cleanUpFailure !== failure) {
-            failure.addSuppressed(cleanUpFailure)
-        }
+        cleanUpFailure
     }
-    throw failure
+    throw failureAfterCleanUp(failure, cleanUpFailure, callerCancelled = !currentCoroutineContext().isActive)
+}
+
+// What suspendRethrowingAfter throws once its cleanup has run, as its KDoc says.
+@PublishedApi
+internal fun failureAfterCleanUp(failure: Throwable, cleanUpFailure: Throwable?, callerCancelled: Boolean): Throwable = when {
+    cleanUpFailure == null || cleanUpFailure === failure -> failure
+    cleanUpFailure.isFatal && !failure.isFatal -> cleanUpFailure.unwrappedIfCarryingAFatalFailure().also { fatal -> if (fatal !== failure) fatal.addSuppressed(failure) }
+    failure is CancellationException && callerCancelled && !cleanUpFailure.isFatal -> failure
+    else -> failure.also { it.addSuppressed(cleanUpFailure) }
 }
