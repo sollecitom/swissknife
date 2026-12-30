@@ -627,11 +627,6 @@ class PulsarStreamConsumerTests : Generators by Generators.from() {
 
     private fun json(n: Int) = """{"n":$n}"""
 
-    private companion object {
-        // A queue other than Pulsar's own default and the adapter's, 1,000, so a test of it fails if the setting isn't applied.
-        const val NON_DEFAULT_RECEIVE_QUEUE = 25
-    }
-
     /* Strings, whose decode of [stalled] fails while [stalling] is set: a decode the consumer retries in place. */
     private class StallingSchema(private val stalled: String, private val stalling: AtomicBoolean) : Schema<String> {
         override fun encode(message: String) = message.encodeToByteArray()
@@ -650,5 +645,7 @@ class PulsarStreamConsumerTests : Generators by Generators.from() {
         val QUICK_RETRY = PulsarStreamConsumerOptions(decodeRetry = DecodeRetry(initialDelay = 100.milliseconds, maximumDelay = 100.milliseconds))
         const val PARENT = "swissknife-protocol-MESSAGE-CONTEXT-PARENT-MESSAGE-ID"
         const val ORIGINATING = "swissknife-protocol-MESSAGE-CONTEXT-ORIGINATING-MESSAGE-ID"
+        // A queue other than Pulsar's own default and the adapter's, 1,000, so a test of it fails if the setting isn't applied.
+        const val NON_DEFAULT_RECEIVE_QUEUE = 25
     }
 }
