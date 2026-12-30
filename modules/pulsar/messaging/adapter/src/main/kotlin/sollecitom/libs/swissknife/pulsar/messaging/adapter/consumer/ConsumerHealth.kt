@@ -3,7 +3,7 @@ package sollecitom.libs.swissknife.pulsar.messaging.adapter.consumer
 import org.apache.pulsar.client.api.v5.PulsarClientException
 import sollecitom.libs.swissknife.kotlin.failure.policy.description
 import sollecitom.libs.swissknife.messaging.domain.message.Message
-import sollecitom.libs.swissknife.messaging.domain.text.OutsideText
+import sollecitom.libs.swissknife.core.domain.text.OutsideText
 import sollecitom.libs.swissknife.messaging.domain.topic.Topic
 import sollecitom.libs.swissknife.readiness.domain.ReadinessCheckResult
 import java.util.concurrent.ConcurrentHashMap
@@ -60,13 +60,24 @@ internal class ConsumerHealth(private val consumerName: String, private val hand
         decoding.remove(topic)
     }
 
-    /** A processor failed on the message [id] for the [attempt]th time, with [failure], and tries it again in [retryingIn]: a line of detail, never a readiness failure. */
-    fun processingRetrying(id: Message.Id, failure: Throwable, attempt: Int, retryingIn: Duration) {
-        processing[id] = "retrying the processing of message ${id.stringRepresentation} in $retryingIn (attempt $attempt failed): ${OutsideText.forLogs(failure.description())}"
+    /** A processor failed on [step] of the message [id] for the [attempt]th time, with [failure], and tries it again in [retryingIn]: a line of detail, never a readiness failure. */
+    fun processingRetrying(id: Message.Id, step: Step, failure: Throwable, attempt: Int, retryingIn: Duration) {
+        processing[id] = "retrying the ${step.described} of message ${id.stringRepresentation} in $retryingIn (attempt $attempt failed): ${OutsideText.forLogs(failure.description())}"
     }
 
     fun processingEnded(id: Message.Id) {
         processing.remove(id)
+    }
+
+    /** The consumer stopped: no processor is retrying any of its messages any more, whether or not it said so. */
+    fun stopped() {
+        processing.clear()
+    }
+
+    /** What a processor was doing with a message when it failed. */
+    enum class Step(val described: String) {
+        Processing("processing"),
+        Acknowledgement("acknowledgement"),
     }
 
     fun logEntriesLost(reason: String) {

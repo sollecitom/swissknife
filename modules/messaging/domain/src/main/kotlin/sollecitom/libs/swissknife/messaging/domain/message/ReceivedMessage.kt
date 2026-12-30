@@ -46,7 +46,13 @@ interface ReceivedMessage<out VALUE> : Message<VALUE>, Comparable<ReceivedMessag
      */
     fun processingFailed(failure: Throwable, attempt: Int, retryingIn: Duration) {}
 
-    /** Processing this message ended, so whatever [processingFailed] showed is over. By default nothing happens. */
+    /** Acknowledging this message failed for the [attempt]th time, with [failure], and it's tried again in [retryingIn]. As [processingFailed]; by default nothing happens. */
+    fun acknowledgementFailed(failure: Throwable, attempt: Int, retryingIn: Duration) {}
+
+    /**
+     * Processing this message ended, however it ended, so whatever [processingFailed] or [acknowledgementFailed] showed is over. By default nothing happens. An implementation
+     * wrapping another received message must forward all three, or a retry vanishes from its source's health.
+     */
     fun processingEnded() {}
 
     override fun compareTo(other: ReceivedMessage<*>) = id.compareTo(other.id)

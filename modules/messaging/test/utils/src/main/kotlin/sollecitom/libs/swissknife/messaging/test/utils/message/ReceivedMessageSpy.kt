@@ -43,10 +43,14 @@ data class ReceivedMessageSpy<VALUE>(override val id: Message.Id, override val k
 
     private val failures = CopyOnWriteArrayList<Throwable>()
 
-    /** Every failure a processor reported processing this message with, through [processingFailed], in order: empty when it was never retried. */
+    /** Every failure a processor reported processing or acknowledging this message with, through [processingFailed] and [acknowledgementFailed], in order: empty when it was never retried. */
     val processingFailures: List<Throwable> get() = failures.toList()
 
     override fun processingFailed(failure: Throwable, attempt: Int, retryingIn: Duration) {
+        failures += failure
+    }
+
+    override fun acknowledgementFailed(failure: Throwable, attempt: Int, retryingIn: Duration) {
         failures += failure
     }
 

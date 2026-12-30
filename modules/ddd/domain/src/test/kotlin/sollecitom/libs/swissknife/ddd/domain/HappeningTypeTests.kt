@@ -2,7 +2,12 @@ package sollecitom.libs.swissknife.ddd.domain
 
 import sollecitom.libs.swissknife.kotlin.failure.policy.catchingFailures
 import assertk.assertThat
+import assertk.all
+import assertk.assertions.contains
+import assertk.assertions.doesNotContain
+import assertk.assertions.each
 import assertk.assertions.isEqualTo
+import assertk.assertions.isNotEmpty
 import assertk.assertions.isFailure
 import assertk.assertions.isInstanceOf
 import sollecitom.libs.swissknife.core.domain.text.Name
@@ -87,6 +92,16 @@ class HappeningTypeTests {
             val result = catchingFailures { Happening.Type.parse(invalidValue) }
 
             assertThat(result).isFailure().isInstanceOf<IllegalStateException>()
+        }
+
+        @Test
+        fun `an invalid type from outside is quoted escaped, so it can't forge a log line`() {
+
+            val hostile = listOf("forged\nERROR line", "forged\nERROR--vX", "forged\nERROR--v0")
+
+            val messages = hostile.map { catchingFailures { Happening.Type.parse(it) }.exceptionOrNull()?.message.orEmpty() }
+
+            assertThat(messages).each { message -> message.all { isNotEmpty(); doesNotContain("\n"); contains("forged\\u000aERROR") } }
         }
     }
 }

@@ -126,7 +126,7 @@ class ConsumerHealthTests {
         val health = ConsumerHealth(consumerName = CONSUMER, handOverLimit = 2.minutes)
         val message = PulsarMessageId(topic = topic, segment = 0, ledger = 7, entry = 3, batchIndex = -1)
 
-        health.processingRetrying(message, IllegalStateException("no handler deployed\nfor v2"), attempt = 3, retryingIn = 4.seconds)
+        health.processingRetrying(message, ConsumerHealth.Step.Processing, IllegalStateException("no handler deployed\nfor v2"), attempt = 3, retryingIn = 4.seconds)
         val whileRetrying = health.detail
 
         health.processingEnded(message)
@@ -136,6 +136,21 @@ class ConsumerHealthTests {
             startsWith("retrying the processing of message ${message.stringRepresentation} in 4s (attempt 3 failed)")
             contains("no handler deployed\\u000afor v2")
         }
+        assertThat(health.detail).isEmpty()
+    }
+
+    @Test
+    fun `an acknowledgement a processor retries says so, and stopping clears every retry`() {
+
+        val health = ConsumerHealth(consumerName = CONSUMER, handOverLimit = 2.minutes)
+        val message = PulsarMessageId(topic = topic, segment = 0, ledger = 7, entry = 3, batchIndex = -1)
+
+        health.processingRetrying(message, ConsumerHealth.Step.Acknowledgement, IllegalStateException("the broker rejected it"), attempt = 1, retryingIn = 1.seconds)
+        val whileRetrying = health.detail
+
+        health.stopped()
+
+        assertThat(whileRetrying).single().startsWith("retrying the acknowledgement of message ${message.stringRepresentation}")
         assertThat(health.detail).isEmpty()
     }
 

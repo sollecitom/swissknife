@@ -32,7 +32,7 @@ import sollecitom.libs.swissknife.pulsar.messaging.adapter.decoding.PulsarDecodi
 import sollecitom.libs.swissknife.pulsar.messaging.adapter.protocol.MessageContextPropertiesSerde
 import sollecitom.libs.swissknife.pulsar.messaging.adapter.protocol.PulsarReceivedMessage
 import sollecitom.libs.swissknife.pulsar.messaging.adapter.protocol.ids.LineageReading
-import sollecitom.libs.swissknife.messaging.domain.text.OutsideText
+import sollecitom.libs.swissknife.core.domain.text.OutsideText
 import sollecitom.libs.swissknife.pulsar.messaging.adapter.protocol.ids.PulsarMessageId
 import sollecitom.libs.swissknife.pulsar.messaging.internals.Reached
 import sollecitom.libs.swissknife.pulsar.messaging.internals.segmentPosition
@@ -93,6 +93,7 @@ internal class PulsarSharedMessageConsumer<RAW, DECODED : Any, VALUE>(
             scope.coroutineContext.job.cancelAndJoin()
             streams.forEach { it.close() }
             deliveries.close()
+            health.stopped()
         }
     }
 

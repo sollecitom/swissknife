@@ -38,7 +38,9 @@ internal class PulsarReceivedMessage<RAW, DECODED, out VALUE>(
     override suspend fun acknowledge() = acknowledgement()
 
     // A processor retrying this message shows in its consumer's health detail, which stays ready, so an instance stuck on one message is visible.
-    override fun processingFailed(failure: Throwable, attempt: Int, retryingIn: Duration) = health.processingRetrying(id, failure, attempt, retryingIn)
+    override fun processingFailed(failure: Throwable, attempt: Int, retryingIn: Duration) = health.processingRetrying(id, ConsumerHealth.Step.Processing, failure, attempt, retryingIn)
+
+    override fun acknowledgementFailed(failure: Throwable, attempt: Int, retryingIn: Duration) = health.processingRetrying(id, ConsumerHealth.Step.Acknowledgement, failure, attempt, retryingIn)
 
     override fun processingEnded() = health.processingEnded(id)
 

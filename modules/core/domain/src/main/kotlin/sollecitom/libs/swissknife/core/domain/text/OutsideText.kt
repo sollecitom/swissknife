@@ -1,4 +1,4 @@
-package sollecitom.libs.swissknife.messaging.domain.text
+package sollecitom.libs.swissknife.core.domain.text
 
 import java.util.Locale
 

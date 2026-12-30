@@ -32,7 +32,7 @@ import sollecitom.libs.swissknife.pulsar.messaging.adapter.decoding.PulsarDecodi
 import sollecitom.libs.swissknife.pulsar.messaging.adapter.protocol.MessageContextPropertiesSerde
 import sollecitom.libs.swissknife.pulsar.messaging.adapter.protocol.PulsarReceivedMessage
 import sollecitom.libs.swissknife.pulsar.messaging.adapter.protocol.ids.LineageReading
-import sollecitom.libs.swissknife.messaging.domain.text.OutsideText
+import sollecitom.libs.swissknife.core.domain.text.OutsideText
 import sollecitom.libs.swissknife.pulsar.messaging.adapter.protocol.ids.PulsarMessageId
 import sollecitom.libs.swissknife.messaging.domain.partitioning.PartitionAssignmentChange
 import sollecitom.libs.swissknife.pulsar.messaging.internals.AssignmentWatching
@@ -123,6 +123,7 @@ internal class PulsarStreamMessageConsumer<RAW, DECODED : Any, VALUE>(
             streams.forEach { it.close() }
             deliveries.close()
             streams.forEach { it.assignments?.stopped() }
+            health.stopped()
         }
     }
 

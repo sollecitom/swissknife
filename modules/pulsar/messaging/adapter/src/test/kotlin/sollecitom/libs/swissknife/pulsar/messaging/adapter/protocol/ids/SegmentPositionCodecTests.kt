@@ -1,6 +1,6 @@
 package sollecitom.libs.swissknife.pulsar.messaging.adapter.protocol.ids
 
-import sollecitom.libs.swissknife.messaging.domain.text.OutsideText
+import sollecitom.libs.swissknife.core.domain.text.OutsideText
 import assertk.all
 import assertk.assertThat
 import assertk.assertions.contains
