@@ -20,7 +20,6 @@ sealed interface Reached<out VALUE> {
  */
 internal inline fun <VALUE> reaching(crossinline block: () -> VALUE): Reached<VALUE> = try {
     catchingFailures { block() }.fold(onSuccess = { Reached.Applied(it) }, onFailure = { Reached.Refused(it) })
-} catch (failure: Throwable) {
-    if (failure !is LinkageError) throw failure
+} catch (failure: LinkageError) {
     Reached.Refused(failure)
 }
