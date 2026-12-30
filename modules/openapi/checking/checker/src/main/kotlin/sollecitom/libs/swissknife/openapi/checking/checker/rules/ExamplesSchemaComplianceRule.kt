@@ -22,6 +22,7 @@ import sollecitom.libs.swissknife.json.utils.JsonSchema
 import sollecitom.libs.swissknife.json.utils.asSchema
 import sollecitom.libs.swissknife.json.utils.jsonSchemaAt
 import sollecitom.libs.swissknife.kotlin.failure.policy.catchingFailures
+import sollecitom.libs.swissknife.kotlin.failure.policy.description
 import sollecitom.libs.swissknife.openapi.checking.checker.model.OperationWithContext
 import sollecitom.libs.swissknife.openapi.checking.checker.model.allOperations
 import sollecitom.libs.swissknife.openapi.checking.checker.model.allResponses
@@ -102,9 +103,10 @@ class ExamplesSchemaComplianceRule(private val mediaTypesToCheck: Set<String>, p
         }
         val jsonValue = catchingFailures { toJson(value) }.getOrElse { return invalidJsonViolation(value) }
         val path = validationPath + apiLocation.location.path
+        // Validation refuses JSON nested deeper than it validates by throwing, which is a finding about the example, so it's reported as one.
         val validationFailure = when (jsonValue) {
-            is JSONObject -> jsonSchema.validate(jsonValue, path)
-            is JSONArray -> jsonSchema.validate(jsonValue, path)
+            is JSONObject -> catchingFailures { jsonSchema.validate(jsonValue, path) }.getOrElse { error -> return tooDeeplyNestedViolation(error) }
+            is JSONArray -> catchingFailures { jsonSchema.validate(jsonValue, path) }.getOrElse { error -> return tooDeeplyNestedViolation(error) }
             is String -> jsonSchema.validate(jsonValue, path)
             is Number -> jsonSchema.validate(jsonValue, path)
             is Boolean -> jsonSchema.validate(jsonValue, path)
@@ -130,6 +132,9 @@ class ExamplesSchemaComplianceRule(private val mediaTypesToCheck: Set<String>, p
 
     context(apiLocation: OpenApiLocation, exampleInfo: ExampleInfo)
     private fun invalidJsonViolation(value: Any) = InvalidJsonViolation(value, exampleInfo, apiLocation.location, apiLocation.operation)
+
+    context(apiLocation: OpenApiLocation, exampleInfo: ExampleInfo)
+    private fun tooDeeplyNestedViolation(error: Throwable) = UnvalidatedJsonViolation(error, exampleInfo, apiLocation.location, apiLocation.operation)
 
     context(apiLocation: OpenApiLocation, exampleInfo: ExampleInfo)
     private fun incompatibleJsonSchemaViolation(validationFailure: JsonSchema.ValidationFailure, jsonSchema: JsonSchema) = IncompatibleJsonSchemaViolation(validationFailure, jsonSchema, exampleInfo, apiLocation.location, apiLocation.operation)
@@ -227,6 +232,12 @@ class ExamplesSchemaComplianceRule(private val mediaTypesToCheck: Set<String>, p
     class InvalidJsonViolation(val value: Any, val example: ExampleInfo, val location: Location, val operation: OperationWithContext) : ComplianceRule.Result.Violation<OpenAPI> {
 
         override val message = "Operation ${operation.operation.method} on path ${operation.pathName} has an example with name '${example.name}' in ${location.description} with a non-JSON value and a declared $APPLICATION_JSON schema. The value is: '$value'"
+    }
+
+    /** An example the schema can't validate, such as one nested deeper than [JsonSchema.MAX_VALIDATED_NESTING_DEPTH]. */
+    class UnvalidatedJsonViolation(val error: Throwable, val example: ExampleInfo, val location: Location, val operation: OperationWithContext) : ComplianceRule.Result.Violation<OpenAPI> {
+
+        override val message = "Operation ${operation.operation.method} on path ${operation.pathName} has an example with name '${example.name}' in ${location.description} that its $APPLICATION_JSON schema can't validate: ${error.description()}"
     }
 
     companion object {
