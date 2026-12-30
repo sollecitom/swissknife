@@ -609,6 +609,107 @@ class JsonExtensionsTests {
         }
     }
 
+    @Nested
+    @TestInstance(PER_CLASS)
+    inner class NumbersWrittenAsText {
+
+        private val millionDigits = "9".repeat(1_000_000)
+
+        @Test
+        fun `an int written as text is refused, since only a JSON number is a number`() {
+
+            val json = JSONObject().put("count", "42")
+
+            val result = catchingFailures { json.getIntOrNull("count") }
+
+            assertThat(result).failedThrowing<IllegalArgumentException>().hasMessage(NOT_AN_INT)
+        }
+
+        @Test
+        fun `a long written as text is refused, since only a JSON number is a number`() {
+
+            val json = JSONObject().put("count", "42")
+
+            val result = catchingFailures { json.getLongOrNull("count") }
+
+            assertThat(result).failedThrowing<IllegalArgumentException>().hasMessage(NOT_A_LONG)
+        }
+
+        @Test
+        @Timeout(5)
+        fun `a long written as text of a million digits is refused at once`() {
+
+            val json = JSONObject().put("count", millionDigits)
+
+            val result = catchingFailures { json.getRequiredLong("count") }
+
+            assertThat(result).failedThrowing<IllegalArgumentException>().hasMessage(NOT_A_LONG)
+        }
+
+        @Test
+        @Timeout(5)
+        fun `an int written as text of a million digits is refused at once`() {
+
+            val json = JSONObject().put("count", millionDigits)
+
+            val result = catchingFailures { json.getRequiredInt("count") }
+
+            assertThat(result).failedThrowing<IllegalArgumentException>().hasMessage(NOT_AN_INT)
+        }
+
+        @Test
+        fun `an int array item written as text is refused, naming the item and the field`() {
+
+            val json = JSONObject().put("numbers", JSONArray().put(1).put("2"))
+
+            val result = catchingFailures { json.getIntArrayOrNull("numbers") }
+
+            assertThat(result).failedThrowing<IllegalArgumentException>().hasMessage("Item 1 of JSON field 'numbers' is not a number")
+        }
+
+        @Test
+        @Timeout(5)
+        fun `an int array item written as text of a million digits is refused at once`() {
+
+            val json = JSONObject().put("numbers", JSONArray().put(millionDigits))
+
+            val result = catchingFailures { json.getRequiredIntArray("numbers") }
+
+            assertThat(result).failedThrowing<IllegalArgumentException>()
+        }
+
+        @Test
+        @Timeout(5)
+        fun `an int array item of a huge magnitude is refused at once`() {
+
+            val json = JSONObject("""{"numbers": [1e1000000000]}""")
+
+            val result = catchingFailures { json.getRequiredIntArray("numbers") }
+
+            assertThat(result).failedThrowing<ArithmeticException>()
+        }
+
+        @Test
+        @Timeout(5)
+        fun `a big integer or big decimal written as text of a million digits reads as absent at once`() {
+
+            val json = JSONObject().put("big", millionDigits).put("tiny", "1e-$millionDigits")
+
+            assertThat(json.getBigIntegerOrNull("big")).isNull()
+            assertThat(json.getBigDecimalOrNull("big")).isNull()
+            assertThat(json.getBigIntegerOrNull("tiny")).isNull()
+        }
+
+        @Test
+        fun `a big integer or big decimal written as text of a usual length still reads`() {
+
+            val json = JSONObject().put("big", "12345678901234567890").put("decimal", "123.456")
+
+            assertThat(json.getBigIntegerOrNull("big")).isEqualTo(BigInteger("12345678901234567890"))
+            assertThat(json.getBigDecimalOrNull("decimal")).isEqualTo(BigDecimal("123.456"))
+        }
+    }
+
     private companion object {
         const val NOT_AN_INT = "JSON field 'count' is not a whole number within the range of Int"
         const val NOT_A_LONG = "JSON field 'count' is not a whole number within the range of Long"
