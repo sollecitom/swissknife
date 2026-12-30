@@ -77,7 +77,7 @@ internal class PulsarStreamMessageConsumer<RAW, DECODED : Any, VALUE>(
     private val reportAssignment: ((PartitionAssignmentChange) -> Unit)? = null,
 ) : ReadinessAwareMessageConsumer<VALUE> {
 
-    private val health = ConsumerHealth(consumerName = name.value, handOverLimit = options.consumerHandOverLimit)
+    private val health = ConsumerHealth(consumerName = name.value, handOverLimit = options.consumerHandOverLimit, topics = topics)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO + CoroutineName("pulsar-consumer-${name.value}"))
     // A message a receive() cancelled while taking it would lose becomes the one in flight, so the next receive() takes it: receive() takes from the channel only when nothing
     // is in flight. It also runs for the message a pump was sending when its scope is cancelled, and that can overwrite the slot; it happens only on stop or failure, after
@@ -91,7 +91,7 @@ internal class PulsarStreamMessageConsumer<RAW, DECODED : Any, VALUE>(
     @Volatile private var stopped = false
 
     override val readinessCheckName = Name("Pulsar consumer ${name.value}")
-    override val readinessCheck: suspend CoroutineScope.() -> ReadinessCheckResult get() = { health.readiness }
+    override val readinessCheck: suspend CoroutineScope.() -> ReadinessCheckResult get() = { health.awaitFirstSubscribeOutcomes(); health.readiness }
     override val healthDetail: List<String> get() = health.detail
 
     // Starting a started consumer does nothing, as the v4 adapter's start() did; starting a stopped one is refused.

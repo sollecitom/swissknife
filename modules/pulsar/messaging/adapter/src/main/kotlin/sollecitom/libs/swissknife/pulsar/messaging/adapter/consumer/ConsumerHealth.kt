@@ -1,5 +1,8 @@
 package sollecitom.libs.swissknife.pulsar.messaging.adapter.consumer
 
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.awaitAll
+
 import org.apache.pulsar.client.api.v5.PulsarClientException
 import sollecitom.libs.swissknife.kotlin.failure.policy.description
 import sollecitom.libs.swissknife.messaging.domain.message.Message
@@ -15,13 +18,16 @@ import kotlin.time.TimeSource
  * What a consumer reports about itself: whether it's ready, and what it's retrying or warning about. Readiness fails only for what no retry can fix; everything retried stays
  * ready, and is a line of detail. Thread-safe.
  */
-internal class ConsumerHealth(private val consumerName: String, private val handOverLimit: Duration, private val timeSource: TimeSource = TimeSource.Monotonic) {
+internal class ConsumerHealth(private val consumerName: String, private val handOverLimit: Duration, topics: Set<Topic>, private val timeSource: TimeSource = TimeSource.Monotonic) {
 
     @Volatile private var closedFor: String? = null
     private val subscribing = ConcurrentHashMap<Topic, SubscribeTrouble>()
     private val decoding = ConcurrentHashMap<Topic, String>()
     private val processing = ConcurrentHashMap<Message.Id, String>()
     @Volatile private var logEntriesLost: String? = null
+    // Each topic's first subscribe attempt, settled once it has an outcome, or the consumer closed or stopped: a readiness check waits for them, so one right after start()
+    // reports what the broker said, as v4's start() did by awaiting its subscribe, instead of nothing yet.
+    private val firstSubscribeOutcomes = topics.associateWith { CompletableDeferred<Unit>() }
 
     val readiness: ReadinessCheckResult
         get() {
@@ -30,11 +36,17 @@ internal class ConsumerHealth(private val consumerName: String, private val hand
             return ReadinessCheckResult.Failed(refused)
         }
 
+    /** Waits until each topic's first subscribe attempt has an outcome, or the consumer closed or stopped; a caller bounds the wait. */
+    suspend fun awaitFirstSubscribeOutcomes() {
+        firstSubscribeOutcomes.values.awaitAll()
+    }
+
     val detail: List<String> get() = listOfNotNull(closedFor) + subscribing.values.map { it.describe() } + decoding.values + processing.values + listOfNotNull(logEntriesLost)
 
     /** The consumer closed, for [reason], which no retry can fix: the Pulsar client can't give it what it needs, or the broker breaks a promise it makes. It fails readiness for good. */
     fun closed(reason: String) {
         closedFor = reason
+        firstSubscribeOutcomes.values.forEach { it.complete(Unit) }
     }
 
     /** A subscribe attempt on [topic] failed with [failure]; true when it has just passed the hand-over limit while busy, which the caller warns about once. */
@@ -45,11 +57,13 @@ internal class ConsumerHealth(private val consumerName: String, private val hand
         val trouble = SubscribeTrouble(topic, failure, busySince, warned = busySince != null && previous?.warned == true)
         val crossedLimit = busySince != null && busySince.elapsedNow() > handOverLimit && !trouble.warned
         subscribing[topic] = if (crossedLimit) trouble.copyWarned() else trouble
+        firstSubscribeOutcomes[topic]?.complete(Unit)
         return crossedLimit
     }
 
     fun subscribed(topic: Topic) {
         subscribing.remove(topic)
+        firstSubscribeOutcomes[topic]?.complete(Unit)
     }
 
     fun decodeRetrying(topic: Topic, line: String) {
@@ -72,6 +86,7 @@ internal class ConsumerHealth(private val consumerName: String, private val hand
     /** The consumer stopped: no processor is retrying any of its messages any more, whether or not it said so. */
     fun stopped() {
         processing.clear()
+        firstSubscribeOutcomes.values.forEach { it.complete(Unit) }
     }
 
     /** What a processor was doing with a message when it failed. */

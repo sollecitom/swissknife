@@ -54,7 +54,7 @@ internal class PulsarSharedMessageConsumer<RAW, DECODED : Any, VALUE>(
     private val logEntries: LogEntries = LogEntries(),
 ) : ReadinessAwareMessageConsumer<VALUE> {
 
-    private val health = ConsumerHealth(consumerName = name.value, handOverLimit = options.consumerHandOverLimit)
+    private val health = ConsumerHealth(consumerName = name.value, handOverLimit = options.consumerHandOverLimit, topics = topics)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO + CoroutineName("pulsar-shared-consumer-${name.value}"))
     private val deliveries = Channel<Delivery>(Channel.RENDEZVOUS)
     private val lifecycle = Mutex()
@@ -63,7 +63,7 @@ internal class PulsarSharedMessageConsumer<RAW, DECODED : Any, VALUE>(
     @Volatile private var stopped = false
 
     override val readinessCheckName = Name("Pulsar shared consumer ${name.value}")
-    override val readinessCheck: suspend CoroutineScope.() -> ReadinessCheckResult get() = { health.readiness }
+    override val readinessCheck: suspend CoroutineScope.() -> ReadinessCheckResult get() = { health.awaitFirstSubscribeOutcomes(); health.readiness }
     override val healthDetail: List<String> get() = health.detail
 
     // Starting a started consumer does nothing, as the v4 adapter's start() did; starting a stopped one is refused.

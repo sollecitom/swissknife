@@ -7,9 +7,11 @@ import assertk.assertions.containsExactly
 import assertk.assertions.isEmpty
 import assertk.assertions.isEqualTo
 import assertk.assertions.isFalse
+import assertk.assertions.isNull
 import assertk.assertions.isTrue
 import assertk.assertions.single
 import assertk.assertions.startsWith
+import kotlinx.coroutines.withTimeoutOrNull
 import org.apache.pulsar.client.api.v5.PulsarClientException
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.TestInstance
@@ -18,7 +20,9 @@ import sollecitom.libs.swissknife.core.domain.text.Name
 import sollecitom.libs.swissknife.messaging.domain.topic.Topic
 import sollecitom.libs.swissknife.pulsar.messaging.adapter.protocol.ids.PulsarMessageId
 import sollecitom.libs.swissknife.readiness.domain.ReadinessCheckResult
+import sollecitom.libs.swissknife.test.utils.execution.utils.test
 import kotlin.time.Duration.Companion.hours
+import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.TestTimeSource
@@ -30,10 +34,36 @@ class ConsumerHealthTests {
     private val topic = Topic.scalable(Name("orders"))
 
     @Test
+    fun `the readiness wait ends once every topic's first subscribe attempt has an outcome`() = test {
+
+        val other = Topic.scalable(Name("payments"))
+        val health = ConsumerHealth(consumerName = CONSUMER, handOverLimit = 2.minutes, topics = setOf(topic, other))
+
+        health.subscribed(topic)
+        val whileOneIsPending = withTimeoutOrNull(200.milliseconds) { health.awaitFirstSubscribeOutcomes(); true }
+        health.subscribeFailed(other, busy())
+        val onceBothHaveOne = withTimeoutOrNull(5.seconds) { health.awaitFirstSubscribeOutcomes(); true }
+
+        assertThat(whileOneIsPending).isNull()
+        assertThat(onceBothHaveOne).isEqualTo(true)
+    }
+
+    @Test
+    fun `the readiness wait ends when the consumer stops before any subscribe attempt has an outcome`() = test {
+
+        val health = ConsumerHealth(consumerName = CONSUMER, handOverLimit = 2.minutes, topics = setOf(topic))
+
+        health.stopped()
+        val waited = withTimeoutOrNull(5.seconds) { health.awaitFirstSubscribeOutcomes(); true }
+
+        assertThat(waited).isEqualTo(true)
+    }
+
+    @Test
     fun `a busy subscribe below the hand-over limit stays ready, and says it's retrying`() {
 
         val time = TestTimeSource()
-        val health = ConsumerHealth(consumerName = CONSUMER, handOverLimit = 2.minutes, timeSource = time)
+        val health = ConsumerHealth(consumerName = CONSUMER, handOverLimit = 2.minutes, topics = emptySet(), timeSource = time)
 
         val warned = health.subscribeFailed(topic, busy())
 
@@ -47,7 +77,7 @@ class ConsumerHealthTests {
     fun `a busy subscribe past the hand-over limit warns once, naming a shared name as a cause, and stays ready`() {
 
         val time = TestTimeSource()
-        val health = ConsumerHealth(consumerName = CONSUMER, handOverLimit = 2.minutes, timeSource = time)
+        val health = ConsumerHealth(consumerName = CONSUMER, handOverLimit = 2.minutes, topics = emptySet(), timeSource = time)
         health.subscribeFailed(topic, busy())
 
         time += 3.minutes
@@ -66,7 +96,7 @@ class ConsumerHealthTests {
     fun `a subscribe refused as busy for hours still never fails readiness`() {
 
         val time = TestTimeSource()
-        val health = ConsumerHealth(consumerName = CONSUMER, handOverLimit = 2.minutes, timeSource = time)
+        val health = ConsumerHealth(consumerName = CONSUMER, handOverLimit = 2.minutes, topics = emptySet(), timeSource = time)
         health.subscribeFailed(topic, busy())
 
         time += 5.hours
@@ -79,7 +109,7 @@ class ConsumerHealthTests {
     fun `a consumer assignment refusal counts as busy`() {
 
         val time = TestTimeSource()
-        val health = ConsumerHealth(consumerName = CONSUMER, handOverLimit = 2.minutes, timeSource = time)
+        val health = ConsumerHealth(consumerName = CONSUMER, handOverLimit = 2.minutes, topics = emptySet(), timeSource = time)
         health.subscribeFailed(topic, RuntimeException("subscribe failed", ConsumerAssignException()))
 
         time += 3.minutes
@@ -93,7 +123,7 @@ class ConsumerHealthTests {
     fun `a failure of another kind ends the busy streak, so the limit counts again from the next busy refusal`() {
 
         val time = TestTimeSource()
-        val health = ConsumerHealth(consumerName = CONSUMER, handOverLimit = 2.minutes, timeSource = time)
+        val health = ConsumerHealth(consumerName = CONSUMER, handOverLimit = 2.minutes, topics = emptySet(), timeSource = time)
         health.subscribeFailed(topic, busy())
         time += 90.seconds
         health.subscribeFailed(topic, PulsarClientException.TimeoutException("timed out"))
@@ -109,7 +139,7 @@ class ConsumerHealthTests {
     fun `subscribing at last clears what was retried`() {
 
         val time = TestTimeSource()
-        val health = ConsumerHealth(consumerName = CONSUMER, handOverLimit = 2.minutes, timeSource = time)
+        val health = ConsumerHealth(consumerName = CONSUMER, handOverLimit = 2.minutes, topics = emptySet(), timeSource = time)
         health.subscribeFailed(topic, busy())
         time += 3.minutes
         health.subscribeFailed(topic, busy())
@@ -123,7 +153,7 @@ class ConsumerHealthTests {
     @Test
     fun `a message a processor keeps retrying shows in the detail, escaped, and readiness stays green until processing ends`() {
 
-        val health = ConsumerHealth(consumerName = CONSUMER, handOverLimit = 2.minutes)
+        val health = ConsumerHealth(consumerName = CONSUMER, handOverLimit = 2.minutes, topics = emptySet())
         val message = PulsarMessageId(topic = topic, segment = 0, ledger = 7, entry = 3, batchIndex = -1)
 
         health.processingRetrying(message, ConsumerHealth.Step.Processing, IllegalStateException("no handler deployed\nfor v2"), attempt = 3, retryingIn = 4.seconds)
@@ -142,7 +172,7 @@ class ConsumerHealthTests {
     @Test
     fun `an acknowledgement a processor retries says so, and stopping clears every retry`() {
 
-        val health = ConsumerHealth(consumerName = CONSUMER, handOverLimit = 2.minutes)
+        val health = ConsumerHealth(consumerName = CONSUMER, handOverLimit = 2.minutes, topics = emptySet())
         val message = PulsarMessageId(topic = topic, segment = 0, ledger = 7, entry = 3, batchIndex = -1)
 
         health.processingRetrying(message, ConsumerHealth.Step.Acknowledgement, IllegalStateException("the broker rejected it"), attempt = 1, retryingIn = 1.seconds)

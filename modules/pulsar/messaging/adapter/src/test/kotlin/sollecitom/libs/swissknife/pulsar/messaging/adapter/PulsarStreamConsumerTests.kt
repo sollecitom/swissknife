@@ -202,7 +202,7 @@ class PulsarStreamConsumerTests : Generators by Generators.from() {
     }
 
     @Test
-    fun `a consumer of a topic that doesn't exist fails readiness, naming the topic`() = test(timeout = 60.seconds) {
+    fun `a consumer of a topic that doesn't exist fails its first readiness check after start, naming the topic`() = test(timeout = 60.seconds) {
 
         val namespace = Topic.Namespace(Name.random(), Name.random())
         admin.createTenantAndNamespace(namespace.tenant.value, namespace.name.value, allowTopicCreation = false)
@@ -210,8 +210,8 @@ class PulsarStreamConsumerTests : Generators by Generators.from() {
         val consumer = client.newJsonMessageConsumer(setOf(missing), consumerName = Name.random(), subscriptionName = Name.random(), read = { it.getInt("n") })
         consumer.start()
 
-        var readiness = consumer.check()
-        while (readiness is ReadinessCheckResult.Passed) readiness = consumer.check().also { delay(200) }
+        // Checked once, at once: the check waits for the first subscribe attempt, as a service's start-up check relies on.
+        val readiness = consumer.check()
         consumer.stop()
 
         assertThat(readiness).isInstanceOf<ReadinessCheckResult.Failed>().transform { it.reason }.contains(missing.fullName.value)
