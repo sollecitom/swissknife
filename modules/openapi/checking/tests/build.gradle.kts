@@ -6,6 +6,7 @@ plugins {
 dependencies {
     testImplementation(projects.openapiCheckingTestUtils)
     testImplementation(projects.kotlinExtensions)
+    testImplementation(projects.jsonUtils)
     testImplementation(projects.resourceUtils)
     testImplementation(projects.loggingStandardSlf4jConfiguration)
 }

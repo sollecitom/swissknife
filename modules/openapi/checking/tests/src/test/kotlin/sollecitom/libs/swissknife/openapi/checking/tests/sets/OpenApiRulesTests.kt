@@ -11,6 +11,7 @@ import io.swagger.v3.oas.models.media.StringSchema
 import io.swagger.v3.oas.models.media.JsonSchema as SwaggerJsonSchema
 import io.swagger.v3.oas.models.parameters.Parameter
 import sollecitom.libs.swissknife.compliance.checker.domain.checkAgainstRules
+import sollecitom.libs.swissknife.json.utils.JsonSchema
 import sollecitom.libs.swissknife.compliance.checker.test.utils.isCompliant
 import sollecitom.libs.swissknife.compliance.checker.test.utils.isNotCompliantWithOnlyViolation
 import sollecitom.libs.swissknife.openapi.builder.*
@@ -237,6 +238,22 @@ class OpenApiRulesTests {
             val result = api.checkAgainstRules(problemJsonRule)
 
             assertThat(result).isCompliant()
+        }
+
+        @Test
+        fun `reports an example nested deeper than validation allows`() {
+
+            val nested = (2..JsonSchema.MAX_VALIDATED_NESTING_DEPTH + 1).fold(mapOf<String, Any>()) { inner, _ -> mapOf("a" to inner) }
+            val api = apiWithResponseMediaType {
+                schema = ObjectSchema()
+                example = nested
+            }
+
+            val result = api.checkAgainstRules(rule)
+
+            assertThat(result).isNotCompliantWithOnlyViolation<ExamplesSchemaComplianceRule.UnvalidatedJsonViolation, OpenAPI> { violation ->
+                assertThat(violation.location).isEqualTo(ExamplesSchemaComplianceRule.Location.ResponseBody("200"))
+            }
         }
 
         @Test

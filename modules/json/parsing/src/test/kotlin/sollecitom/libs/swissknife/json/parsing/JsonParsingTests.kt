@@ -19,6 +19,7 @@ import org.junit.jupiter.api.TestInstance.Lifecycle.PER_CLASS
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.MethodSource
 import sollecitom.libs.swissknife.test.utils.assertions.failedThrowing
+import sollecitom.libs.swissknife.test.utils.execution.utils.onASmallStack
 import sollecitom.libs.swissknife.test.utils.params.TestArgument
 import sollecitom.libs.swissknife.test.utils.params.parameterizedTestArguments
 
@@ -237,6 +238,16 @@ class JsonParsingTests {
 
     private companion object {
         const val SECRET = "supersecretpasswordvalue"
+    }
+
+    @Test
+    fun `parsing objects and arrays nested as deeply as parsing allows on the smallest stack a service runs with`() {
+
+        val parsedObject = onASmallStack { catchingFailures { JSONObject.parse(nestedObject(JsonParsing.MAX_NESTING_DEPTH)) } }
+        val parsedArray = onASmallStack { catchingFailures { JSONArray.parse("[".repeat(JsonParsing.MAX_NESTING_DEPTH) + "]".repeat(JsonParsing.MAX_NESTING_DEPTH)) } }
+
+        assertThat(parsedObject).isSuccess()
+        assertThat(parsedArray).isSuccess()
     }
 
     private fun nestedObject(depth: Int): String = "{\"a\":${"[".repeat(depth - 1)}${"]".repeat(depth - 1)}}"

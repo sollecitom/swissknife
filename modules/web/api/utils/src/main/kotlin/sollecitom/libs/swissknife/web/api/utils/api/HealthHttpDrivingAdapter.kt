@@ -1,5 +1,6 @@
 package sollecitom.libs.swissknife.web.api.utils.api
 
+import sollecitom.libs.swissknife.core.domain.lifecycle.ProcessHalter
 import sollecitom.libs.swissknife.core.domain.networking.Port
 import sollecitom.libs.swissknife.core.domain.networking.RequestedPort
 import sollecitom.libs.swissknife.ddd.domain.hexagonal.DrivingAdapter
@@ -21,9 +22,9 @@ import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
 
 /** A driving adapter that exposes health/readiness checks and Prometheus metrics on a dedicated HTTP port. Use [HealthHttpDrivingAdapter.Companion.create] to create one. A stopped adapter can't be restarted: [stop] closes its readiness probes for good. */
-class HealthHttpDrivingAdapter internal constructor(configuration: Configuration, meterRegistry: PrometheusMeterRegistry, checks: Set<ReadinessCheck>, private val probes: ReadinessProbes, renderer: ReadinessCheckResultRenderer) : DrivingAdapter.WithPortBinding {
+class HealthHttpDrivingAdapter internal constructor(configuration: Configuration, meterRegistry: PrometheusMeterRegistry, checks: Set<ReadinessCheck>, private val probes: ReadinessProbes, renderer: ReadinessCheckResultRenderer, halter: ProcessHalter) : DrivingAdapter.WithPortBinding {
 
-    private val api = healthHttpApi(requestedPort = configuration.requestedPort, meterRegistry, checks = checks, renderer = renderer)
+    private val api = healthHttpApi(requestedPort = configuration.requestedPort, meterRegistry, halter = halter, checks = checks, renderer = renderer)
     override val port: Port get() = api.port
 
     override suspend fun start() {
@@ -70,8 +71,8 @@ val defaultHealthReadinessTimeout: Duration = 5.seconds
  */
 val EnvironmentKey.healthReadinessTimeout: Key<Duration> get() = healthReadinessTimeoutKey
 
-/** Creates a health adapter listening on the health port configured in [environment], serving the readiness of [checks], run at once and each bounded as [environment] configures, with at most one check in flight per component however often it's asked, and the metrics in [meterRegistry]. */
-fun HealthHttpDrivingAdapter.Companion.create(environment: Environment, meterRegistry: PrometheusMeterRegistry, checks: Set<ReadinessAware> = emptySet(), renderer: ReadinessCheckResultRenderer = DefaultReadinessCheckResultRenderer): HealthHttpDrivingAdapter {
+/** Creates a health adapter listening on the health port configured in [environment], serving the readiness of [checks], run at once and each bounded as [environment] configures, with at most one check in flight per component however often it's asked, and the metrics in [meterRegistry]; a fatal failure while serving a request goes to [halter], the process's one halter. */
+fun HealthHttpDrivingAdapter.Companion.create(environment: Environment, meterRegistry: PrometheusMeterRegistry, halter: ProcessHalter, checks: Set<ReadinessAware> = emptySet(), renderer: ReadinessCheckResultRenderer = DefaultReadinessCheckResultRenderer): HealthHttpDrivingAdapter {
 
     val configuration = HealthHttpDrivingAdapter.Configuration.from(environment)
     val probes = checks.readinessProbes(timeout = configuration.readinessTimeout)
@@ -79,7 +80,7 @@ fun HealthHttpDrivingAdapter.Companion.create(environment: Environment, meterReg
         checks.isEmpty() -> emptySet()
         else -> setOf(probes.http4kReadinessCheck())
     }
-    return HealthHttpDrivingAdapter(configuration, meterRegistry, http4kChecks, probes, renderer)
+    return HealthHttpDrivingAdapter(configuration, meterRegistry, http4kChecks, probes, renderer, halter)
 }
 
 // Declared after the default it reads, which would otherwise still be unset.

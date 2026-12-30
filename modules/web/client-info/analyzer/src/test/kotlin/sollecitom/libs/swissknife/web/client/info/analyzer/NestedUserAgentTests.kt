@@ -1,0 +1,112 @@
+package sollecitom.libs.swissknife.web.client.info.analyzer
+
+import assertk.assertThat
+import assertk.assertions.isEqualTo
+import assertk.assertions.isLessThan
+import assertk.assertions.isTrue
+import sollecitom.libs.swissknife.kotlin.failure.policy.catchingFailures
+import sollecitom.libs.swissknife.web.client.info.domain.ClientInfo
+import org.junit.jupiter.api.BeforeAll
+import org.junit.jupiter.api.TestInstance
+import org.junit.jupiter.api.TestInstance.Lifecycle.PER_CLASS
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.MethodSource
+import sollecitom.libs.swissknife.test.utils.execution.utils.onASmallStack
+import sollecitom.libs.swissknife.test.utils.params.TestArgument
+import sollecitom.libs.swissknife.test.utils.params.parameterizedTestArguments
+import kotlin.time.Duration.Companion.seconds
+import kotlin.time.measureTimedValue
+
+// A User-Agent comes from the client, so its nesting is the client's to choose: analysing any one a request can carry neither throws, nor overflows the smallest stack a service runs with, nor takes long.
+@TestInstance(PER_CLASS)
+class NestedUserAgentTests {
+
+    private val analyzer = ClientInfoAnalyzer.instance
+
+    // Building the analyzer loads its rules, which takes seconds, so it happens before any analysis is timed.
+    @BeforeAll
+    fun buildTheAnalyzer() {
+        val _ = analyzer(BROWSER_PREFIX)
+    }
+
+    @ParameterizedTest
+    @MethodSource("deeplyNestedUserAgents")
+    fun `analysing a deeply nested user agent on a small stack doesn't throw and is quick`(userAgent: TestArgument<String>) {
+
+        val (outcome, elapsed) = measureTimedValue { onASmallStack { catchingFailures { analyzer(userAgent.value) } } }
+
+        assertThat(outcome.isSuccess).isTrue()
+        assertThat(elapsed).isLessThan(ANALYSIS_TIME_LIMIT)
+    }
+
+    @ParameterizedTest
+    @MethodSource("userAgentsNestedBeyondTheCap")
+    fun `a user agent nested deeper than the cap isn't analysed, so its client is unknown`(userAgent: TestArgument<String>) {
+
+        val clientInfo = onASmallStack { analyzer(userAgent.value) }
+
+        assertThat(clientInfo).isEqualTo(ClientInfo.unknown)
+    }
+
+    private fun deeplyNestedUserAgents() = parameterizedTestArguments(
+        "product groups as deep as the cap, closed, as long as the analyzer parses" to closedProductGroups(depth = MAXIMUM_PARSED_USER_AGENT_NESTING_DEPTH, length = MAXIMUM_PARSED_USER_AGENT_LENGTH),
+        "product groups as deep as the cap, unclosed, as long as the analyzer parses" to unclosedProductGroups(depth = MAXIMUM_PARSED_USER_AGENT_NESTING_DEPTH, length = MAXIMUM_PARSED_USER_AGENT_LENGTH),
+        "product groups deeper than the cap, closed, as long as the analyzer parses" to closedProductGroups(depth = MAXIMUM_PARSED_USER_AGENT_LENGTH, length = MAXIMUM_PARSED_USER_AGENT_LENGTH),
+        "product groups deeper than the cap, unclosed, as long as the analyzer parses" to unclosedProductGroups(depth = MAXIMUM_PARSED_USER_AGENT_LENGTH, length = MAXIMUM_PARSED_USER_AGENT_LENGTH),
+        "opening parentheses, as long as the analyzer parses" to "(".repeat(MAXIMUM_PARSED_USER_AGENT_LENGTH),
+        "nested comments, as long as the analyzer parses" to BROWSER_PREFIX + "(a ".repeat((MAXIMUM_PARSED_USER_AGENT_LENGTH - BROWSER_PREFIX.length) / 3),
+        "product groups deeper than the cap, unclosed, as long as a request's headers allow" to unclosedProductGroups(depth = REQUEST_HEADER_SIZE_LIMIT, length = REQUEST_HEADER_SIZE_LIMIT),
+        "opening parentheses, as long as a request's headers allow" to "(".repeat(REQUEST_HEADER_SIZE_LIMIT),
+        "nested comments, as long as a request's headers allow" to BROWSER_PREFIX + "(a ".repeat((REQUEST_HEADER_SIZE_LIMIT - BROWSER_PREFIX.length) / 3),
+    )
+
+    private fun userAgentsNestedBeyondTheCap() = parameterizedTestArguments(
+        "product groups one deeper than the cap, closed" to closedProductGroups(depth = MAXIMUM_PARSED_USER_AGENT_NESTING_DEPTH + 1, length = MAXIMUM_PARSED_USER_AGENT_LENGTH),
+        "product groups one deeper than the cap, unclosed" to unclosedProductGroups(depth = MAXIMUM_PARSED_USER_AGENT_NESTING_DEPTH + 1, length = MAXIMUM_PARSED_USER_AGENT_LENGTH),
+        "brackets of every kind, one deeper than the cap" to BROWSER_PREFIX + "(a/1 [b/2 {c/3 ".repeat(3),
+    )
+
+    @ParameterizedTest
+    @MethodSource("userAgentsLongerThanTheCap")
+    fun `a user agent longer than the cap isn't analysed, so its client is unknown`(userAgent: TestArgument<String>) {
+
+        val clientInfo = analyzer(userAgent.value)
+
+        assertThat(clientInfo).isEqualTo(ClientInfo.unknown)
+    }
+
+    // A real browser's User-Agent, padded with flat products: one character over the cap, and over Yauaa's own default maximum, which used to report the client as a hacker's.
+    private fun userAgentsLongerThanTheCap() = parameterizedTestArguments(
+        "one character longer than the cap" to paddedTo(MAXIMUM_PARSED_USER_AGENT_LENGTH + 1),
+        "longer than Yauaa's own default maximum" to paddedTo(YAUAA_DEFAULT_MAXIMUM_LENGTH + 1),
+    )
+
+    private fun paddedTo(length: Int): String = (REAL_BROWSER_USER_AGENT + " a".repeat(length)).take(length)
+
+    // A browser's prefix, then product groups (`(a/1`) nested [depth] deep and closed, repeated up to [length] characters.
+    private fun closedProductGroups(depth: Int, length: Int): String {
+        val groupDepth = minOf(depth, (length - BROWSER_PREFIX.length) / (PRODUCT_GROUP.length + 1))
+        val group = PRODUCT_GROUP.repeat(groupDepth) + ")".repeat(groupDepth)
+        return (BROWSER_PREFIX + group.repeat((length - BROWSER_PREFIX.length) / group.length)).also { check(it.length <= length) }
+    }
+
+    // A browser's prefix, then product groups (`(a/1`) nested [depth] deep and left open, then flat products up to [length] characters.
+    private fun unclosedProductGroups(depth: Int, length: Int): String {
+        val groupDepth = minOf(depth, (length - BROWSER_PREFIX.length) / PRODUCT_GROUP.length)
+        val opened = BROWSER_PREFIX + PRODUCT_GROUP.repeat(groupDepth)
+        return (opened + FLAT_PRODUCT.repeat((length - opened.length) / FLAT_PRODUCT.length)).also { check(it.length <= length) }
+    }
+
+    private companion object {
+        const val BROWSER_PREFIX = "Mozilla/5.0 "
+        const val REAL_BROWSER_USER_AGENT = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
+        // Yauaa 8.4.0's default maximum User-Agent length (UserAgentStringMatchMaker.DEFAULT_USER_AGENT_MAX_LENGTH).
+        const val YAUAA_DEFAULT_MAXIMUM_LENGTH = 2_048
+        const val PRODUCT_GROUP = "(a/1"
+        const val FLAT_PRODUCT = " a/1"
+        // Jetty's default limit on the size of a request's headers, which bounds any one header's value.
+        const val REQUEST_HEADER_SIZE_LIMIT = 8 * 1024
+        // Far above the tens of milliseconds a value at the caps takes, and far below the seconds of CPU a deeply nested one took before the nesting cap.
+        val ANALYSIS_TIME_LIMIT = 2.seconds
+    }
+}

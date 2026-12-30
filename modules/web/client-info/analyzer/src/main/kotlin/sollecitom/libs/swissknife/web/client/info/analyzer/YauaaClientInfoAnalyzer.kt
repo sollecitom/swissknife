@@ -9,17 +9,51 @@ import nl.basjes.parse.useragent.UserAgentAnalyzer
 
 val ClientInfoAnalyzer.Companion.instance: ClientInfoAnalyzer get() = YauaaClientInfoAnalyzer
 
+/**
+ * The longest User-Agent the analyzer parses; a longer one isn't parsed, so its client is unknown.
+ * The length is checked before Yauaa runs, so parsing a value stays cheap; Yauaa's own maximum, set to this too, would report an over-long value's client as a hacker's, which mislabels a legitimate long User-Agent.
+ * Its nesting is bounded on its own, by [MAXIMUM_PARSED_USER_AGENT_NESTING_DEPTH]. Real User-Agents are a few hundred characters at most.
+ */
+const val MAXIMUM_PARSED_USER_AGENT_LENGTH = 512
+
+/**
+ * The deepest bracket nesting (`(`, `[` or `{` not yet closed, of any kind) a User-Agent the analyzer parses may reach; a deeper one isn't parsed, so its client is unknown.
+ * Yauaa's parser recurses with the value's nesting, and a stack overflow while serving a request halts the process: 512 characters of unclosed `(a/1` overflow a 512 KiB stack, and cost seconds of CPU on a larger one.
+ * The nesting is measured without recursion before Yauaa runs, and the cap is pinned by a test on the smallest stack a service runs with. Real User-Agents nest a few levels at most.
+ */
+const val MAXIMUM_PARSED_USER_AGENT_NESTING_DEPTH = 8
+
 private object YauaaClientInfoAnalyzer : Loggable(), ClientInfoAnalyzer {
 
-    private val analyzer = UserAgentAnalyzer.newBuilder().hideMatcherLoadStats().withAllFields().build()
+    private val analyzer = UserAgentAnalyzer.newBuilder().hideMatcherLoadStats().withAllFields().withUserAgentMaxLength(MAXIMUM_PARSED_USER_AGENT_LENGTH).build()
 
     override fun invoke(userAgentValue: String): ClientInfo {
 
+        if (userAgentValue.length > MAXIMUM_PARSED_USER_AGENT_LENGTH || userAgentValue.bracketNestingDepth() > MAXIMUM_PARSED_USER_AGENT_NESTING_DEPTH) {
+            return ClientInfo.unknown
+        }
         val userAgent = analyzer.parse(userAgentValue)
         if (userAgent.hasSyntaxError()) {
             logger.warn { "User agent has syntax error! Value is '$userAgentValue'" } // TODO throw here instead?
         }
         return userAgent.adapted().data()
+    }
+
+    // The most brackets of any kind open at once, read in one pass; a closing bracket with none open is ignored.
+    private fun String.bracketNestingDepth(): Int {
+
+        var depth = 0
+        var deepest = 0
+        for (character in this) {
+            when (character) {
+                '(', '[', '{' -> {
+                    depth++
+                    deepest = maxOf(deepest, depth)
+                }
+                ')', ']', '}' -> depth = maxOf(depth - 1, 0)
+            }
+        }
+        return deepest
     }
 
     private fun UserAgent.ImmutableUserAgent.adapted(): YauaaClientInfoAdapter = YauaaClientInfoAdapter(this)
