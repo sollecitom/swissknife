@@ -2,9 +2,11 @@ package sollecitom.libs.swissknife.pulsar.messaging.internals
 
 import assertk.assertFailure
 import assertk.assertThat
+import assertk.assertions.containsExactly
 import assertk.assertions.isInstanceOf
 import assertk.assertions.isSameInstanceAs
 import assertk.assertions.prop
+import assertk.assertions.transform
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.TestInstance
 import org.junit.jupiter.api.TestInstance.Lifecycle.PER_CLASS
@@ -26,23 +28,28 @@ class ReachedTests {
     }
 
     @Test
-    fun `a reflective call whose target can't link is refused, not treated as fatal`() {
+    fun `a reflective call whose target can't link is refused with the linkage failure, carrying the call's wrapper`() {
 
         val call = ReachedTests::class.java.getDeclaredMethod("failingToLink").apply { isAccessible = true }
 
         val reached = reaching { call.invoke(this) }
 
-        assertThat(reached).isInstanceOf<Reached.Refused>().prop(Reached.Refused::cause).isInstanceOf<InvocationTargetException>()
+        val cause = assertThat(reached).isInstanceOf<Reached.Refused>().prop(Reached.Refused::cause)
+        cause.isInstanceOf<NoSuchMethodError>()
+        cause.transform { it.suppressed.map { suppressed -> suppressed::class } }.containsExactly(InvocationTargetException::class)
     }
 
     @Test
-    fun `a linkage failure a future carries through a reflective call is refused`() {
+    fun `a linkage failure a future carries through a reflective call is refused with the linkage failure, carrying the outermost wrapper`() {
 
-        val carried = CompletionException(InvocationTargetException(NoSuchFieldError("segmentConsumers")))
+        val missing = NoSuchFieldError("segmentConsumers")
+        val carried = CompletionException(InvocationTargetException(missing))
 
         val reached = reaching { throw carried }
 
-        assertThat(reached).isInstanceOf<Reached.Refused>().prop(Reached.Refused::cause).isSameInstanceAs(carried)
+        val cause = assertThat(reached).isInstanceOf<Reached.Refused>().prop(Reached.Refused::cause)
+        cause.isSameInstanceAs(missing)
+        cause.transform { it.suppressed.toList() }.containsExactly(carried)
     }
 
     @Test
@@ -51,6 +58,18 @@ class ReachedTests {
         val exhausted = OutOfMemoryError("Java heap space")
 
         assertFailure { reaching { throw exhausted } }.isSameInstanceAs(exhausted)
+    }
+
+    @Test
+    fun `a fatal failure a reflective call carries passes on, carrying the call's wrapper`() {
+
+        val exhausted = OutOfMemoryError("Java heap space")
+        val carried = InvocationTargetException(exhausted)
+
+        val thrown = assertFailure { reaching { throw carried } }
+
+        thrown.isSameInstanceAs(exhausted)
+        thrown.transform { it.suppressed.toList() }.containsExactly(carried)
     }
 
     @Suppress("unused")
