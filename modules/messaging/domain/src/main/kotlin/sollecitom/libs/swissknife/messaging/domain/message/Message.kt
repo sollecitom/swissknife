@@ -49,9 +49,11 @@ fun Message<*>.originatesFrom(message: ReceivedMessage<*>) = originatesFromMessa
 
 val Message<*>.keyOrNull: String? get() = key
 
-fun Message<*>.keyOrThrow(): String = key ?: error("Message has no key")
+fun Message<*>.keyOrThrow(): String = key ?: throw noKey()
 
-fun Message<*>.keyOrFailure(): Result<String> = runCatching { keyOrThrow() }
+fun Message<*>.keyOrFailure(): Result<String> = keyOrNull?.let { Result.success(it) } ?: Result.failure(noKey())
+
+private fun noKey() = IllegalStateException("Message has no key")
 
 fun Message<*>.getProperty(propertyKey: String): String = getPropertyOrNull(propertyKey) ?: error("No value for property with key $propertyKey")
 
