@@ -1,97 +1,47 @@
 package sollecitom.libs.swissknife.web.client.info.analyzer
 
 import assertk.assertThat
-import assertk.assertions.isEqualTo
-import assertk.assertions.isLessThan
-import assertk.assertions.isLessThanOrEqualTo
+import assertk.assertions.each
 import assertk.assertions.isNotEqualTo
-import assertk.assertions.isTrue
-import nl.basjes.parse.useragent.PreHeatCases
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.TestInstance
 import org.junit.jupiter.api.TestInstance.Lifecycle.PER_CLASS
 import sollecitom.libs.swissknife.web.client.info.domain.ClientInfo
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
-import java.util.concurrent.Semaphore
-import java.util.concurrent.TimeUnit.SECONDS
-import java.util.concurrent.locks.LockSupport
-import kotlin.time.Duration.Companion.milliseconds
-import kotlin.time.TimeSource
-import kotlin.time.measureTimedValue
+import java.util.concurrent.TimeUnit.MILLISECONDS
+import kotlin.time.Duration.Companion.seconds
 
-// However costly the User-Agents clients send, analysis takes no more than its permits: a call finding none free within a short wait gets an unknown client, while ordinary traffic finds one.
+// Requests arrive together, so analyses run at once: each gets its client, however many run alongside it.
 @TestInstance(PER_CLASS)
 class ConcurrentAnalysesTests {
 
+    private val analyzer = ClientInfoAnalyzer.instance
+
     @Test
-    fun `an analysis finding no permit free within its wait returns an unknown client, and is counted`() {
+    fun `analysing distinct real user agents all at once`() {
 
-        val analyzer = YauaaClientInfoAnalyzer(concurrentAnalyses = Semaphore(0))
+        val clients = DISTINCT_REAL_USER_AGENTS.analysedAllAtOnce()
 
-        val (clientInfo, elapsed) = measureTimedValue { analyzer(CHROME_USER_AGENT) }
-
-        assertThat(clientInfo).isEqualTo(ClientInfo.unknown)
-        assertThat(elapsed).isLessThan(YauaaClientInfoAnalyzer.PERMIT_WAIT + 100.milliseconds)
-        assertThat(analyzer.skippedAnalyses).isEqualTo(1L)
+        assertThat(clients).each { it.isNotEqualTo(ClientInfo.unknown) }
     }
 
-    @Test
-    fun `an analysis interrupted while waiting for a permit returns an unknown client, keeps the interrupt, and is counted`() {
-
-        val permits = Semaphore(1)
-        val analyzer = YauaaClientInfoAnalyzer(concurrentAnalyses = permits)
-
-        Thread.currentThread().interrupt()
-        val clientInfo = analyzer(CHROME_USER_AGENT)
-        val interrupted = Thread.interrupted()
-
-        assertThat(clientInfo).isEqualTo(ClientInfo.unknown)
-        assertThat(interrupted).isTrue()
-        assertThat(analyzer.skippedAnalyses).isEqualTo(1L)
-        assertThat(permits.availablePermits()).isEqualTo(1)
-    }
-
-    // Distinct real User-Agents none of which was analysed before, so each is parsed, arriving one every few milliseconds at the process's gate: the rate of a busy service, sized with room for a small CI machine.
-    // Parsing is slow until the JIT has compiled Yauaa's matchers, as at a service's start, so Yauaa's own warm-up User-Agents, the ones below excluded, are analysed first, one at a time.
-    // A pause such as a collection can still outlast the wait, so a few skipped analyses are tolerated: the test pins that the gate doesn't turn ordinary traffic away.
-    @Test
-    fun `ordinary traffic of distinct real User-Agents gets its clients analysed`() {
-
-        val analyzer = YauaaClientInfoAnalyzer.withAPermitPerTwoProcessors()
-        PreHeatCases.USERAGENTS.filterNot { it in DISTINCT_REAL_USER_AGENTS }.forEach { val _ = analyzer(it) }
-        val start = TimeSource.Monotonic.markNow()
-
-        val clients = Executors.newVirtualThreadPerTaskExecutor().use { executor ->
-            val results = DISTINCT_REAL_USER_AGENTS.mapIndexed { index, userAgent ->
-                val due = ARRIVAL_INTERVAL * index - start.elapsedNow()
-                if (due.isPositive()) LockSupport.parkNanos(due.inWholeNanoseconds)
-                executor.submit<ClientInfo> { analyzer(userAgent) }
+    // Each analysis runs on its own virtual thread, held until every one is submitted, so they start together.
+    private fun List<String>.analysedAllAtOnce(): List<ClientInfo> = Executors.newVirtualThreadPerTaskExecutor().use { executor ->
+        val start = CountDownLatch(1)
+        val analyses = map { userAgent ->
+            executor.submit<ClientInfo> {
+                start.await()
+                analyzer(userAgent)
             }
-            results.map { it.get(30, SECONDS) }
         }
-
-        assertThat(analyzer.skippedAnalyses).isLessThanOrEqualTo(TOLERATED_SKIPPED_ANALYSES)
-        assertThat(clients.count { it == ClientInfo.unknown }.toLong()).isEqualTo(analyzer.skippedAnalyses)
-    }
-
-    @Test
-    fun `an analysis gives its permit back, so the next one gets it`() {
-
-        val permits = Semaphore(1)
-        val analyzer = YauaaClientInfoAnalyzer(concurrentAnalyses = permits)
-
-        val first = analyzer(CHROME_USER_AGENT)
-        val second = analyzer(CHROME_USER_AGENT)
-
-        assertThat(first).isNotEqualTo(ClientInfo.unknown)
-        assertThat(second).isEqualTo(first)
-        assertThat(permits.availablePermits()).isEqualTo(1)
+        start.countDown()
+        analyses.map { it.get(LONG_ENOUGH.inWholeMilliseconds, MILLISECONDS) }
     }
 
     private companion object {
-        const val CHROME_USER_AGENT = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
-        val ARRIVAL_INTERVAL = 4.milliseconds
-        const val TOLERATED_SKIPPED_ANALYSES = 5L
+        // Far longer than building the analyzer, which the first analyses wait for, and than any one analysis within the caps.
+        val LONG_ENOUGH = 30.seconds
 
         // Drawn at random from Yauaa's test User-Agents within the caps.
         val DISTINCT_REAL_USER_AGENTS = listOf(
