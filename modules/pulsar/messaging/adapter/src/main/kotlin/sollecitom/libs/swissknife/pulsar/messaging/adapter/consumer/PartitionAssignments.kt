@@ -1,5 +1,6 @@
 package sollecitom.libs.swissknife.pulsar.messaging.adapter.consumer
 
+import kotlinx.coroutines.channels.ClosedReceiveChannelException
 import sollecitom.libs.swissknife.messaging.domain.partitioning.PartitionAssigned
 import sollecitom.libs.swissknife.messaging.domain.partitioning.PartitionAssignmentChange
 import sollecitom.libs.swissknife.messaging.domain.partitioning.PartitionUnassigned
@@ -20,53 +21,78 @@ import sollecitom.libs.swissknife.pulsar.messaging.internals.SegmentHolder
  * straggler) assigns it again, and releases it again at once. When the consumer stops, every partition still held is unassigned. Each pass finishes releases first, then
  * removals, then additions.
  *
- * A segment held only in part, by key bucket, can't be reported as a partition held whole, so it fails the consumer, as does a watch that can't be read; nothing is reported
- * after either. Thread-safe: v5's threads report changes while `receive()` and acknowledgements run on the caller's, and the consumer is failed outside the lock.
+ * A segment held only in part, by key bucket, can't be reported as a partition held whole, so it fails the consumer, as does a watch that can't be read; nothing more is
+ * reported after either, and no message is handed over, until the consumer stops and every partition still held is unassigned. Once the consumer stopped, nothing is handed over
+ * either: [handingOver] decides under the same lock [stopped] takes, so a message is handed over before its partition's [PartitionUnassigned], never after.
+ *
+ * Thread-safe: v5's threads report changes while `receive()` and acknowledgements run on the caller's. Each step gathers its events under the lock and emits them after
+ * releasing it, in the order the steps ran, before the step returns; the consumer is failed outside the lock too. [emit] runs one event at a time, so it mustn't wait for
+ * another thread's step that emits.
  */
 internal class PartitionAssignments(private val topic: Topic, private val consumerName: String, private val emit: (PartitionAssignmentChange) -> Unit, private val fail: (RuntimeException) -> Unit) {
 
     private val lock = Any()
+    private val emitting = Any()
+    private val pending = ArrayDeque<PartitionAssignmentChange>()
     private val partitions = HashMap<Long, Held>()
     private val lastHandedOver = HashMap<Long, Long>()
     private var assigned: Set<Long> = emptySet()
     private var lastAcknowledged = 0L
     private var watch: AssignmentWatch? = null
-    private var over = false
+    private var failure: RuntimeException? = null
+    private var stopped = false
 
     /** Starts reporting from [watch], installed on a newly subscribed consumer: what it holds now is read at once, so a change between subscribing and installing isn't missed. */
-    fun watching(watch: AssignmentWatch) = reporting {
-        this.watch = watch
-        reconcile(watch)
+    fun watching(watch: AssignmentWatch) {
+        reporting {
+            this.watch = watch
+            reconcile(watch)
+        }
     }
 
     /** v5 recorded a new assignment: reads it and reports what changed. */
-    fun changed() = reporting { watch?.let(::reconcile) }
+    fun changed() {
+        reporting { watch?.let(::reconcile) }
+    }
 
-    /** `receive()` is about to hand over the message at [sequence] of [segment]: its partition is assigned first if it isn't yet. */
-    fun handingOver(segment: Long, sequence: Long) = reporting {
-        lastHandedOver[segment] = maxOf(lastHandedOver[segment] ?: 0L, sequence)
-        if (segment !in partitions) {
-            assign(segment)
-            if (segment !in assigned) release(segment, watch?.holder(segment)?.orBroken("find what holds a segment it no longer holds"))
+    /**
+     * `receive()` is about to hand over the message at [sequence] of [segment]: its partition is assigned first if it isn't yet. Throws when it mustn't be handed over: the
+     * failure that broke the reporting, or [ClosedReceiveChannelException] once the consumer stopped.
+     */
+    fun handingOver(segment: Long, sequence: Long) {
+        val handed = reporting {
+            lastHandedOver[segment] = maxOf(lastHandedOver[segment] ?: 0L, sequence)
+            if (segment !in partitions) {
+                assign(segment)
+                if (segment !in assigned) release(segment, watch?.holder(segment)?.orBroken("find what holds a segment it no longer holds"))
+            }
         }
+        if (!handed) throw synchronized(lock) { failure } ?: ClosedReceiveChannelException("Pulsar consumer '$consumerName' was stopped")
     }
 
     /** The caller acknowledged everything up to [sequence]: releases waiting on it may finish. */
-    fun acknowledged(sequence: Long) = reporting {
-        lastAcknowledged = maxOf(lastAcknowledged, sequence)
-        finishReleases()
+    fun acknowledged(sequence: Long) {
+        reporting {
+            lastAcknowledged = maxOf(lastAcknowledged, sequence)
+            finishReleases()
+        }
     }
 
     /** The periodic check: releases waiting on v5 may finish. */
-    fun check() = reporting { finishReleases() }
+    fun check() {
+        reporting { finishReleases() }
+    }
 
-    /** The consumer stopped: every partition still held is unassigned, and nothing is reported after. */
-    fun stopped() = synchronized(lock) {
-        if (!over) {
-            over = true
+    /** The consumer stopped: every partition still held is unassigned, even after the reporting broke, and nothing is reported or handed over after. */
+    fun stopped() {
+        val gathered = synchronized(lock) {
+            if (stopped) return
+            stopped = true
             partitions.keys.sorted().forEach(::unassign)
             partitions.clear()
+            pending.isNotEmpty()
         }
+        if (gathered) emitPending()
     }
 
     private fun reconcile(watch: AssignmentWatch) {
@@ -119,10 +145,10 @@ internal class PartitionAssignments(private val topic: Topic, private val consum
 
     private fun assign(segment: Long) {
         partitions[segment] = Held.Whole
-        emit(PartitionAssigned(topicPartition(segment), consumerName))
+        pending.addLast(PartitionAssigned(topicPartition(segment), consumerName))
     }
 
-    private fun unassign(segment: Long) = emit(PartitionUnassigned(topicPartition(segment), consumerName))
+    private fun unassign(segment: Long) = pending.addLast(PartitionUnassigned(topicPartition(segment), consumerName))
 
     private fun topicPartition(segment: Long) = TopicPartition(topic, Topic.Partition.of(segment))
 
@@ -131,20 +157,37 @@ internal class PartitionAssignments(private val topic: Topic, private val consum
             "it holds whole: the broker must run with scalableTopicEntryBucketBudget=1 and scalableTopicEntryBucketMaxPerSegment=1, set before the topic was created",
     )
 
-    // Runs [step] under the lock. A failure it meets ends the reporting, and fails the consumer once the lock is released, so closing never runs inside the lock v5 reports through.
-    private inline fun reporting(step: () -> Unit) {
+    // Runs [step] under the lock, unless the reporting is over; false when it is, or [step] broke it. The events it gathers are emitted once the lock is released. A failure it
+    // meets ends the reporting, keeping what it gathered before failing, and fails the consumer once the lock is released, so closing never runs inside the lock v5 reports
+    // through.
+    private inline fun reporting(step: () -> Unit): Boolean {
 
-        val failure = synchronized(lock) {
-            if (over) return
+        var broke: RuntimeException? = null
+        var gathered = false
+        val ran = synchronized(lock) {
+            if (failure != null || stopped) return@synchronized false
+            val before = pending.size
             try {
                 step()
-                null
-            } catch (broken: ReportingBroken) {
-                over = true
-                broken.failure
+            } catch (refused: ReportingBroken) {
+                failure = refused.failure
+                broke = refused.failure
             }
+            gathered = pending.size > before
+            true
         }
-        failure?.let(fail)
+        if (gathered) emitPending()
+        broke?.let(fail)
+        return ran && broke == null
+    }
+
+    // Emits every gathered event, in the order the steps gathered them, outside the lock. One thread emits at a time, so the order holds; a step that gathered events waits
+    // here, and finds them already emitted or emits them, so they're out before it returns. A step that gathered none doesn't wait.
+    private fun emitPending() = synchronized(emitting) {
+        while (true) {
+            val next = synchronized(lock) { pending.removeFirstOrNull() } ?: break
+            emit(next)
+        }
     }
 
     private fun <VALUE> Reached<VALUE>.orBroken(need: String): VALUE = when (this) {

@@ -11,7 +11,8 @@ import sollecitom.libs.swissknife.pulsar.messaging.adapter.ReadinessAwarePartiti
 
 /*
  * The ordered consumer, made by [create] with the function it reports partition changes through, and the flow those changes are emitted on. The flow has no replay, so callers
- * collect it before start(); its buffer is unbounded, so emitting never blocks the threads that report.
+ * collect it before start(); its buffer is unbounded, so emitting never blocks the threads that report, and a slow collector holds every event it hasn't collected yet. Events
+ * are few, one per segment move, so the buffer stays small unless nobody collects.
  */
 internal class PulsarPartitionAssignmentAwareMessageConsumer<VALUE> private constructor(private val consumer: ReadinessAwareMessageConsumer<VALUE>, private val changes: MutableSharedFlow<PartitionAssignmentChange>) : ReadinessAwarePartitionAssignmentAwareMessageConsumer<VALUE>, ReadinessAwareMessageConsumer<VALUE> by consumer {
 

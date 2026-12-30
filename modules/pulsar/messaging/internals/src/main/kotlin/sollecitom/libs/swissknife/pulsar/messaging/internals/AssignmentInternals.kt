@@ -49,7 +49,7 @@ class AssignmentWatching private constructor(private val handles: AssignmentHand
         val session = checkNotNull(handles.session.get(consumer)) { "The Stream consumer has no assignment session" }
         val delegate = checkNotNull(handles.listener.get(session)) { "v5 has set no assignment listener on the Stream consumer's session" }
         handles.setListener.invoke(session, assignmentReportingProxy(handles.listenerInterface, handles.onAssignmentChange, delegate, changed, broken))
-        AssignmentWatch(handles, consumer, session)
+        ReflectiveAssignmentWatch(handles, consumer, session)
     }
 
     companion object {
@@ -59,29 +59,40 @@ class AssignmentWatching private constructor(private val handles: AssignmentHand
     }
 }
 
-/** The installed watch over one subscribed Stream consumer. Thread-safe: it only reads v5's state. */
-class AssignmentWatch internal constructor(private val handles: AssignmentHandles, private val consumer: StreamConsumer<*>, private val session: Any) {
+/** The installed watch over one subscribed Stream consumer. Thread-safe: it only reads v5's state. An interface so what reports through it can be tested without a broker. */
+interface AssignmentWatch {
 
     /** The segments v5 has recorded as this consumer's now. */
-    fun current(): Reached<List<AssignedSegment>> = reaching {
-        val segments = handles.currentAssignment.invoke(session) as List<*>
-        segments.map { segment -> handles.assignedSegment(checkNotNull(segment) { "v5's assignment holds a null segment" }) }
-    }
+    fun current(): Reached<List<AssignedSegment>>
 
     /**
      * What v5 holds [segment] with now: the segment consumer it still reads it through, or the one it's draining. Null when it holds none. Read in the order v5 moves a consumer
      * between them (into draining, then out of reading), so a consumer moving between the two is never missed.
      */
-    fun holder(segment: Long): Reached<SegmentHolder?> = reaching {
+    fun holder(segment: Long): Reached<SegmentHolder?>
+
+    /** Whether v5 has closed [holder]: it's no longer among the segment consumers it reads through or drains. */
+    fun released(holder: SegmentHolder): Reached<Boolean>
+
+    /** Whether v5 still reads [holder]'s segment through it, rather than draining it: the segment was assigned again before v5 began releasing it. */
+    fun stillReading(holder: SegmentHolder): Reached<Boolean>
+}
+
+private class ReflectiveAssignmentWatch(private val handles: AssignmentHandles, private val consumer: StreamConsumer<*>, private val session: Any) : AssignmentWatch {
+
+    override fun current(): Reached<List<AssignedSegment>> = reaching {
+        val segments = handles.currentAssignment.invoke(session) as List<*>
+        segments.map { segment -> handles.assignedSegment(checkNotNull(segment) { "v5's assignment holds a null segment" }) }
+    }
+
+    override fun holder(segment: Long): Reached<SegmentHolder?> = reaching {
         val consumer = reading()[segment] ?: draining()[segment]
         consumer?.let { SegmentHolder(segment, it) }
     }
 
-    /** Whether v5 has closed [holder]: it's no longer among the segment consumers it reads through or drains. */
-    fun released(holder: SegmentHolder): Reached<Boolean> = reaching { reading()[holder.segment] !== holder.consumer && draining()[holder.segment] !== holder.consumer }
+    override fun released(holder: SegmentHolder): Reached<Boolean> = reaching { reading()[holder.segment] !== holder.consumer && draining()[holder.segment] !== holder.consumer }
 
-    /** Whether v5 still reads [holder]'s segment through it, rather than draining it: the segment was assigned again before v5 began releasing it. */
-    fun stillReading(holder: SegmentHolder): Reached<Boolean> = reaching { reading()[holder.segment] === holder.consumer }
+    override fun stillReading(holder: SegmentHolder): Reached<Boolean> = reaching { reading()[holder.segment] === holder.consumer }
 
     private fun reading(): Map<*, *> = handles.segmentConsumers.get(consumer) as Map<*, *>
 

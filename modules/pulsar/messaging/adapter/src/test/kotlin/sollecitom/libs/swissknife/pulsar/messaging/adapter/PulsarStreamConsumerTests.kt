@@ -40,15 +40,14 @@ import sollecitom.libs.swissknife.messaging.domain.topic.Topic
 import sollecitom.libs.swissknife.messaging.test.utils.message.outboundMessage
 import sollecitom.libs.swissknife.pulsar.messaging.adapter.consumer.PulsarStreamMessageConsumer
 import sollecitom.libs.swissknife.pulsar.messaging.adapter.protocol.ids.PulsarMessageId
-import sollecitom.libs.swissknife.pulsar.messaging.internals.Reached
 import sollecitom.libs.swissknife.pulsar.messaging.internals.boundReceiveQueue
-import sollecitom.libs.swissknife.pulsar.messaging.internals.segmentReceiveQueues
 import sollecitom.libs.swissknife.pulsar.messaging.adapter.protocol.ids.SegmentPositionCodec
 import sollecitom.libs.swissknife.pulsar.test.utils.admin
 import sollecitom.libs.swissknife.pulsar.test.utils.client
 import sollecitom.libs.swissknife.pulsar.test.utils.createTenantAndNamespace
 import sollecitom.libs.swissknife.pulsar.test.utils.ensureTopicExists
 import sollecitom.libs.swissknife.pulsar.test.utils.newPulsarContainer
+import sollecitom.libs.swissknife.pulsar.test.utils.segmentReceiveQueues
 import sollecitom.libs.swissknife.readiness.domain.ReadinessCheckResult
 import sollecitom.libs.swissknife.test.utils.assertions.failedThrowing
 import sollecitom.libs.swissknife.test.utils.execution.utils.test
@@ -397,7 +396,7 @@ class PulsarStreamConsumerTests : Generators by Generators.from() {
         val queues = consumer.segmentReceiveQueues()
         consumer.close()
 
-        assertThat(queues).isInstanceOf<Reached.Applied<Map<Long, Int>>>().transform { it.value }.all {
+        assertThat(queues).all {
             transform { it.keys }.isEqualTo(setOf(0L, 1L, 2L))
             transform { it.values.all { size -> size <= 10 } }.isTrue()
         }

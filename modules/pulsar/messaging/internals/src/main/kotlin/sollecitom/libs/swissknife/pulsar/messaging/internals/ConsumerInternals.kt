@@ -3,12 +3,10 @@ package sollecitom.libs.swissknife.pulsar.messaging.internals
 import org.apache.pulsar.client.api.v5.Message
 import org.apache.pulsar.client.api.v5.StreamConsumer
 import org.apache.pulsar.client.api.v5.StreamConsumerBuilder
-import org.apache.pulsar.client.impl.ConsumerBase
 import org.apache.pulsar.client.impl.conf.ConsumerConfigurationData
 import org.apache.pulsar.client.impl.v5.V5Interop
 import java.lang.reflect.InvocationTargetException
 import java.lang.reflect.Method
-import java.util.concurrent.CompletableFuture
 import org.apache.pulsar.client.api.MessageId as V4MessageId
 
 /**
@@ -71,15 +69,6 @@ class VectorAcknowledgement private constructor(private val method: Method) {
     }
 }
 
-/**
- * The receive queue of each segment consumer this Stream consumer reads through, by segment: the most messages each prefetches, from the configuration it was made with. For
- * tests and diagnostics of the bound [boundReceiveQueue] sets. Waits for segment consumers still subscribing.
- */
-fun StreamConsumer<*>.segmentReceiveQueues(): Reached<Map<Long, Int>> = reaching {
-    val segmentConsumers = javaClass.getDeclaredField(SEGMENT_CONSUMERS_FIELD).apply { isAccessible = true }.get(this) as Map<*, *>
-    segmentConsumers.entries.associate { (segment, consumer) -> segment as Long to ((consumer as CompletableFuture<*>).join() as ConsumerBase<*>).conf.receiverQueueSize }
-}
-
 /** What the broker stamped on an entry (PIP-70): the [log] it counts in, the segment topic, its [index] there, and when the log appended it, in epoch milliseconds. */
 class BrokerEntry(val log: String, val index: Long?, val appendedAtEpochMillis: Long?)
 
@@ -101,6 +90,5 @@ const val BUILT_AGAINST_PULSAR_VERSION = "5.0.2"
 fun runtimePulsarVersion(): Reached<String> = reaching { org.apache.pulsar.PulsarVersion.getVersion() }
 
 private const val BUILDER_CONFIGURATION_FIELD = "conf"
-private const val SEGMENT_CONSUMERS_FIELD = "segmentConsumers"
 private const val STREAM_CONSUMER_CLASS = "org.apache.pulsar.client.impl.v5.ScalableStreamConsumer"
 private const val ACK_UP_TO_VECTOR = "ackUpToVector"

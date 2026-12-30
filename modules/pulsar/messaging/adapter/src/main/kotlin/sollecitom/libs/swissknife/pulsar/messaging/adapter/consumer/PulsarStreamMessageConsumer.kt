@@ -56,7 +56,7 @@ import sollecitom.libs.swissknife.messaging.domain.message.Message as DomainMess
  *
  * A message `receive()` has taken stays in flight until it's handed over or its skip is done: a `receive()` cancelled or failing midway leaves it there, recorded once, and the
  * next `receive()` resumes it before taking another, so nothing is acknowledged that wasn't handed over or skipped. `receive()` takes one caller at a time, as the in-flight
- * message is the consumer's own. An acknowledgement that fails to send records nothing, so acknowledging again sends it again.
+ * message is the consumer's own: a second caller waits for the first. An acknowledgement that fails to send records nothing, so acknowledging again sends it again.
  *
  * Fails closed: if the Pulsar client can't bound the receive queue or take the acknowledgement vector, `start()` fails with [PulsarClientUnsupported]; if a received message's
  * position can't be read, the consumer closes, fails readiness, and `receive()` throws it.
@@ -79,9 +79,11 @@ internal class PulsarStreamMessageConsumer<RAW, DECODED : Any, VALUE>(
 
     private val health = ConsumerHealth(consumerName = name.value, handOverLimit = options.consumerHandOverLimit)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO + CoroutineName("pulsar-consumer-${name.value}"))
-    // A message a receive() cancelled while taking it would lose becomes the one in flight, so the next receive() takes it.
+    // A message a receive() cancelled while taking it would lose becomes the one in flight, so the next receive() takes it. That happens only when a receive() is cancelled or
+    // the channel closes on stop or failure, and never while a message is in flight: receive() takes one from the channel only when none is, one caller at a time.
     private val deliveries = Channel<Delivery>(Channel.RENDEZVOUS, onUndeliveredElement = { inFlight = it })
     private val lifecycle = Mutex()
+    private val receiving = Mutex()
     private var streams: List<TopicStream> = emptyList()
     @Volatile private var inFlight: Delivery? = null
     @Volatile private var closedWith: RuntimeException? = null
@@ -109,16 +111,8 @@ internal class PulsarStreamMessageConsumer<RAW, DECODED : Any, VALUE>(
         }
     }
 
-    override suspend fun receive(): ReceivedMessage<VALUE> {
-
-        while (true) {
-            ensureRunning()
-            val delivery = inFlight ?: deliveries.receive().also { inFlight = it }
-            val received = delivery.stream.consume(delivery)
-            inFlight = null
-            received?.let { return it }
-        }
-    }
+    // One caller at a time: the message in flight is the consumer's own, so two receive() calls would settle it twice.
+    override suspend fun receive(): ReceivedMessage<VALUE> = receiving.withLock { nextHandedOver() }
 
     override suspend fun stop() {
         lifecycle.withLock {
@@ -132,6 +126,17 @@ internal class PulsarStreamMessageConsumer<RAW, DECODED : Any, VALUE>(
     }
 
     override fun close() = stopBlocking()
+
+    private suspend fun nextHandedOver(): ReceivedMessage<VALUE> {
+
+        while (true) {
+            ensureRunning()
+            val delivery = inFlight ?: deliveries.receive().also { inFlight = it }
+            val received = delivery.stream.consume(delivery)
+            inFlight = null
+            received?.let { return it }
+        }
+    }
 
     private fun ensureRunning() {
         closedWith?.let { throw it }
@@ -243,8 +248,9 @@ internal class PulsarStreamMessageConsumer<RAW, DECODED : Any, VALUE>(
         private suspend fun handOver(message: Message<RAW>, id: PulsarMessageId, place: Consumed<ConsumedPosition>, decoded: DECODED, context: DomainMessage.Context): ReceivedMessage<VALUE> {
 
             val received = PulsarReceivedMessage(id = id, message = message, decoded = decoded, read = read, context = context, logEntry = logEntries.of(message, health)) { acknowledge(place) }
-            assignments?.handingOver(id.segment, place.sequence)
             ensureRunning()
+            // Decided under the lock stop() unassigns through, so nothing is handed over after its partition was unassigned: throws once the consumer stopped or failed.
+            assignments?.handingOver(id.segment, place.sequence)
             guard.withLock { bookkeeping.handedOver(place) }
             return received
         }
