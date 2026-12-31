@@ -15,7 +15,6 @@ import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
-import kotlinx.coroutines.withTimeoutOrNull
 import org.apache.pulsar.client.api.v5.Message
 import org.apache.pulsar.client.api.v5.PulsarClientException
 import org.apache.pulsar.client.api.v5.StreamConsumer
@@ -31,6 +30,7 @@ import sollecitom.libs.swissknife.pulsar.messaging.adapter.InFlightCreation
 import sollecitom.libs.swissknife.pulsar.messaging.adapter.PulsarClientUnsupported
 import sollecitom.libs.swissknife.pulsar.messaging.adapter.PulsarStreamConsumerOptions
 import sollecitom.libs.swissknife.pulsar.messaging.adapter.ReadinessAwareMessageConsumer
+import sollecitom.libs.swissknife.pulsar.messaging.adapter.awaitCreationsClosed
 import sollecitom.libs.swissknife.pulsar.messaging.adapter.decoding.PulsarDecoding
 import sollecitom.libs.swissknife.pulsar.messaging.adapter.protocol.MessageContextPropertiesSerde
 import sollecitom.libs.swissknife.pulsar.messaging.adapter.protocol.PulsarReceivedMessage
@@ -48,6 +48,7 @@ import sollecitom.libs.swissknife.pulsar.messaging.internals.consumedPosition
 import sollecitom.libs.swissknife.readiness.domain.ReadinessCheckResult
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
+import kotlin.time.TimeSource
 import sollecitom.libs.swissknife.messaging.domain.message.Message as DomainMessage
 
 /**
@@ -140,9 +141,7 @@ internal class PulsarStreamMessageConsumer<RAW, DECODED : Any, VALUE>(
     override fun close() = stopBlocking()
 
     // The last step of stop(), so readiness, receive() and the unassignments already show it stopped while it waits, and a stop cancelled here has done every other step.
-    private suspend fun awaitSubscribesClosed() {
-        withTimeoutOrNull(creationCloseWait) { streams.forEach { it.awaitSubscribeClosed() } } ?: logger.warn { "Pulsar consumer '${name.value}' stopped with a subscribe still in flight after $creationCloseWait; what it subscribes is closed once it completes" }
-    }
+    private suspend fun awaitSubscribesClosed() = awaitCreationsClosed(streams.map { it.subscribing }, within = creationCloseWait, logger = logger, owner = "Pulsar consumer '${name.value}'")
 
     private suspend fun nextHandedOver(): ReceivedMessage<VALUE> {
 
@@ -202,7 +201,7 @@ internal class PulsarStreamMessageConsumer<RAW, DECODED : Any, VALUE>(
 
         val assignments: PartitionAssignments? = reportAssignment?.let { report -> PartitionAssignments(topic, name.value, emit = report, fail = ::closeFailed) }
         @Volatile private var consumer: StreamConsumer<RAW>? = null
-        private val subscribing = InFlightCreation<StreamConsumer<RAW>>(description = "Pulsar consumer '${name.value}' on topic ${topic.fullName.value}", logger = logger) { it.async().close() }
+        val subscribing = InFlightCreation<StreamConsumer<RAW>>(description = "Pulsar consumer '${name.value}' on topic ${topic.fullName.value}", logger = logger, takeOverWithin = creationCloseWait, timeSource = TimeSource.Monotonic) { it.async().close() }
         private val bookkeeping = TopicAcknowledgements<ConsumedPosition>()
         private val consumed = HandedOverIds<SegmentPosition>(idsPerSegment = HandedOverIds.idsPerSegmentFor(options.receiveQueueSize))
         private val guard = Mutex()
@@ -318,8 +317,6 @@ internal class PulsarStreamMessageConsumer<RAW, DECODED : Any, VALUE>(
             subscribing.close()
             consumer?.let { subscribed -> suspendCatchingFailures { subscribed.async().close().await() }.onFailure { logger.warn(it) { "Failed to close Pulsar consumer '${name.value}' on topic ${topic.fullName.value}" } } }
         }
-
-        suspend fun awaitSubscribeClosed() = subscribing.awaitClosed()
 
         fun closeWithoutWaiting() {
 

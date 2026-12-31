@@ -69,6 +69,8 @@ class PulsarStreamConsumerTests : Generators by Generators.from() {
 
     private val pulsar = newPulsarContainer().apply { start() }
     private val client = pulsar.client()
+    // Bounds how long a stop waits for a subscribe still in flight, so a test stopping one keeps within its own time limit.
+    private val clientWithShortOperationTimeout = pulsar.client(settings = mapOf("pulsar.operation.timeout" to "5s"))
     private val admin = pulsar.admin()
 
     @Test
@@ -519,7 +521,7 @@ class PulsarStreamConsumerTests : Generators by Generators.from() {
         val topic = newTopic()
         produce(topic, json(1))
         val subscription = Name.random()
-        val stopped = client.newJsonMessageConsumer(setOf(topic), consumerName = Name.random(), subscriptionName = subscription, read = { it.getInt("n") })
+        val stopped = clientWithShortOperationTimeout.newJsonMessageConsumer(setOf(topic), consumerName = Name.random(), subscriptionName = subscription, read = { it.getInt("n") })
         stopped.start()
         stopped.stop()
 
@@ -568,6 +570,7 @@ class PulsarStreamConsumerTests : Generators by Generators.from() {
     @AfterAll
     fun stopPulsar() {
         client.close()
+        clientWithShortOperationTimeout.close()
         admin.close()
         pulsar.stop()
     }

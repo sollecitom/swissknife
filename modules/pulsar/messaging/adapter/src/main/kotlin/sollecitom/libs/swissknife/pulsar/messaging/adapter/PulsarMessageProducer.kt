@@ -3,7 +3,6 @@ package sollecitom.libs.swissknife.pulsar.messaging.adapter
 import kotlinx.coroutines.future.await
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
-import kotlinx.coroutines.withTimeoutOrNull
 import org.apache.pulsar.client.api.v5.Producer
 import org.apache.pulsar.client.api.v5.ProducerBuilder
 import org.apache.pulsar.client.api.v5.PulsarClient
@@ -23,12 +22,16 @@ import sollecitom.libs.swissknife.pulsar.messaging.adapter.configuration.default
 import sollecitom.libs.swissknife.pulsar.utils.ValueEncodingFailed
 import sollecitom.libs.swissknife.pulsar.utils.clientTopicName
 import kotlin.time.Duration
+import kotlin.time.TimeSource
 
-/** The producer [newMessageProducer] makes. A creation still in flight when its caller is cancelled stays the producer's own: the next call takes it over, and `stop()` closes what it makes, waiting up to [creationCloseWait]. */
-internal class PulsarMessageProducer<VALUE>(override val name: Name, override val topic: Topic, private val producerBuilder: ProducerBuilder<VALUE>, private val creationCloseWait: Duration) : MessageProducer<VALUE> {
+/**
+ * The producer [newMessageProducer] makes. A creation still in flight when its caller is cancelled stays the producer's own: the next call takes it over while it's younger than
+ * [creationCloseWait] by [timeSource], or starts a new one, and `stop()` closes what it makes, waiting up to [creationCloseWait].
+ */
+internal class PulsarMessageProducer<VALUE>(override val name: Name, override val topic: Topic, private val producerBuilder: ProducerBuilder<VALUE>, private val creationCloseWait: Duration, timeSource: TimeSource) : MessageProducer<VALUE> {
 
-    private val creation = Mutex()
-    private val creating = InFlightCreation<Producer<VALUE>>(description = "Pulsar producer '${name.value}' on topic ${topic.fullName.value}", logger = logger) { it.async().close() }
+    private val creationLock = Mutex()
+    private val inFlight = InFlightCreation<Producer<VALUE>>(description = "Pulsar producer '${name.value}' on topic ${topic.fullName.value}", logger = logger, takeOverWithin = creationCloseWait, timeSource = timeSource) { it.async().close() }
     @Volatile private var producer: Producer<VALUE>? = null
     @Volatile private var stopped = false
 
@@ -45,24 +48,20 @@ internal class PulsarMessageProducer<VALUE>(override val name: Name, override va
 
     override suspend fun stop() {
         stopped = true
-        creation.withLock {
-            creating.close()
+        creationLock.withLock {
+            inFlight.close()
             producer?.async()?.close()?.await()
-            awaitCreationClosed()
         }
+        awaitCreationsClosed(listOf(inFlight), within = creationCloseWait, logger = logger, owner = "Pulsar producer '${name.value}'")
     }
 
     override fun close() = stopBlocking()
 
-    private suspend fun producer(): Producer<VALUE> = producer ?: creation.withLock {
+    private suspend fun producer(): Producer<VALUE> = producer ?: creationLock.withLock {
         producer ?: run {
             if (stopped) throw stoppedFailure()
-            creating.created(create = { producerBuilder.producerName(name.value).topic(topic.clientTopicName()).createAsync() }) { producer = it }
+            inFlight.created(create = { producerBuilder.producerName(name.value).topic(topic.clientTopicName()).createAsync() }) { producer = it }
         }
-    }
-
-    private suspend fun awaitCreationClosed() {
-        withTimeoutOrNull(creationCloseWait) { creating.awaitClosed() } ?: logger.warn { "Pulsar producer '${name.value}' stopped with its creation still in flight after $creationCloseWait; the producer is closed once it's created" }
     }
 
     private fun stoppedFailure() = MessagePublishingFailed.refused(topic, Refused.ProducerClosed, IllegalStateException("Producer '${name.value}' was stopped"))
@@ -90,5 +89,5 @@ fun <VALUE> PulsarClient.newMessageProducer(name: Name, topic: Topic, schema: Sc
 
     val limit = requiredMessageSizeLimit()
     val creationCloseWait = creationCloseWait()
-    return PulsarMessageProducer(name, topic, newProducer(SizeLimitedSchema(schema, limit)).blockIfQueueFull(false).customize(), creationCloseWait)
+    return PulsarMessageProducer(name, topic, newProducer(SizeLimitedSchema(schema, limit)).blockIfQueueFull(false).customize(), creationCloseWait, TimeSource.Monotonic)
 }
