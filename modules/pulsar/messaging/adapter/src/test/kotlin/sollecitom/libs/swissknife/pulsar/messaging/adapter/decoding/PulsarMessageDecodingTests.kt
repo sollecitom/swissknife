@@ -5,7 +5,6 @@ import assertk.assertions.isEqualTo
 import assertk.assertions.isInstanceOf
 import assertk.assertions.isSameInstanceAs
 import assertk.assertions.prop
-import kotlinx.coroutines.runBlocking
 import org.apache.avro.generic.GenericData
 import org.apache.pulsar.client.api.SchemaSerializationException
 import org.apache.pulsar.client.api.v5.Message
@@ -27,58 +26,58 @@ class PulsarMessageDecodingTests {
     private val schema = org.apache.avro.Schema.Parser().parse("""{"type":"record","name":"Thing","fields":[{"name":"name","type":"string"}]}""")
 
     @Test
-    fun `an Avro value decodes to the writer's record`() {
+    suspend fun `an Avro value decodes to the writer's record`() {
 
         val record = GenericData.Record(schema).apply { put("name", "first") }
 
-        val decoding = runBlocking { PulsarMessageDecoding.avro(StubMessage(value = { StubRecord(SchemaType.AVRO, record) })) }
+        val decoding = PulsarMessageDecoding.avro(StubMessage(value = { StubRecord(SchemaType.AVRO, record) }))
 
         assertThat(decoding).isInstanceOf<PulsarDecoding.Decoded<*>>().prop(PulsarDecoding.Decoded<*>::raw).isSameInstanceAs(record)
     }
 
     @Test
-    fun `a value that arrived as bytes, for want of a writer schema, is undecodable`() {
+    suspend fun `a value that arrived as bytes, for want of a writer schema, is undecodable`() {
 
-        val decoding = runBlocking { PulsarMessageDecoding.avro(StubMessage(value = { StubRecord(SchemaType.BYTES, byteArrayOf(1, 2)) })) }
+        val decoding = PulsarMessageDecoding.avro(StubMessage(value = { StubRecord(SchemaType.BYTES, byteArrayOf(1, 2)) }))
 
         assertThat(decoding).isInstanceOf<PulsarDecoding.Undecodable>().prop(PulsarDecoding.Undecodable::row).isEqualTo(DecodeRow.NO_WRITER_SCHEMA)
     }
 
     @Test
-    fun `a message with no value is undecodable`() {
+    suspend fun `a message with no value is undecodable`() {
 
-        val decoding = runBlocking { PulsarMessageDecoding.avro(StubMessage(value = { null })) }
+        val decoding = PulsarMessageDecoding.avro(StubMessage(value = { null }))
 
         assertThat(decoding).isInstanceOf<PulsarDecoding.Undecodable>().prop(PulsarDecoding.Undecodable::row).isEqualTo(DecodeRow.NULL_VALUE)
     }
 
     @Test
-    fun `a value of another schema type is unmatched, so it's retried loudly`() {
+    suspend fun `a value of another schema type is unmatched, so it's retried loudly`() {
 
-        val decoding = runBlocking { PulsarMessageDecoding.avro(StubMessage(value = { StubRecord(SchemaType.JSON, "{}") })) }
+        val decoding = PulsarMessageDecoding.avro(StubMessage(value = { StubRecord(SchemaType.JSON, "{}") }))
 
         assertThat(decoding).isInstanceOf<PulsarDecoding.Unmatched>()
     }
 
     @Test
-    fun `what decoding throws goes through the classifier`() {
+    suspend fun `what decoding throws goes through the classifier`() {
 
         val corrupt = SchemaSerializationException(EOFException().apply { stackTrace = arrayOf(StackTraceElement("org.apache.avro.io.BinaryDecoder", "readInt", "BinaryDecoder.java", 147)) })
 
-        val decoding = runBlocking { PulsarMessageDecoding.avro(StubMessage(value = { throw corrupt })) }
+        val decoding = PulsarMessageDecoding.avro(StubMessage(value = { throw corrupt }))
 
         assertThat(decoding).isInstanceOf<PulsarDecoding.Undecodable>().prop(PulsarDecoding.Undecodable::row).isEqualTo(DecodeRow.TRUNCATED)
     }
 
     @Test
-    fun `a failure reading the value's schema type goes through the classifier too`() {
+    suspend fun `a failure reading the value's schema type goes through the classifier too`() {
 
         val corrupt = SchemaSerializationException(EOFException().apply { stackTrace = arrayOf(StackTraceElement("org.apache.avro.io.BinaryDecoder", "readInt", "BinaryDecoder.java", 147)) })
         val lazilyDecoded = object : GenericRecord by StubRecord(SchemaType.AVRO, Any()) {
             override fun schemaType(): SchemaType = throw corrupt
         }
 
-        val decoding = runBlocking { PulsarMessageDecoding.avro(StubMessage(value = { lazilyDecoded })) }
+        val decoding = PulsarMessageDecoding.avro(StubMessage(value = { lazilyDecoded }))
 
         assertThat(decoding).isInstanceOf<PulsarDecoding.Undecodable>().prop(PulsarDecoding.Undecodable::row).isEqualTo(DecodeRow.TRUNCATED)
     }

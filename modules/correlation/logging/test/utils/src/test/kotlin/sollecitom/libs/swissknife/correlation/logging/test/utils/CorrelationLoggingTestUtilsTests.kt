@@ -13,7 +13,7 @@ import org.slf4j.MDC
 class CorrelationLoggingTestUtilsTests : Generators by Generators.testProvider {
 
     @Test
-    fun `the test body runs with the invocation context in the logging context`() {
+    suspend fun `the test body runs with the invocation context in the logging context`() {
 
         var loggingContext: Map<String, String>? = null
 

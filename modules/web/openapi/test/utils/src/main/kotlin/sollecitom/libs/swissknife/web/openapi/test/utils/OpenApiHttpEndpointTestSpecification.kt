@@ -20,13 +20,13 @@ interface OpenApiHttpEndpointTestSpecification : WithHttpDrivingAdapterTestSpeci
     val openApiPath: String get() = defaultOpenApiPath
 
     @Test
-    suspend fun `retrieving the OpenApi definition as YAML`() = test(expectedContentType = ContentType.APPLICATION_YAML, accepted = listOf(ContentType.APPLICATION_YAML))
+    suspend fun `retrieving the OpenApi definition as YAML`(): Unit = test(expectedContentType = ContentType.APPLICATION_YAML, accepted = listOf(ContentType.APPLICATION_YAML))
 
     @Test
-    suspend fun `retrieving the OpenApi definition as JSON`() = test(expectedContentType = ContentType.APPLICATION_JSON, accepted = listOf(ContentType.APPLICATION_JSON))
+    suspend fun `retrieving the OpenApi definition as JSON`(): Unit = test(expectedContentType = ContentType.APPLICATION_JSON, accepted = listOf(ContentType.APPLICATION_JSON))
 
     @Test
-    suspend fun `retrieving the OpenApi definition without specifying a content type`() = test(expectedContentType = ContentType.APPLICATION_YAML, accepted = emptyList())
+    suspend fun `retrieving the OpenApi definition without specifying a content type`(): Unit = test(expectedContentType = ContentType.APPLICATION_YAML, accepted = emptyList())
 
     private suspend fun test(expectedContentType: ContentType, accepted: List<ContentType>): Unit = withTimeout(timeout) {
 

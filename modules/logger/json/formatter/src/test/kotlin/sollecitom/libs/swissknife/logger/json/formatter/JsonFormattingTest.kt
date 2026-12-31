@@ -9,7 +9,6 @@ import sollecitom.libs.swissknife.json.utils.getRequiredJSONObject
 import sollecitom.libs.swissknife.logger.core.LogEntry
 import sollecitom.libs.swissknife.logger.core.LoggingContext
 import sollecitom.libs.swissknife.logger.core.implementation.withEntries
-import kotlinx.coroutines.runBlocking
 import org.json.JSONObject
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.TestInstance
@@ -20,7 +19,7 @@ import kotlin.time.Clock
 private class JsonFormattingTest {
 
     @Test
-    fun `the produced JSON complies with the log entry schema`() = runBlocking {
+    fun `the produced JSON complies with the log entry schema`() {
 
         val loggerName = "my-logger"
         val message = "something urgent"
@@ -38,7 +37,7 @@ private class JsonFormattingTest {
     }
 
     @Test
-    fun `an error without a message still complies with the log entry schema`() = runBlocking {
+    fun `an error without a message still complies with the log entry schema`() {
 
         val entry = LogEntry("my-logger", "something urgent", "whatever-thread-1", Clock.System.now(), IllegalStateException(), sollecitom.libs.swissknife.logger.core.LoggingLevel.ERROR, LoggingContext.withEntries(emptyMap()))
 
@@ -48,7 +47,7 @@ private class JsonFormattingTest {
     }
 
     @Test
-    fun `an error whose text can't be read is still logged`() = runBlocking {
+    fun `an error whose text can't be read is still logged`() {
 
         val entry = LogEntry("my-logger", "something urgent", "whatever-thread-1", Clock.System.now(), UnreadableFailure(), sollecitom.libs.swissknife.logger.core.LoggingLevel.ERROR, LoggingContext.withEntries(emptyMap()))
 
@@ -60,7 +59,7 @@ private class JsonFormattingTest {
     }
 
     @Test
-    fun `the context can contain JSON objects`() = runBlocking {
+    fun `the context can contain JSON objects`() {
 
         val loggerName = "my-logger"
         val message = "something urgent"

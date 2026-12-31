@@ -10,7 +10,6 @@ import assertk.assertions.isEmpty
 import assertk.assertions.isEqualTo
 import assertk.assertions.isFalse
 import assertk.assertions.isTrue
-import kotlinx.coroutines.runBlocking
 import org.http4k.core.Body
 import org.json.JSONObject
 import sollecitom.libs.swissknife.json.utils.deepEquals
@@ -115,10 +114,10 @@ class HttpApiTests {
         private val api = HttpApi(endpoints = setOf(BodyRecordingEndpoint(receivedBodies)), requestedPort = RequestedPort.randomAvailable, maximumRequestBodySize = maximumSize, halter = halter, requestFilter = ServerFilters.catchAndLogErrors.then(BodyRecordingFilter(bodiesSeenByFilter)), responseFilter = StatusRecordingFilter(statusesSeenByResponseFilter))
 
         @BeforeAll
-        fun startServer() = runBlocking { api.start() }
+        suspend fun startServer(): Unit = api.start()
 
         @AfterAll
-        fun stopServer() = runBlocking { api.stop() }
+        suspend fun stopServer(): Unit = api.stop()
 
         @AfterEach
         fun nothingHalted() = halter.assertNoHalts()
@@ -230,10 +229,10 @@ class HttpApiTests {
         private val api = HttpApi(endpoints = setOf(FatallyFailingEndpoint, OkEndpoint), requestedPort = RequestedPort.randomAvailable, maximumRequestBodySize = 1024, halter = halter, requestFilter = ServerFilters.catchAndLogErrors)
 
         @BeforeAll
-        fun startServer() = runBlocking { api.start() }
+        suspend fun startServer(): Unit = api.start()
 
         @AfterAll
-        fun stopServer() = runBlocking { api.stop() }
+        suspend fun stopServer(): Unit = api.stop()
 
         @Test
         fun `a fatal failure that gets past the filters is answered with the fixed server failure, naming neither the failure nor the server`() {

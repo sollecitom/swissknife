@@ -141,14 +141,14 @@ class HttpApiFatalFailureTests {
     }
 
     @Test
-    fun `a request in flight completes while the server stops`() {
+    suspend fun `a request in flight completes while the server stops`() {
 
         val halter = RecordingProcessHalter()
         val entered = CountDownLatch(1)
         val proceed = CountDownLatch(1)
         val endpoint = AnsweringEndpoint("/slow") { entered.countDown(); proceed.await(10, SECONDS); Response(Status.OK) }
         val api = HttpApi(endpoints = setOf(endpoint), requestedPort = RequestedPort.randomAvailable, maximumRequestBodySize = 1024, halter = halter, requestFilter = ServerFilters.catchAndLogErrors)
-        runBlocking { api.start() }
+        api.start()
 
         val response = CompletableFuture.supplyAsync { api.exchange("GET /slow HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n") }
         entered.await(10, SECONDS)
