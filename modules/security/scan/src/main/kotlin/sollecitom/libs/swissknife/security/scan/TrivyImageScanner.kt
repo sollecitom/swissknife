@@ -148,6 +148,8 @@ object TrivyImageScanner {
 
     private fun newContainer(archive: File, trivyImage: String, command: List<String>, cacheDirectory: File, trivyIgnoreContent: String?, outputConsumer: ToStringConsumer) = GenericContainer(trivyImage).apply {
         withCommand(*command.toTypedArray())
+        // Bound, not copied, though Testcontainers deprecates withFileSystemBind for withCopyToContainer: a copy can't carry Trivy's DB updates back to the host cache,
+        // and copying the image archive in would add a full copy of the image to every scan.
         withFileSystemBind(archive.absolutePath, ARCHIVE_PATH, BindMode.READ_ONLY)
         withFileSystemBind(cacheDirectory.absolutePath, CONTAINER_CACHE_DIRECTORY, BindMode.READ_WRITE)
         withStartupCheckStrategy(OneShotStartupCheckStrategy().withTimeout(Duration.ofMinutes(5)))
