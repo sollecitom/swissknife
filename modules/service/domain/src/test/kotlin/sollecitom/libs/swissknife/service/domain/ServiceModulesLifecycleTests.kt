@@ -4,7 +4,6 @@ import sollecitom.libs.swissknife.kotlin.failure.policy.suspendCatchingFailures
 import assertk.assertThat
 import assertk.assertions.containsExactly
 import assertk.assertions.isEqualTo
-import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.TestInstance
 import org.junit.jupiter.api.TestInstance.Lifecycle.PER_CLASS
@@ -21,7 +20,7 @@ import java.util.concurrent.ConcurrentLinkedQueue
 class ServiceModulesLifecycleTests : LifecycleManager by LifecycleManager.standard {
 
     @Test
-    fun `starting modules`() = runTest {
+    suspend fun `starting modules`() {
 
         val started = ConcurrentLinkedQueue<String>()
         val modules = setOf(RecordingModule("payments", started = started), RecordingModule("accounts", started = started), RecordingModule("deposits", started = started))
@@ -32,7 +31,7 @@ class ServiceModulesLifecycleTests : LifecycleManager by LifecycleManager.standa
     }
 
     @Test
-    fun `starting a module`() = runTest {
+    suspend fun `starting a module`() {
 
         val module = RecordingModule("payments")
 
@@ -42,7 +41,7 @@ class ServiceModulesLifecycleTests : LifecycleManager by LifecycleManager.standa
     }
 
     @Test
-    fun `starting modules when one fails to start`() = runTest {
+    suspend fun `starting modules when one fails to start`() {
 
         val started = ConcurrentLinkedQueue<String>()
         val failure = IllegalStateException("Boom")
@@ -55,7 +54,7 @@ class ServiceModulesLifecycleTests : LifecycleManager by LifecycleManager.standa
     }
 
     @Test
-    fun `shutting down modules`() = runTest {
+    suspend fun `shutting down modules`() {
 
         val stopped = ConcurrentLinkedQueue<String>()
         val modules = setOf(RecordingModule("deposits", stopped = stopped), RecordingModule("accounts", stopped = stopped), RecordingModule("payments", stopped = stopped))
@@ -66,7 +65,7 @@ class ServiceModulesLifecycleTests : LifecycleManager by LifecycleManager.standa
     }
 
     @Test
-    fun `shutting down a module`() = runTest {
+    suspend fun `shutting down a module`() {
 
         val module = RecordingModule("payments")
 
@@ -76,7 +75,7 @@ class ServiceModulesLifecycleTests : LifecycleManager by LifecycleManager.standa
     }
 
     @Test
-    fun `shutting down modules when one fails to stop`() = runTest {
+    suspend fun `shutting down modules when one fails to stop`() {
 
         val stopped = ConcurrentLinkedQueue<String>()
         val modules = setOf(RecordingModule("payments", stopped = stopped), RecordingModule("deposits", stopped = stopped, failureToStop = IllegalStateException("Boom")), RecordingModule("accounts", stopped = stopped))

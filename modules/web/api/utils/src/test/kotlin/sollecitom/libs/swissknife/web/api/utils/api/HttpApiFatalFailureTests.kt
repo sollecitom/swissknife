@@ -55,7 +55,7 @@ import kotlin.time.Duration.Companion.seconds
 class HttpApiFatalFailureTests {
 
     @Test
-    fun `a fatal failure in an endpoint halts, naming the request's method and path but not its query`() {
+    suspend fun `a fatal failure in an endpoint halts, naming the request's method and path but not its query`() {
 
         val halter = RecordingProcessHalter()
 
@@ -69,7 +69,7 @@ class HttpApiFatalFailureTests {
     }
 
     @Test
-    fun `an exception in an endpoint doesn't halt`() {
+    suspend fun `an exception in an endpoint doesn't halt`() {
 
         val halter = RecordingProcessHalter()
 
@@ -80,7 +80,7 @@ class HttpApiFatalFailureTests {
     }
 
     @Test
-    fun `a fatal failure while a response's body is copied halts`() {
+    suspend fun `a fatal failure while a response's body is copied halts`() {
 
         val halter = RecordingProcessHalter()
         val endpoint = AnsweringEndpoint("/streaming") { Response(Status.OK).body(Body(FailingAfterSomeBytes(StackOverflowError("too deep")))) }
@@ -92,7 +92,7 @@ class HttpApiFatalFailureTests {
     }
 
     @Test
-    fun `a fatal failure in a filter before routing halts`() {
+    suspend fun `a fatal failure in a filter before routing halts`() {
 
         val halter = RecordingProcessHalter()
         val failingFilter = Filter { _ -> { _ -> throw NoClassDefFoundError("missing") } }
@@ -103,7 +103,7 @@ class HttpApiFatalFailureTests {
     }
 
     @Test
-    fun `halting doesn't hold the request's thread`() {
+    suspend fun `halting doesn't hold the request's thread`() {
 
         val shutdownInProgress = CountDownLatch(1)
         val halter = ProcessHalter.standard(state = HaltingState(), exit = { shutdownInProgress.await() }, forceHalt = {}, shutdownGracePeriod = 1.minutes)
@@ -118,7 +118,7 @@ class HttpApiFatalFailureTests {
     }
 
     @Test
-    fun `two fatal failures at once give one halt`() {
+    suspend fun `two fatal failures at once give one halt`() {
 
         val exits = AtomicInteger(0)
         val exited = CompletableFuture<Int>()
@@ -164,7 +164,7 @@ class HttpApiFatalFailureTests {
     }
 
     @Test
-    fun `bodies nested up to and past what schema validation and JSON parsing allow are read on a request thread`() {
+    suspend fun `bodies nested up to and past what schema validation and JSON parsing allow are read on a request thread`() {
 
         val halter = RecordingProcessHalter()
         val depths = listOf(JsonSchema.DEFAULT_MAX_VALIDATED_NESTING_DEPTH, JsonSchema.DEFAULT_MAX_VALIDATED_NESTING_DEPTH + 1, JsonParsing.MAX_NESTING_DEPTH, JsonParsing.MAX_NESTING_DEPTH + 1)
@@ -176,7 +176,7 @@ class HttpApiFatalFailureTests {
     }
 
     @Test
-    fun `a request with the longest path a request's headers allow is routed`() {
+    suspend fun `a request with the longest path a request's headers allow is routed`() {
 
         val halter = RecordingProcessHalter()
         val path = "/things/" + "a/".repeat(3_900)
@@ -205,14 +205,14 @@ class HttpApiFatalFailureTests {
         }
     }
 
-    private fun <RESULT> serving(halter: ProcessHalter, endpoints: Set<Endpoint>, requestFilter: Filter = Filter.NoOp, exchanges: HttpApi.() -> RESULT): RESULT {
+    private suspend fun <RESULT> serving(halter: ProcessHalter, endpoints: Set<Endpoint>, requestFilter: Filter = Filter.NoOp, exchanges: HttpApi.() -> RESULT): RESULT {
 
         val api = HttpApi(endpoints = endpoints, requestedPort = RequestedPort.randomAvailable, maximumRequestBodySize = 1024 * 1024, halter = halter, requestFilter = ServerFilters.catchAndLogErrors.then(requestFilter))
-        runBlocking { api.start() }
+        api.start()
         return try {
             api.exchanges()
         } finally {
-            runBlocking { api.stop() }
+            api.stop()
         }
     }
 

@@ -3,9 +3,9 @@ package sollecitom.libs.swissknife.web.api.test.utils
 import assertk.assertThat
 import assertk.assertions.isEqualTo
 import assertk.assertions.isNotEmpty
+import kotlinx.coroutines.withTimeout
 import sollecitom.libs.swissknife.core.domain.networking.Port
 import sollecitom.libs.swissknife.http4k.utils.invoke
-import kotlinx.coroutines.withTimeout
 import sollecitom.libs.swissknife.web.service.domain.WithWebInterface
 import org.http4k.core.Method
 import org.http4k.core.Request

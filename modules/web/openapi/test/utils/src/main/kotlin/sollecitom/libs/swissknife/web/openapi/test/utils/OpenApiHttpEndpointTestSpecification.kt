@@ -4,11 +4,11 @@ import assertk.assertThat
 import assertk.assertions.isEqualTo
 import assertk.assertions.isNotEmpty
 import assertk.assertions.isNotNull
+import kotlinx.coroutines.withTimeout
 import sollecitom.libs.swissknife.http4k.utils.invoke
 import sollecitom.libs.swissknife.web.api.test.utils.WithHttpDrivingAdapterTestSpecification
 import sollecitom.libs.swissknife.web.api.test.utils.httpURLWithPath
 import sollecitom.libs.swissknife.web.api.test.utils.isEqualToIgnoringDirectives
-import kotlinx.coroutines.withTimeout
 import org.http4k.core.*
 import org.http4k.core.Method.GET
 import org.http4k.lens.accept

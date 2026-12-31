@@ -5,7 +5,6 @@ import assertk.assertThat
 import assertk.assertions.contains
 import assertk.assertions.isEqualTo
 import assertk.assertions.isTrue
-import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.TestInstance
 import org.junit.jupiter.api.TestInstance.Lifecycle.PER_CLASS
@@ -20,7 +19,7 @@ import sollecitom.libs.swissknife.test.utils.assertions.failedThrowing
 class StoppableShutdownTests : LifecycleManager by LifecycleManager.standard {
 
     @Test
-    fun `shutting down a component`() = runTest {
+    suspend fun `shutting down a component`() {
 
         val component = StoppingComponent()
 
@@ -31,7 +30,7 @@ class StoppableShutdownTests : LifecycleManager by LifecycleManager.standard {
     }
 
     @Test
-    fun `shutting down a component that fails to stop`() = runTest {
+    suspend fun `shutting down a component that fails to stop`() {
 
         val failure = IllegalStateException("Boom")
         val component = FailingComponent(failure)
@@ -45,7 +44,7 @@ class StoppableShutdownTests : LifecycleManager by LifecycleManager.standard {
     }
 
     @Test
-    fun `shutting down a component that logs with its own companion object`() = runTest {
+    suspend fun `shutting down a component that logs with its own companion object`() {
 
         val component = SelfLoggingComponent()
 
@@ -55,7 +54,7 @@ class StoppableShutdownTests : LifecycleManager by LifecycleManager.standard {
     }
 
     @Test
-    fun `shutting down a component that delegates its lifecycle`() = runTest {
+    suspend fun `shutting down a component that delegates its lifecycle`() {
 
         val stopping = StoppingComponent()
         val component = DelegatingComponent(starting = object : Startable {}, stopping = stopping)

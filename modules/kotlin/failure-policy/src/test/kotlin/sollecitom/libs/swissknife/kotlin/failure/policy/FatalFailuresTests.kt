@@ -8,7 +8,6 @@ import assertk.assertions.isFalse
 import assertk.assertions.isNull
 import assertk.assertions.isSameInstanceAs
 import assertk.assertions.isTrue
-import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.TestInstance
 import org.junit.jupiter.api.TestInstance.Lifecycle.PER_CLASS
@@ -129,7 +128,7 @@ class FatalFailuresTests {
     }
 
     @Test
-    fun `catching failures in a coroutine rethrows the fatal failure a JDK transport wrapper carries`() = runTest {
+    suspend fun `catching failures in a coroutine rethrows the fatal failure a JDK transport wrapper carries`() {
 
         val carried = StackOverflowError("too deep")
 
@@ -137,7 +136,7 @@ class FatalFailuresTests {
     }
 
     @Test
-    fun `catching everything returns the fatal failure a JDK transport wrapper carries`() = runTest {
+    suspend fun `catching everything returns the fatal failure a JDK transport wrapper carries`() {
 
         val carried = NoClassDefFoundError("missing")
 

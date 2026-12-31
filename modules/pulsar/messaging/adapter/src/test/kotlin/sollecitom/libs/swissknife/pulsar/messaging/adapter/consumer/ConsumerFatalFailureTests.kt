@@ -1,11 +1,11 @@
 package sollecitom.libs.swissknife.pulsar.messaging.adapter.consumer
 
-import kotlinx.coroutines.coroutineScope
 import assertk.assertFailure
 import assertk.assertThat
 import assertk.assertions.hasMessage
 import assertk.assertions.isEqualTo
 import assertk.assertions.isInstanceOf
+import kotlinx.coroutines.coroutineScope
 import org.apache.pulsar.client.api.v5.QueueConsumerBuilder
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.TestInstance

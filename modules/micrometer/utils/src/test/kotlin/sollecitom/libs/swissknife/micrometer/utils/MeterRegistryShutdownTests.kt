@@ -4,7 +4,6 @@ import assertk.assertThat
 import assertk.assertions.isTrue
 import io.micrometer.core.instrument.MeterRegistry
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry
-import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.TestInstance
 import org.junit.jupiter.api.TestInstance.Lifecycle.PER_CLASS
@@ -17,7 +16,7 @@ import sollecitom.libs.swissknife.logger.test.utils.withCapturedLogs
 class MeterRegistryShutdownTests : LifecycleManager by LifecycleManager.standard {
 
     @Test
-    fun `shutting down a registry`() = runTest {
+    suspend fun `shutting down a registry`() {
 
         val registry = SimpleMeterRegistry()
 

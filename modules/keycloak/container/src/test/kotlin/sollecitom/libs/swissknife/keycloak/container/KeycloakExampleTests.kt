@@ -1,8 +1,8 @@
 package sollecitom.libs.swissknife.keycloak.container
 
-import kotlinx.coroutines.withTimeout
 import dasniko.testcontainers.keycloak.KeycloakContainer
 import jakarta.ws.rs.ClientErrorException
+import kotlinx.coroutines.withTimeout
 import org.apache.http.HttpStatus
 import org.junit.jupiter.api.Disabled
 import org.junit.jupiter.api.Test
