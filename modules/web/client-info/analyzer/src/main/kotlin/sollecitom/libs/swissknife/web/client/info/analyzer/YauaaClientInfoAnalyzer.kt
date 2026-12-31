@@ -33,8 +33,8 @@ const val MAXIMUM_PARSED_USER_AGENT_PUNCTUATION = 48
 
 private object YauaaClientInfoAnalyzer : Loggable(), ClientInfoAnalyzer {
 
-    // Built on first use: building it loads Yauaa's rules, which takes seconds and much memory.
-    private val analyzer by lazy { UserAgentAnalyzer.newBuilder().hideMatcherLoadStats().withAllFields().withUserAgentMaxLength(MAXIMUM_PARSED_USER_AGENT_LENGTH).build() }
+    // Built on the first reference to the analyzer, which a service makes while wiring its filters at start: building it loads Yauaa's rules, which takes seconds and much memory, so no request waits for it.
+    private val analyzer = UserAgentAnalyzer.newBuilder().hideMatcherLoadStats().withAllFields().withUserAgentMaxLength(MAXIMUM_PARSED_USER_AGENT_LENGTH).build()
 
     override fun invoke(userAgentValue: String): ClientInfo {
 

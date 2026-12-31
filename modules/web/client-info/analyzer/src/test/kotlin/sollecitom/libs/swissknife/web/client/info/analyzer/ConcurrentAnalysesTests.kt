@@ -40,7 +40,7 @@ class ConcurrentAnalysesTests {
     }
 
     private companion object {
-        // Far longer than building the analyzer, which the first analyses wait for, and than any one analysis within the caps.
+        // Far longer than any one analysis within the caps, with all of them running at once; the analyzer is built before, when the test refers to it.
         val LONG_ENOUGH = 30.seconds
 
         // Drawn at random from Yauaa's test User-Agents within the caps.
