@@ -55,7 +55,8 @@ internal class InFlightCreation<CREATED : Any>(private val description: String, 
         state.get().closing.asDeferred().await()
     }
 
-    // The slot is claimed before anything is created, so only the claimant creates, a concurrent caller takes the claimant's creation over, and a close always sees it.
+    // The slot is claimed before anything is created, so only the claimant creates and a close always sees it. Callers take turns (the producer's lock, a consumer topic's one
+    // pump): two waiting on one creation at once would have the second's hand-over fail as if it had been closed.
     private suspend fun inFlight(create: () -> CompletableFuture<CREATED>): State.InFlight<CREATED> {
 
         while (true) {
