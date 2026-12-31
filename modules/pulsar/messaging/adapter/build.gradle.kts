@@ -16,6 +16,7 @@ dependencies {
     testImplementation(projects.pulsarTestUtils)
     testImplementation(projects.messagingTestUtils)
     testImplementation(projects.testUtils)
+    testImplementation(projects.loggerTestUtils)
     // A second strict JSON parser, the JSON fuzz target's independent oracle.
     testImplementation(platform(libs.jackson.bom))
     testImplementation(libs.jackson.core)

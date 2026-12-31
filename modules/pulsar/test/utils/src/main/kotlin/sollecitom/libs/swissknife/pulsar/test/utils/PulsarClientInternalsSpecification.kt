@@ -22,10 +22,12 @@ import sollecitom.libs.swissknife.pulsar.messaging.internals.SegmentPosition
 import sollecitom.libs.swissknife.pulsar.messaging.internals.VectorAcknowledgement
 import sollecitom.libs.swissknife.pulsar.messaging.internals.boundReceiveQueue
 import sollecitom.libs.swissknife.pulsar.messaging.internals.messageSizeLimit
+import sollecitom.libs.swissknife.pulsar.messaging.internals.operationTimeout
 import sollecitom.libs.swissknife.pulsar.messaging.internals.runtimePulsarVersion
 import sollecitom.libs.swissknife.pulsar.messaging.internals.segmentPosition
 import java.time.Duration
 import java.util.concurrent.CompletableFuture
+import kotlin.time.Duration.Companion.seconds
 
 /**
  * The no-broker contract test of what the Pulsar adapter reaches inside Pulsar's client: run it, with a one-line runner, wherever the adapter runs (swissknife's adapter, pillar's
@@ -85,7 +87,16 @@ interface PulsarClientInternalsSpecification {
         }
     }
 
-    private fun withUnreachableClient(limit: Long = 1024, test: (PulsarClient) -> Unit) = PulsarClient.builder().serviceUrl("pulsar://localhost:1").maxMessageUncompressedSize(MemorySize.ofBytes(limit)).build().use(test)
+    @Test
+    fun `a client's operation timeout reads back`() {
+
+        withUnreachableClient(operationTimeout = Duration.ofSeconds(7)) { client ->
+
+            assertThat(client.operationTimeout()).isInstanceOf<Reached.Applied<kotlin.time.Duration>>().prop(Reached.Applied<kotlin.time.Duration>::value).isEqualTo(7.seconds)
+        }
+    }
+
+    private fun withUnreachableClient(limit: Long = 1024, operationTimeout: Duration = Duration.ofSeconds(30), test: (PulsarClient) -> Unit) = PulsarClient.builder().serviceUrl("pulsar://localhost:1").maxMessageUncompressedSize(MemorySize.ofBytes(limit)).operationTimeout(operationTimeout).build().use(test)
 
     /* A builder that isn't Pulsar's: what a Pulsar build that moved its configuration would look like to the adapter. */
     private object StandInBuilder : StreamConsumerBuilder<String> {

@@ -15,6 +15,7 @@ import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withTimeoutOrNull
 import org.apache.pulsar.client.api.v5.Message
 import org.apache.pulsar.client.api.v5.PulsarClientException
 import org.apache.pulsar.client.api.v5.StreamConsumer
@@ -26,6 +27,7 @@ import sollecitom.libs.swissknife.kotlin.failure.policy.suspendCatchingFailures
 import sollecitom.libs.swissknife.logger.core.loggable.Loggable
 import sollecitom.libs.swissknife.messaging.domain.message.ReceivedMessage
 import sollecitom.libs.swissknife.messaging.domain.topic.Topic
+import sollecitom.libs.swissknife.pulsar.messaging.adapter.InFlightCreation
 import sollecitom.libs.swissknife.pulsar.messaging.adapter.PulsarClientUnsupported
 import sollecitom.libs.swissknife.pulsar.messaging.adapter.PulsarStreamConsumerOptions
 import sollecitom.libs.swissknife.pulsar.messaging.adapter.ReadinessAwareMessageConsumer
@@ -44,6 +46,7 @@ import sollecitom.libs.swissknife.pulsar.messaging.internals.VectorAcknowledgeme
 import sollecitom.libs.swissknife.pulsar.messaging.internals.boundReceiveQueue
 import sollecitom.libs.swissknife.pulsar.messaging.internals.consumedPosition
 import sollecitom.libs.swissknife.readiness.domain.ReadinessCheckResult
+import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
 import sollecitom.libs.swissknife.messaging.domain.message.Message as DomainMessage
 
@@ -66,12 +69,16 @@ import sollecitom.libs.swissknife.messaging.domain.message.Message as DomainMess
  * Given [reportAssignment], it also reports each topic's partitions, its segments, as [PartitionAssignments] describes, through v5's internal assignment listener: if that can't
  * be resolved, `start()` fails with [PulsarClientUnsupported]; if it can't be installed or read once running, or a segment is held only in part, the consumer closes and fails
  * readiness, naming the cause.
+ *
+ * A subscribe still in flight when it stops or closes is closed once it completes, so it never holds a segment with nobody to close it; `stop()` waits for that, up to
+ * [creationCloseWait], as its last step.
  */
 internal class PulsarStreamMessageConsumer<RAW, DECODED : Any, VALUE>(
     override val topics: Set<Topic>,
     override val name: Name,
     override val subscriptionName: Name,
     private val options: PulsarStreamConsumerOptions,
+    private val creationCloseWait: Duration,
     private val newBuilder: (Topic) -> StreamConsumerBuilder<RAW>,
     private val decode: suspend (Message<RAW>) -> PulsarDecoding<DECODED>,
     private val read: (Message<RAW>, DECODED) -> VALUE,
@@ -126,10 +133,16 @@ internal class PulsarStreamMessageConsumer<RAW, DECODED : Any, VALUE>(
             deliveries.close()
             streams.forEach { it.assignments?.stopped() }
             health.stopped()
+            awaitSubscribesClosed()
         }
     }
 
     override fun close() = stopBlocking()
+
+    // The last step of stop(), so readiness, receive() and the unassignments already show it stopped while it waits, and a stop cancelled here has done every other step.
+    private suspend fun awaitSubscribesClosed() {
+        withTimeoutOrNull(creationCloseWait) { streams.forEach { it.awaitSubscribeClosed() } } ?: logger.warn { "Pulsar consumer '${name.value}' stopped with a subscribe still in flight after $creationCloseWait; what it subscribes is closed once it completes" }
+    }
 
     private suspend fun nextHandedOver(): ReceivedMessage<VALUE> {
 
@@ -189,6 +202,7 @@ internal class PulsarStreamMessageConsumer<RAW, DECODED : Any, VALUE>(
 
         val assignments: PartitionAssignments? = reportAssignment?.let { report -> PartitionAssignments(topic, name.value, emit = report, fail = ::closeFailed) }
         @Volatile private var consumer: StreamConsumer<RAW>? = null
+        private val subscribing = InFlightCreation<StreamConsumer<RAW>>(description = "Pulsar consumer '${name.value}' on topic ${topic.fullName.value}", logger = logger) { it.async().close() }
         private val bookkeeping = TopicAcknowledgements<ConsumedPosition>()
         private val consumed = HandedOverIds<SegmentPosition>(idsPerSegment = HandedOverIds.idsPerSegmentFor(options.receiveQueueSize))
         private val guard = Mutex()
@@ -197,7 +211,6 @@ internal class PulsarStreamMessageConsumer<RAW, DECODED : Any, VALUE>(
 
             while (scope.isActive) {
                 val subscribed = subscribe() ?: return
-                consumer = subscribed
                 if (!acknowledgement.accepts(subscribed)) return closeFailed(PulsarClientUnsupported("acknowledge only what it has handed over", IllegalStateException("The subscribed Stream consumer is a ${subscribed.javaClass.name}, not the class whose acknowledgement was resolved")))
                 if (!watchAssignments(subscribed)) return
                 receiveFrom(subscribed)
@@ -215,7 +228,7 @@ internal class PulsarStreamMessageConsumer<RAW, DECODED : Any, VALUE>(
             }
         }
 
-        private suspend fun subscribe(): StreamConsumer<RAW>? = subscribingUntilStopped(name.value, topic, health) { builder.subscribeAsync().await() }
+        private suspend fun subscribe(): StreamConsumer<RAW>? = subscribingUntilStopped(name.value, topic, health) { subscribing.created(builder::subscribeAsync) { consumer = it } }
 
         // The pump never decodes, skips or acknowledges: it only hands raw messages to receive().
         private suspend fun receiveFrom(subscribed: StreamConsumer<RAW>) {
@@ -301,10 +314,16 @@ internal class PulsarStreamMessageConsumer<RAW, DECODED : Any, VALUE>(
         private suspend fun decoded(message: Message<RAW>, id: PulsarMessageId): PulsarDecoding<DECODED> = decodingUntilSettled(message, id, options.decodeRetry, health, decode, running = scope.coroutineContext.job, ensureRunning = ::ensureRunning)
 
         suspend fun close() {
+
+            subscribing.close()
             consumer?.let { subscribed -> suspendCatchingFailures { subscribed.async().close().await() }.onFailure { logger.warn(it) { "Failed to close Pulsar consumer '${name.value}' on topic ${topic.fullName.value}" } } }
         }
 
+        suspend fun awaitSubscribeClosed() = subscribing.awaitClosed()
+
         fun closeWithoutWaiting() {
+
+            subscribing.close()
             consumer?.async()?.close()
         }
     }

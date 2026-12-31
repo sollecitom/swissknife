@@ -97,7 +97,8 @@ private fun <RAW, DECODED : Any, VALUE> PulsarClient.streamConsumer(topics: Set<
 
     topics.forEach { it.clientTopicName() }
     requiredMessageSizeLimit()
-    return PulsarStreamMessageConsumer(topics = topics, name = consumerName, subscriptionName = subscriptionName, options = options, decode = decode, read = read, reportAssignment = reportAssignment, newBuilder = { topic ->
+    val creationCloseWait = creationCloseWait()
+    return PulsarStreamMessageConsumer(topics = topics, name = consumerName, subscriptionName = subscriptionName, options = options, creationCloseWait = creationCloseWait, decode = decode, read = read, reportAssignment = reportAssignment, newBuilder = { topic ->
         newStreamConsumer(schema).topic(topic.clientTopicName()).subscriptionName(subscriptionName.value).consumerName(consumerName.value).acknowledgmentGroupTime(Duration.ZERO).customize()
     })
 }
@@ -106,7 +107,8 @@ private fun <RAW, DECODED : Any, VALUE> PulsarClient.sharedConsumer(topics: Set<
 
     topics.forEach { it.clientTopicName() }
     requiredMessageSizeLimit()
-    return PulsarSharedMessageConsumer(topics = topics, name = consumerName, subscriptionName = subscriptionName, options = options, decode = decode, read = read, newBuilder = { topic ->
+    val creationCloseWait = creationCloseWait()
+    return PulsarSharedMessageConsumer(topics = topics, name = consumerName, subscriptionName = subscriptionName, options = options, creationCloseWait = creationCloseWait, decode = decode, read = read, newBuilder = { topic ->
         newQueueConsumer(schema).topic(topic.clientTopicName()).subscriptionName(subscriptionName.value).consumerName(consumerName.value).acknowledgmentGroupTime(Duration.ZERO).receiverQueueSize(options.receiveQueueSize).customize()
     })
 }

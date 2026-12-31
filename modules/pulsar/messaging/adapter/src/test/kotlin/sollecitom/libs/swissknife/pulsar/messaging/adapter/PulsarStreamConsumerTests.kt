@@ -512,6 +512,22 @@ class PulsarStreamConsumerTests : Generators by Generators.from() {
         }
     }
 
+    // A consumer stopped while it's still subscribing leaves nothing holding the segment, so the next one on its subscription receives.
+    @Test
+    suspend fun `starting a consumer on the subscription of one stopped as soon as it started`(): Unit = withTimeout(60.seconds) {
+
+        val topic = newTopic()
+        produce(topic, json(1))
+        val subscription = Name.random()
+        val stopped = client.newJsonMessageConsumer(setOf(topic), consumerName = Name.random(), subscriptionName = subscription, read = { it.getInt("n") })
+        stopped.start()
+        stopped.stop()
+
+        val received = consuming(topic, subscription) { it.receive() }
+
+        assertThat(received.value).isEqualTo(1)
+    }
+
     @Test
     suspend fun `a skip as the last message of a segment that moves lets the release complete, and the new owner continues with nothing redelivered but the skip`(): Unit = withTimeout(180.seconds) {
 

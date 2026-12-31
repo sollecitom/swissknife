@@ -15,6 +15,7 @@ import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withTimeoutOrNull
 import org.apache.pulsar.client.api.v5.Message
 import org.apache.pulsar.client.api.v5.PulsarClientException
 import org.apache.pulsar.client.api.v5.QueueConsumer
@@ -26,6 +27,7 @@ import sollecitom.libs.swissknife.kotlin.failure.policy.suspendCatchingFailures
 import sollecitom.libs.swissknife.logger.core.loggable.Loggable
 import sollecitom.libs.swissknife.messaging.domain.message.ReceivedMessage
 import sollecitom.libs.swissknife.messaging.domain.topic.Topic
+import sollecitom.libs.swissknife.pulsar.messaging.adapter.InFlightCreation
 import sollecitom.libs.swissknife.pulsar.messaging.adapter.PulsarClientUnsupported
 import sollecitom.libs.swissknife.pulsar.messaging.adapter.PulsarStreamConsumerOptions
 import sollecitom.libs.swissknife.pulsar.messaging.adapter.ReadinessAwareMessageConsumer
@@ -38,18 +40,21 @@ import sollecitom.libs.swissknife.pulsar.messaging.adapter.protocol.ids.PulsarMe
 import sollecitom.libs.swissknife.pulsar.messaging.internals.Reached
 import sollecitom.libs.swissknife.pulsar.messaging.internals.segmentPosition
 import sollecitom.libs.swissknife.readiness.domain.ReadinessCheckResult
+import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
 
 /**
  * The shared consumer, over one v5 Queue consumer per topic: unordered, and acknowledged one message at a time, so a skip acknowledges only itself. Decoding, lineage and the
  * skip rule are the ordered consumer's; it needs nothing from Pulsar's internals but reading where a message sits, and fails closed if it can't. A failure escaping a pump,
- * a fatal one included, closes it the same way, so `receive()` throws that failure, a waiting one included, and the caller's failure policy halts on a fatal one.
+ * a fatal one included, closes it the same way, so `receive()` throws that failure, a waiting one included, and the caller's failure policy halts on a fatal one. A subscribe
+ * still in flight when it stops or closes is closed once it completes, as the ordered consumer's is, and `stop()` waits for that, up to [creationCloseWait], as its last step.
  */
 internal class PulsarSharedMessageConsumer<RAW, DECODED : Any, VALUE>(
     override val topics: Set<Topic>,
     override val name: Name,
     override val subscriptionName: Name,
     private val options: PulsarStreamConsumerOptions,
+    private val creationCloseWait: Duration,
     private val newBuilder: (Topic) -> QueueConsumerBuilder<RAW>,
     private val decode: suspend (Message<RAW>) -> PulsarDecoding<DECODED>,
     private val read: (Message<RAW>, DECODED) -> VALUE,
@@ -96,10 +101,16 @@ internal class PulsarSharedMessageConsumer<RAW, DECODED : Any, VALUE>(
             streams.forEach { it.close() }
             deliveries.close()
             health.stopped()
+            awaitSubscribesClosed()
         }
     }
 
     override fun close() = stopBlocking()
+
+    // The last step of stop(), so readiness and receive() already show it stopped while it waits, and a stop cancelled here has done every other step.
+    private suspend fun awaitSubscribesClosed() {
+        withTimeoutOrNull(creationCloseWait) { streams.forEach { it.awaitSubscribeClosed() } } ?: logger.warn { "Pulsar shared consumer '${name.value}' stopped with a subscribe still in flight after $creationCloseWait; what it subscribes is closed once it completes" }
+    }
 
     private fun ensureRunning() {
         closedWith?.let { throw it }
@@ -135,17 +146,17 @@ internal class PulsarSharedMessageConsumer<RAW, DECODED : Any, VALUE>(
     private inner class TopicQueue(val topic: Topic, private val builder: QueueConsumerBuilder<RAW>) {
 
         @Volatile private var consumer: QueueConsumer<RAW>? = null
+        private val subscribing = InFlightCreation<QueueConsumer<RAW>>(description = "Pulsar shared consumer '${name.value}' on topic ${topic.fullName.value}", logger = logger) { it.async().close() }
 
         suspend fun pump() {
 
             while (scope.isActive) {
                 val subscribed = subscribe() ?: return
-                consumer = subscribed
                 receiveFrom(subscribed)
             }
         }
 
-        private suspend fun subscribe(): QueueConsumer<RAW>? = subscribingUntilStopped(name.value, topic, health) { builder.subscribeAsync().await() }
+        private suspend fun subscribe(): QueueConsumer<RAW>? = subscribingUntilStopped(name.value, topic, health) { subscribing.created(builder::subscribeAsync) { consumer = it } }
 
         private suspend fun receiveFrom(subscribed: QueueConsumer<RAW>) {
 
@@ -193,10 +204,16 @@ internal class PulsarSharedMessageConsumer<RAW, DECODED : Any, VALUE>(
         private suspend fun decoded(message: Message<RAW>, id: PulsarMessageId): PulsarDecoding<DECODED> = decodingUntilSettled(message, id, options.decodeRetry, health, decode, running = scope.coroutineContext.job, ensureRunning = ::ensureRunning)
 
         suspend fun close() {
+
+            subscribing.close()
             consumer?.let { subscribed -> suspendCatchingFailures { subscribed.async().close().await() }.onFailure { logger.warn(it) { "Failed to close Pulsar shared consumer '${name.value}' on topic ${topic.fullName.value}" } } }
         }
 
+        suspend fun awaitSubscribeClosed() = subscribing.awaitClosed()
+
         fun closeWithoutWaiting() {
+
+            subscribing.close()
             consumer?.async()?.close()
         }
     }

@@ -17,6 +17,7 @@ import sollecitom.libs.swissknife.pulsar.messaging.adapter.PulsarStreamConsumerO
 import sollecitom.libs.swissknife.readiness.domain.ReadinessCheckResult
 import java.lang.reflect.Proxy
 import java.util.concurrent.CompletableFuture
+import kotlin.time.Duration.Companion.seconds
 
 /*
  * A fatal failure in a consumer's own coroutine reaches its caller: the consumer closes with it, so receive() throws it for the caller's failure policy to halt on, and readiness
@@ -36,6 +37,7 @@ class ConsumerFatalFailureTests {
             name = Name("orders-consumer"),
             subscriptionName = Name("orders"),
             options = PulsarStreamConsumerOptions(),
+            creationCloseWait = 1.seconds,
             newBuilder = { subscribingFailsWith(fatal) },
             decode = { error("The pump fails before anything is received") },
             read = { _, decoded -> decoded },
