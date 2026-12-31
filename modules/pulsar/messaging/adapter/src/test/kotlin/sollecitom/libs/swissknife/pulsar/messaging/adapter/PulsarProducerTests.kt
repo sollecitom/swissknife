@@ -8,6 +8,7 @@ import assertk.assertions.isInstanceOf
 import assertk.assertions.isSuccess
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.async
+import kotlinx.coroutines.withTimeout
 import org.apache.pulsar.client.api.v5.PulsarClient
 import org.apache.pulsar.client.api.v5.config.CompressionPolicy
 import org.apache.pulsar.client.api.v5.config.CompressionType
@@ -35,7 +36,6 @@ import sollecitom.libs.swissknife.pulsar.test.utils.newPulsarContainer
 import sollecitom.libs.swissknife.pulsar.test.utils.withBrokerEnv
 import sollecitom.libs.swissknife.pulsar.utils.ValueEncodingFailed
 import sollecitom.libs.swissknife.pulsar.utils.newClient
-import kotlinx.coroutines.withTimeout
 import java.util.UUID
 import kotlin.random.Random
 import kotlin.time.Duration.Companion.seconds

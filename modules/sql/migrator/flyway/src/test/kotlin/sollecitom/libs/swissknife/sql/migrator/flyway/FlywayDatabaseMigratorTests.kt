@@ -6,6 +6,7 @@ import assertk.assertions.messageContains
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withTimeout
 import org.flywaydb.core.api.FlywayException
 import org.flywaydb.core.api.configuration.FluentConfiguration
 import org.junit.jupiter.api.AfterAll
@@ -21,7 +22,6 @@ import sollecitom.libs.swissknife.sql.postgres.container.PostgresDockerContainer
 import sollecitom.libs.swissknife.sql.postgres.container.newPostgresContainer
 import sollecitom.libs.swissknife.sql.postgres.migrator.flyway.postgres
 import sollecitom.libs.swissknife.test.utils.assertions.failedThrowing
-import kotlinx.coroutines.withTimeout
 import java.net.URI
 import java.sql.Connection
 import java.sql.DriverManager

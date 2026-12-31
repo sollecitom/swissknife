@@ -8,6 +8,7 @@ import assertk.assertions.isSuccess
 import assertk.assertions.isTrue
 import eu.rekawek.toxiproxy.model.ToxicDirection
 import kotlinx.coroutines.future.await
+import kotlinx.coroutines.withTimeout
 import org.apache.pulsar.client.api.v5.schema.Schema
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.TestInstance
@@ -18,7 +19,6 @@ import sollecitom.libs.swissknife.pulsar.domain.PulsarClientConfiguration
 import sollecitom.libs.swissknife.pulsar.test.utils.BlackHoleEndpoint
 import sollecitom.libs.swissknife.pulsar.test.utils.ProxiedPulsar
 import sollecitom.libs.swissknife.pulsar.test.utils.admin
-import kotlinx.coroutines.withTimeout
 import java.util.UUID
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.TimeSource

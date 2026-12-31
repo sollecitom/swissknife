@@ -4,6 +4,7 @@ import assertk.assertThat
 import assertk.assertions.isEqualTo
 import assertk.assertions.isSuccess
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.apache.pulsar.client.api.v5.schema.Schema
 import org.junit.jupiter.api.AfterAll
 import org.junit.jupiter.api.Test
@@ -25,7 +26,6 @@ import sollecitom.libs.swissknife.pulsar.test.utils.client
 import sollecitom.libs.swissknife.pulsar.test.utils.ensureTopicExists
 import sollecitom.libs.swissknife.pulsar.test.utils.newPulsarContainer
 import sollecitom.libs.swissknife.pulsar.utils.newClient
-import kotlinx.coroutines.withTimeout
 import kotlin.time.Duration.Companion.seconds
 
 /* The messaging specification every adapter runs, on scalable topics, through the ordered consumer. */

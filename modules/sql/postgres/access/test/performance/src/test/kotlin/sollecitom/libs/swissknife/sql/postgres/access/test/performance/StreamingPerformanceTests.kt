@@ -6,6 +6,7 @@ import assertk.assertions.isLessThanOrEqualTo
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.single
 import kotlinx.coroutines.flow.take
+import kotlinx.coroutines.withTimeout
 import org.junit.jupiter.api.AfterAll
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.TestInstance
@@ -15,7 +16,6 @@ import sollecitom.libs.swissknife.sql.postgres.access.RowLimit
 import sollecitom.libs.swissknife.sql.postgres.access.SqlClientSettings
 import sollecitom.libs.swissknife.sql.postgres.access.getValue
 import sollecitom.libs.swissknife.sql.postgres.container.newPostgresContainer
-import kotlinx.coroutines.withTimeout
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 

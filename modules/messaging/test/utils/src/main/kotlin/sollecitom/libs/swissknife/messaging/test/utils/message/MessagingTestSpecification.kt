@@ -12,9 +12,9 @@ import sollecitom.libs.swissknife.messaging.domain.message.consumer.MessageConsu
 import sollecitom.libs.swissknife.messaging.domain.message.consumer.messages
 import sollecitom.libs.swissknife.messaging.domain.message.producer.MessageProducer
 import sollecitom.libs.swissknife.messaging.domain.topic.Topic
-import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.flow.take
 import kotlinx.coroutines.flow.toList
+import kotlinx.coroutines.withTimeout
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.TestInstance
 import sollecitom.libs.swissknife.core.domain.identity.factory.invoke
