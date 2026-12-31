@@ -15,7 +15,7 @@ import sollecitom.libs.swissknife.sql.postgres.access.RowLimit
 import sollecitom.libs.swissknife.sql.postgres.access.SqlClientSettings
 import sollecitom.libs.swissknife.sql.postgres.access.getValue
 import sollecitom.libs.swissknife.sql.postgres.container.newPostgresContainer
-import sollecitom.libs.swissknife.test.utils.execution.utils.test
+import kotlinx.coroutines.withTimeout
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 
@@ -28,7 +28,7 @@ class StreamingPerformanceTests {
 
     // 100,000 rows of 4 KiB each, about 400 MB, more than the heap holds at once.
     @Test
-    fun `streaming more rows than the heap holds`() = test(timeout = 5.minutes) {
+    suspend fun `streaming more rows than the heap holds`(): Unit = withTimeout(5.minutes) {
 
         var rows = 0L
         var bytes = 0L
@@ -46,7 +46,7 @@ class StreamingPerformanceTests {
 
     // The server produces a row only when a fetch asks for it, so the sequence counts the rows produced while the collector pauses.
     @Test
-    fun `pausing a stream's collector`() = test(timeout = 1.minutes) {
+    suspend fun `pausing a stream's collector`(): Unit = withTimeout(1.minutes) {
 
         client.update("CREATE SEQUENCE IF NOT EXISTS produced")
 

@@ -8,7 +8,6 @@ import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.TestInstance
 import org.junit.jupiter.api.TestInstance.Lifecycle.PER_CLASS
 import sollecitom.libs.swissknife.sql.postgres.container.newPostgresContainer
-import sollecitom.libs.swissknife.test.utils.execution.utils.test
 import java.sql.DriverManager
 import sollecitom.libs.swissknife.kotlin.failure.policy.suspendCatchingFailures
 
@@ -19,7 +18,7 @@ class PostgresContainerMigrationTests {
     private val offeringTls = newPostgresContainer().withServerSettings("ssl" to "on", "ssl_cert_file" to SNAKEOIL_CERTIFICATE, "ssl_key_file" to SNAKEOIL_KEY)
 
     @Test
-    fun `starting a container and applying a migration that outlasts the response timeout`() = test {
+    suspend fun `starting a container and applying a migration that outlasts the response timeout`() {
 
         val attempt = suspendCatchingFailures { postgres.startAndApplyMigrations(locations = setOf("classpath:database/slow-migrations")) }
 
@@ -28,7 +27,7 @@ class PostgresContainerMigrationTests {
 
     // A migrator handing its URL to the driver used TLS whenever the server offered it and the URL asked for no TLS mode, as the driver's default does.
     @Test
-    fun `starting a container that offers TLS and applying migrations, with no TLS option in the URL`() = test {
+    suspend fun `starting a container that offers TLS and applying migrations, with no TLS option in the URL`() {
 
         offeringTls.startAndApplyMigrations(locations = setOf("classpath:database/tls-recording-migrations"))
 

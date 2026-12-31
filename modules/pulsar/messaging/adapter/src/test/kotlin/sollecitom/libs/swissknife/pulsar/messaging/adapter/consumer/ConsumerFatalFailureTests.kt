@@ -1,5 +1,6 @@
 package sollecitom.libs.swissknife.pulsar.messaging.adapter.consumer
 
+import kotlinx.coroutines.coroutineScope
 import assertk.assertFailure
 import assertk.assertThat
 import assertk.assertions.hasMessage
@@ -14,7 +15,6 @@ import sollecitom.libs.swissknife.core.domain.text.OutsideText
 import sollecitom.libs.swissknife.messaging.domain.topic.Topic
 import sollecitom.libs.swissknife.pulsar.messaging.adapter.PulsarStreamConsumerOptions
 import sollecitom.libs.swissknife.readiness.domain.ReadinessCheckResult
-import sollecitom.libs.swissknife.test.utils.execution.utils.test
 import java.lang.reflect.Proxy
 import java.util.concurrent.CompletableFuture
 
@@ -28,7 +28,7 @@ class ConsumerFatalFailureTests {
     private val topic = Topic.scalable(Name("orders"))
 
     @Test
-    fun `a fatal failure while subscribing closes the consumer with it, so receive() throws it and readiness fails with its message escaped`() = test {
+    suspend fun `a fatal failure while subscribing closes the consumer with it, so receive() throws it and readiness fails with its message escaped`(): Unit = coroutineScope {
 
         val fatal = LinkageError(FATAL_MESSAGE)
         val consumer = PulsarSharedMessageConsumer<String, String, String>(

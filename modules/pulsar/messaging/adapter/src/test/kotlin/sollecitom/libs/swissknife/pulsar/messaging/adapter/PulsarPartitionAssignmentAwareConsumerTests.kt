@@ -33,7 +33,6 @@ import sollecitom.libs.swissknife.pulsar.test.utils.admin
 import sollecitom.libs.swissknife.pulsar.test.utils.client
 import sollecitom.libs.swissknife.pulsar.test.utils.ensureTopicExists
 import sollecitom.libs.swissknife.pulsar.test.utils.newPulsarContainer
-import sollecitom.libs.swissknife.test.utils.execution.utils.test
 import java.util.Collections
 import java.util.UUID
 import kotlin.time.Duration
@@ -53,7 +52,7 @@ class PulsarPartitionAssignmentAwareConsumerTests {
     private val collectors = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
 
     @Test
-    fun `one consumer on a two-segment topic is assigned both before any message, and every message's partition is one of them`() = test(timeout = 90.seconds) {
+    suspend fun `one consumer on a two-segment topic is assigned both before any message, and every message's partition is one of them`(): Unit = withTimeout(90.seconds) {
 
         val topic = newTopic(segments = 2)
         val produced = produceKeyed(topic, count = 20)
@@ -69,7 +68,7 @@ class PulsarPartitionAssignmentAwareConsumerTests {
     }
 
     @Test
-    fun `a moved segment is unassigned only once its last message is acknowledged, and its new owner is assigned it before its messages`() = test(timeout = 180.seconds) {
+    suspend fun `a moved segment is unassigned only once its last message is acknowledged, and its new owner is assigned it before its messages`(): Unit = withTimeout(180.seconds) {
 
         val topic = newTopic(segments = 2)
         val subscription = newName()
@@ -95,7 +94,7 @@ class PulsarPartitionAssignmentAwareConsumerTests {
     }
 
     @Test
-    fun `a split unassigns the parent after its last message, and assigns each child, with a new id, before its first`() = test(timeout = 180.seconds) {
+    suspend fun `a split unassigns the parent after its last message, and assigns each child, with a new id, before its first`(): Unit = withTimeout(180.seconds) {
 
         val topic = newTopic(segments = 1)
         produceKeyed(topic, count = 10)
@@ -115,7 +114,7 @@ class PulsarPartitionAssignmentAwareConsumerTests {
     }
 
     @Test
-    fun `a merge unassigns both parents after their last messages, and assigns the child, with a new id, before its first`() = test(timeout = 180.seconds) {
+    suspend fun `a merge unassigns both parents after their last messages, and assigns the child, with a new id, before its first`(): Unit = withTimeout(180.seconds) {
 
         val topic = newTopic(segments = 2)
         produceKeyed(topic, count = 20)
@@ -135,7 +134,7 @@ class PulsarPartitionAssignmentAwareConsumerTests {
     }
 
     @Test
-    fun `a consumer that stops unassigns what it held, and the one taking over is assigned it before its messages`() = test(timeout = 180.seconds) {
+    suspend fun `a consumer that stops unassigns what it held, and the one taking over is assigned it before its messages`(): Unit = withTimeout(180.seconds) {
 
         val topic = newTopic(segments = 2)
         val subscription = newName()

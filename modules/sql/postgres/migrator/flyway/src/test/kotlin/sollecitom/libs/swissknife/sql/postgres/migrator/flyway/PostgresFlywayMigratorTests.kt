@@ -31,7 +31,7 @@ import sollecitom.libs.swissknife.sql.postgres.container.PORT
 import sollecitom.libs.swissknife.sql.postgres.container.PostgresDockerContainer
 import sollecitom.libs.swissknife.sql.postgres.container.newPostgresContainer
 import sollecitom.libs.swissknife.test.utils.assertions.failedThrowing
-import sollecitom.libs.swissknife.test.utils.execution.utils.test
+import kotlinx.coroutines.withTimeout
 import java.net.InetAddress
 import java.net.ServerSocket
 import java.net.URI
@@ -52,7 +52,7 @@ class PostgresFlywayMigratorTests {
     private val databasesCreated = AtomicInteger()
 
     @Test
-    fun `applying migrations more than once`() = test {
+    suspend fun `applying migrations more than once`() {
 
         val database = newDatabase()
         val migrator = SqlDatabaseMigrator.flyway(database.migrated())
@@ -65,7 +65,7 @@ class PostgresFlywayMigratorTests {
     }
 
     @Test
-    fun `stopping a migrator that never ran`() = test {
+    suspend fun `stopping a migrator that never ran`() {
 
         val unreachable = SqlConnectionOptions(URI.create("postgresql://localhost:1/nowhere"), Name("user"), Password("password"))
         val migrator = SqlDatabaseMigrator.flyway(FlywayDatabase.postgres(ResolvedPostgresConnection.of(unreachable, applicationName = Name(FIRST_MIGRATOR), defaultSslMode = PostgresSslMode.Prefer)))
@@ -76,7 +76,7 @@ class PostgresFlywayMigratorTests {
     }
 
     @Test
-    fun `using the schema as a user created to read and write data`() = test {
+    suspend fun `using the schema as a user created to read and write data`() {
 
         SqlDatabaseMigrator.applyFlywayMigrations(postgres.connectionOptions().migrated())
         val options = postgres.createUser(Name("restricted_user"), Password("restricted-password"))
@@ -92,7 +92,7 @@ class PostgresFlywayMigratorTests {
     }
 
     @Test
-    fun `applying migrations from a location that doesn't exist`() = test {
+    suspend fun `applying migrations from a location that doesn't exist`() {
 
         val missing = "classpath:database/nowhere"
 
@@ -102,7 +102,7 @@ class PostgresFlywayMigratorTests {
     }
 
     @Test
-    fun `applying a migration whose file name doesn't follow the naming convention`() = test {
+    suspend fun `applying a migration whose file name doesn't follow the naming convention`() {
 
         val misnamed = "V1_create_greetings.sql"
 
@@ -112,7 +112,7 @@ class PostgresFlywayMigratorTests {
     }
 
     @Test
-    fun `applying migrations from two locations whose versions interleave`() = test {
+    suspend fun `applying migrations from two locations whose versions interleave`() {
 
         val database = newDatabase()
         val locations = setOf("classpath:database/interleaved-migrations/odd", "classpath:database/interleaved-migrations/even")
@@ -123,7 +123,7 @@ class PostgresFlywayMigratorTests {
     }
 
     @Test
-    fun `applying a migration holding text that looks like a placeholder`() = test {
+    suspend fun `applying a migration holding text that looks like a placeholder`() {
 
         val database = newDatabase()
 
@@ -134,7 +134,7 @@ class PostgresFlywayMigratorTests {
     }
 
     @Test
-    fun `applying a migration that creates an index concurrently`() = test(timeout = LONG_ENOUGH) {
+    suspend fun `applying a migration that creates an index concurrently`(): Unit = withTimeout(LONG_ENOUGH) {
 
         val database = newDatabase()
 
@@ -145,7 +145,7 @@ class PostgresFlywayMigratorTests {
     }
 
     @Test
-    fun `applying a migration that outlasts the response timeout`() = test {
+    suspend fun `applying a migration that outlasts the response timeout`() {
 
         val attempt = suspendCatchingFailures { SqlDatabaseMigrator.applyFlywayMigrations(newDatabase().migrated(), locations = setOf(SLOW_MIGRATIONS)) }
 
@@ -154,7 +154,7 @@ class PostgresFlywayMigratorTests {
 
     // A server that accepts the connection and never answers, as a host that stopped responding does.
     @Test
-    fun `applying migrations to a database that never answers`() = test {
+    suspend fun `applying migrations to a database that never answers`() {
 
         ServerSocket(0, 1, InetAddress.getLoopbackAddress()).use { silent ->
             val database = postgres.connectionOptions().copy(schemeLessURI = URI.create("postgresql://${silent.inetAddress.hostAddress}:${silent.localPort}/silent"))
@@ -178,7 +178,7 @@ class PostgresFlywayMigratorTests {
     inner class Locking {
 
         @Test
-        fun `two migrators applying the same migrations at once`() = test(timeout = LONG_ENOUGH) {
+        suspend fun `two migrators applying the same migrations at once`(): Unit = withTimeout(LONG_ENOUGH) {
 
             val database = newDatabase()
             database.withClosedGate(BODY_GATE_LOCK_KEY) { gate ->
@@ -198,7 +198,7 @@ class PostgresFlywayMigratorTests {
         }
 
         @Test
-        fun `a migrator dying while it holds the lock`() = test(timeout = LONG_ENOUGH) {
+        suspend fun `a migrator dying while it holds the lock`(): Unit = withTimeout(LONG_ENOUGH) {
 
             val database = newDatabase()
             database.withClosedGate(BODY_GATE_LOCK_KEY) { gate ->
@@ -220,7 +220,7 @@ class PostgresFlywayMigratorTests {
         }
 
         @Test
-        fun `ending the migrator holding the lock while its migration commits`() = test(timeout = LONG_ENOUGH) {
+        suspend fun `ending the migrator holding the lock while its migration commits`(): Unit = withTimeout(LONG_ENOUGH) {
 
             val database = newDatabase()
             database.withClosedGate(COMMIT_GATE_LOCK_KEY) { gate ->

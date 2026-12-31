@@ -52,7 +52,6 @@ import org.junit.jupiter.api.TestInstance.Lifecycle.PER_CLASS
 import sollecitom.libs.swissknife.core.domain.networking.RequestedPort
 import sollecitom.libs.swissknife.core.test.utils.lifecycle.RecordingProcessHalter
 import sollecitom.libs.swissknife.test.utils.assertions.failedThrowing
-import sollecitom.libs.swissknife.test.utils.execution.utils.test
 import sollecitom.libs.swissknife.web.api.domain.endpoint.Endpoint
 import java.net.InetAddress
 import java.net.InetSocketAddress
@@ -65,7 +64,7 @@ import java.util.concurrent.ConcurrentLinkedQueue
 class HttpApiTests {
 
     @Test
-    fun `listening on a random port`() = test {
+    suspend fun `listening on a random port`() {
 
         val api = HttpApi(app = { Response(Status.OK) }, requestedPort = RequestedPort.randomAvailable, halter = RecordingProcessHalter())
 
@@ -80,7 +79,7 @@ class HttpApiTests {
     }
 
     @Test
-    fun `listening on a specified port`() = test {
+    suspend fun `listening on a specified port`() {
 
         val api = HttpApi(app = { Response(Status.OK) }, requestedPort = RequestedPort(freePort()), halter = RecordingProcessHalter())
 

@@ -35,7 +35,7 @@ import sollecitom.libs.swissknife.pulsar.test.utils.newPulsarContainer
 import sollecitom.libs.swissknife.pulsar.test.utils.withBrokerEnv
 import sollecitom.libs.swissknife.pulsar.utils.ValueEncodingFailed
 import sollecitom.libs.swissknife.pulsar.utils.newClient
-import sollecitom.libs.swissknife.test.utils.execution.utils.test
+import kotlinx.coroutines.withTimeout
 import java.util.UUID
 import kotlin.random.Random
 import kotlin.time.Duration.Companion.seconds
@@ -50,7 +50,7 @@ class PulsarProducerTests {
     private val client = clientWithLimit("16MiB")
 
     @Test
-    fun `a produced message's ID names where it was written`() = test {
+    suspend fun `a produced message's ID names where it was written`() {
 
         val topic = newTopic()
         val producer = client.newMessageProducer(newName(), topic, Schema.string())
@@ -65,7 +65,7 @@ class PulsarProducerTests {
     }
 
     @Test
-    fun `a value of exactly the message size limit is published`() = test(timeout = 60.seconds) {
+    suspend fun `a value of exactly the message size limit is published`(): Unit = withTimeout(60.seconds) {
 
         val producer = client.newMessageProducer(newName(), newTopic(), Schema.bytes())
 
@@ -76,7 +76,7 @@ class PulsarProducerTests {
     }
 
     @Test
-    fun `a value one byte over the message size limit is refused as too large, not published`() = test(timeout = 60.seconds) {
+    suspend fun `a value one byte over the message size limit is refused as too large, not published`(): Unit = withTimeout(60.seconds) {
 
         val producer = client.newMessageProducer(newName(), newTopic(), Schema.bytes())
 
@@ -88,7 +88,7 @@ class PulsarProducerTests {
 
     // A client whose limit is above the broker's lets the value through its own check, and Pulsar refuses it against the broker's limit.
     @Test
-    fun `a value under the client's limit but over the broker's is refused as too large, not published`() = test(timeout = 60.seconds) {
+    suspend fun `a value under the client's limit but over the broker's is refused as too large, not published`(): Unit = withTimeout(60.seconds) {
 
         clientWithLimit("32MiB").use { generous ->
             val producer = generous.newMessageProducer(newName(), newTopic(), Schema.bytes())
@@ -101,7 +101,7 @@ class PulsarProducerTests {
     }
 
     @Test
-    fun `the limit applies before compression`() = test(timeout = 60.seconds) {
+    suspend fun `the limit applies before compression`(): Unit = withTimeout(60.seconds) {
 
         clientWithLimit("1MiB").use { small ->
             val producer = small.newMessageProducer(newName(), newTopic(), Schema.bytes()) { compressionPolicy(CompressionPolicy.of(CompressionType.ZLIB)) }
@@ -114,7 +114,7 @@ class PulsarProducerTests {
     }
 
     @Test
-    fun `a value the schema can't encode is refused as not encodable, as v5 passes the schema's failure on`() = test {
+    suspend fun `a value the schema can't encode is refused as not encodable, as v5 passes the schema's failure on`() {
 
         val producer = client.newMessageProducer(newName(), newTopic(), RefusingSchema)
 
@@ -126,7 +126,7 @@ class PulsarProducerTests {
 
     // Pulsar admits a send while the client's memory in use is within the limit, so one send in flight fills a small limit, and the next fails at once.
     @Test
-    fun `a full memory limit fails the send at once rather than blocking it`() = test(timeout = 30.seconds) {
+    suspend fun `a full memory limit fails the send at once rather than blocking it`(): Unit = withTimeout(30.seconds) {
 
         val limited = configuration.newClient(Environment.from(configuration.brokerUrl.name to pulsar.pulsarBrokerUrl)) { memoryLimit(MemorySize.ofBytes(1024)) }
         limited.use {
@@ -146,7 +146,7 @@ class PulsarProducerTests {
     }
 
     @Test
-    fun `producing after the producer stopped is refused as a closed producer, not published`() = test {
+    suspend fun `producing after the producer stopped is refused as a closed producer, not published`() {
 
         val producer = client.newMessageProducer(newName(), newTopic(), Schema.string())
         producer.produce(outboundMessage(key = "key", value = "first"))
@@ -158,7 +158,7 @@ class PulsarProducerTests {
     }
 
     @Test
-    fun `producing to a topic that doesn't exist is refused as a missing topic, not published`() = test {
+    suspend fun `producing to a topic that doesn't exist is refused as a missing topic, not published`() {
 
         val namespace = Topic.Namespace(tenant = newName(), name = newName())
         admin.createTenantAndNamespace(namespace.tenant.value, namespace.name.value, allowTopicCreation = false)

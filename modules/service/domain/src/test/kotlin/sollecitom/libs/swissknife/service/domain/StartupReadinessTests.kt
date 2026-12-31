@@ -20,7 +20,6 @@ import sollecitom.libs.swissknife.core.domain.text.Name
 import sollecitom.libs.swissknife.readiness.domain.ReadinessAware
 import sollecitom.libs.swissknife.readiness.domain.ReadinessCheckResult
 import sollecitom.libs.swissknife.test.utils.assertions.failedThrowing
-import sollecitom.libs.swissknife.test.utils.execution.utils.test
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.minutes
 
@@ -46,7 +45,7 @@ class StartupReadinessTests {
     }
 
     @Test
-    fun `checking startup readiness of a driven adapter that never answers`() = test {
+    suspend fun `checking startup readiness of a driven adapter that never answers`() {
 
         val environment = Environment.from(EnvironmentKey.startupReadinessTimeout.name to CONFIGURED_TIMEOUT.toString())
         val adapters = setOf(readinessAware { awaitCancellation() })
@@ -57,7 +56,7 @@ class StartupReadinessTests {
     }
 
     @Test
-    fun `attempting to check startup readiness with a timeout of zero`() = test {
+    suspend fun `attempting to check startup readiness with a timeout of zero`() {
 
         val environment = Environment.from(EnvironmentKey.startupReadinessTimeout.name to "0s")
         val adapters = setOf(readinessAware { ReadinessCheckResult.Passed })
@@ -68,7 +67,7 @@ class StartupReadinessTests {
     }
 
     @Test
-    fun `attempting to check startup readiness with an unbounded timeout`() = test {
+    suspend fun `attempting to check startup readiness with an unbounded timeout`() {
 
         val environment = Environment.from(EnvironmentKey.startupReadinessTimeout.name to UNBOUNDED)
         val adapters = setOf(readinessAware { ReadinessCheckResult.Passed })

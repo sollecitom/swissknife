@@ -20,7 +20,6 @@ import sollecitom.libs.swissknife.sql.postgres.access.getValue
 import sollecitom.libs.swissknife.sql.postgres.access.nullOf
 import sollecitom.libs.swissknife.sql.postgres.container.newPostgresContainer
 import sollecitom.libs.swissknife.test.utils.assertions.failedThrowing
-import sollecitom.libs.swissknife.test.utils.execution.utils.test
 
 @TestInstance(PER_CLASS)
 class SelectPageTests {
@@ -29,13 +28,14 @@ class SelectPageTests {
     private val client = postgres.newSqlClient(Name("select-page-tests"))
 
     @BeforeAll
-    fun createRows() = test {
+    suspend fun createRows() {
+
         client.update("CREATE TABLE items (pk BIGSERIAL PRIMARY KEY, label VARCHAR(20) NOT NULL, rating INT)")
         (1..5).forEach { index -> client.update("INSERT INTO items (label) VALUES (:label)", listOf("label" to "item-$index")) }
     }
 
     @Test
-    fun `pages through every row with continuation tokens`() = test {
+    suspend fun `pages through every row with continuation tokens`() {
 
         val first = selectItems(Pagination.Arguments(limit = 2))
         val second = selectItems(Pagination.Arguments(limit = 2, continuationToken = first.information.continuationToken))
@@ -47,7 +47,7 @@ class SelectPageTests {
     }
 
     @Test
-    fun `a typed null binds against a non-text column`() = test {
+    suspend fun `a typed null binds against a non-text column`() {
 
         val count = client.query("SELECT COUNT(*) AS n FROM items WHERE rating IS NOT DISTINCT FROM :rating", listOf("rating" to nullOf<Int>()), RowLimit.of(1)) { row -> row.getValue<Long>("n") }.single()
 
@@ -55,7 +55,7 @@ class SelectPageTests {
     }
 
     @Test
-    fun `a bare null is rejected`() = test {
+    suspend fun `a bare null is rejected`() {
 
         val result = suspendCatchingFailures { client.query("SELECT 1 FROM items WHERE rating = :rating", listOf("rating" to null), RowLimit.of(1)) { }.single() }
 

@@ -11,13 +11,12 @@ import kotlinx.coroutines.awaitCancellation
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.TestInstance
 import org.junit.jupiter.api.TestInstance.Lifecycle.PER_CLASS
-import sollecitom.libs.swissknife.test.utils.execution.utils.test
 
 @TestInstance(PER_CLASS)
 class DeferredExtensionsTests {
 
     @Test
-    fun `awaiting any cancels the rest when one fails`() = test {
+    suspend fun `awaiting any cancels the rest when one fails`() {
 
         val scope = CoroutineScope(SupervisorJob())
         val failing = scope.async<Int> { error("boom") }

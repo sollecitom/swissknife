@@ -10,6 +10,7 @@ import assertk.assertions.isNotNull
 import assertk.assertions.isSameInstanceAs
 import assertk.assertions.prop
 import assertk.assertions.isTrue
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -30,7 +31,6 @@ import org.junit.jupiter.api.TestInstance.Lifecycle.PER_CLASS
 import sollecitom.libs.swissknife.core.domain.text.Name
 import sollecitom.libs.swissknife.logger.core.LoggingLevel.WARN
 import sollecitom.libs.swissknife.logger.test.utils.withCapturedLogsOf
-import sollecitom.libs.swissknife.test.utils.execution.utils.test
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
@@ -40,7 +40,7 @@ import kotlin.time.Duration.Companion.seconds
 class ReadinessProbesTests {
 
     @Test
-    fun `probing a component from many callers at once`() = test {
+    suspend fun `probing a component from many callers at once`(): Unit = coroutineScope {
 
         val checks = AtomicInteger()
         val component = readinessAware("racing broker") {

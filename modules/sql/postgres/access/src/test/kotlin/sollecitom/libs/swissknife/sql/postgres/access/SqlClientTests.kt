@@ -20,7 +20,6 @@ import org.postgresql.util.PSQLException
 import sollecitom.libs.swissknife.core.domain.text.Name
 import sollecitom.libs.swissknife.sql.postgres.container.newPostgresContainer
 import sollecitom.libs.swissknife.test.utils.assertions.failedThrowing
-import sollecitom.libs.swissknife.test.utils.execution.utils.test
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicInteger
 
@@ -32,7 +31,7 @@ class SqlClientTests {
     private val names = AtomicInteger()
 
     @Test
-    fun `writing and reading rows, with named and positional parameters`() = test {
+    suspend fun `writing and reading rows, with named and positional parameters`() {
 
         val table = name("accounts")
         client.update("CREATE TABLE $table (id BIGINT PRIMARY KEY, holder TEXT NOT NULL)")
@@ -46,7 +45,7 @@ class SqlClientTests {
 
     // The scenarios R2dbcClientBehaviourTests pinned on the client this one replaces.
     @Test
-    fun `binding typed nulls into jsonb, uuid and timestamptz columns`() = test {
+    suspend fun `binding typed nulls into jsonb, uuid and timestamptz columns`() {
 
         val table = name("typed_nulls")
         client.update("CREATE TABLE $table (id INT PRIMARY KEY, document JSONB, reference UUID, happened_at TIMESTAMPTZ)")
@@ -59,7 +58,7 @@ class SqlClientTests {
     }
 
     @Test
-    fun `breaking a unique constraint`() = test {
+    suspend fun `breaking a unique constraint`() {
 
         val table = name("holders")
         client.update("CREATE TABLE $table (holder TEXT PRIMARY KEY)")
@@ -74,7 +73,7 @@ class SqlClientTests {
     }
 
     @Test
-    fun `reading values at the types asked for`() = test {
+    suspend fun `reading values at the types asked for`() {
 
         val values = client.query("SELECT 7::int4 AS small, '{\"a\": 1}'::jsonb AS document, TIMESTAMPTZ '2026-01-02T03:04:05Z' AS happened_at, NULL::text AS nothing", emptyList(), RowLimit.of(1)) { row ->
             listOf(row.getValue<Long>("small"), row.getValue<String>("document"), row.getValue<kotlin.time.Instant>("happened_at"), row.getValue<java.time.Instant>("happened_at"), row.getValueOrNull<String>("nothing"))
@@ -84,7 +83,7 @@ class SqlClientTests {
     }
 
     @Test
-    fun `writing JSON and instants, and reading them back`() = test {
+    suspend fun `writing JSON and instants, and reading them back`() {
 
         val instant = kotlin.time.Instant.parse("2026-05-06T07:08:09.123456Z")
 
@@ -94,7 +93,7 @@ class SqlClientTests {
     }
 
     @Test
-    fun `attempting to read a whole number at a width it doesn't fit`() = test {
+    suspend fun `attempting to read a whole number at a width it doesn't fit`() {
 
         val attempt = suspendCatchingFailures { client.query("SELECT 3000000000::int8 AS big", emptyList(), RowLimit.of(1)) { it.getValue<Int>("big") }.single() }
 
@@ -102,7 +101,7 @@ class SqlClientTests {
     }
 
     @Test
-    fun `reading a row after its parser returned`() = test {
+    suspend fun `reading a row after its parser returned`() {
 
         val row = client.query("SELECT 1 AS one", emptyList(), RowLimit.of(1)) { it }.single()
 
@@ -113,7 +112,7 @@ class SqlClientTests {
 
     // The server stops after one row past the cap, so the sequence shows how many rows it produced.
     @Test
-    fun `reading at most one row past the cap`() = test {
+    suspend fun `reading at most one row past the cap`() {
 
         val sequence = name("rows_read")
         client.update("CREATE SEQUENCE $sequence")
@@ -126,7 +125,7 @@ class SqlClientTests {
     }
 
     @Test
-    fun `writing more rows than the cap reads`() = test {
+    suspend fun `writing more rows than the cap reads`() {
 
         val table = name("capped")
         client.update("CREATE TABLE $table (n INT)")
@@ -139,7 +138,7 @@ class SqlClientTests {
     }
 
     @Test
-    fun `calling a closed client`() = test {
+    suspend fun `calling a closed client`() {
 
         val closed = postgres.newSqlClient(Name("closed-client")).apply { close() }
 
@@ -153,7 +152,7 @@ class SqlClientTests {
 
     // As the R2DBC client did: the server's row count, the rows a statement returned, or else the rows it changed, summed across statements.
     @Test
-    fun `counting what statements returned or changed`() = test {
+    suspend fun `counting what statements returned or changed`() {
 
         val table = name("counted")
         client.update("CREATE TABLE $table (n INT)")
@@ -170,7 +169,7 @@ class SqlClientTests {
     }
 
     @Test
-    fun `reading a column that's null`() = test {
+    suspend fun `reading a column that's null`() {
 
         val value = client.query("SELECT NULL::int8 AS nothing", emptyList(), RowLimit.of(1)) { it.getValueOrNull<Long>("nothing") }.single()
 

@@ -25,7 +25,7 @@ import sollecitom.libs.swissknife.pulsar.test.utils.client
 import sollecitom.libs.swissknife.pulsar.test.utils.ensureTopicExists
 import sollecitom.libs.swissknife.pulsar.test.utils.newPulsarContainer
 import sollecitom.libs.swissknife.pulsar.utils.newClient
-import sollecitom.libs.swissknife.test.utils.execution.utils.test
+import kotlinx.coroutines.withTimeout
 import kotlin.time.Duration.Companion.seconds
 
 /* The messaging specification every adapter runs, on scalable topics, through the ordered consumer. */
@@ -52,7 +52,7 @@ class PulsarMessagingTests : MessagingTestSpecification, Generators by Generator
     }
 
     @Test
-    fun `stopping a consumer or producer that never started does not connect`() = test(timeout = 10.seconds) {
+    suspend fun `stopping a consumer or producer that never started does not connect`(): Unit = withTimeout(10.seconds) {
 
         val configuration = PulsarClientConfiguration(root = "pulsar")
         val unreachable = configuration.newClient(Environment.from(configuration.brokerUrl.name to "pulsar://localhost:1"))

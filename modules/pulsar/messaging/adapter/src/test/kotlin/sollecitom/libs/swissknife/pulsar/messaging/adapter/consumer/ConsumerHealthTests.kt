@@ -20,7 +20,6 @@ import sollecitom.libs.swissknife.core.domain.text.Name
 import sollecitom.libs.swissknife.messaging.domain.topic.Topic
 import sollecitom.libs.swissknife.pulsar.messaging.adapter.protocol.ids.PulsarMessageId
 import sollecitom.libs.swissknife.readiness.domain.ReadinessCheckResult
-import sollecitom.libs.swissknife.test.utils.execution.utils.test
 import kotlin.time.Duration.Companion.hours
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.minutes
@@ -34,7 +33,7 @@ class ConsumerHealthTests {
     private val topic = Topic.scalable(Name("orders"))
 
     @Test
-    fun `the readiness wait ends once every topic's first subscribe attempt has an outcome`() = test {
+    suspend fun `the readiness wait ends once every topic's first subscribe attempt has an outcome`() {
 
         val other = Topic.scalable(Name("payments"))
         val health = ConsumerHealth(consumerName = CONSUMER, handOverLimit = 2.minutes, topics = setOf(topic, other))
@@ -49,7 +48,7 @@ class ConsumerHealthTests {
     }
 
     @Test
-    fun `the readiness wait ends when the consumer stops before any subscribe attempt has an outcome`() = test {
+    suspend fun `the readiness wait ends when the consumer stops before any subscribe attempt has an outcome`() {
 
         val health = ConsumerHealth(consumerName = CONSUMER, handOverLimit = 2.minutes, topics = setOf(topic))
 

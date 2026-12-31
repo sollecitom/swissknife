@@ -45,7 +45,6 @@ import org.junit.jupiter.api.TestInstance.Lifecycle.PER_CLASS
 import sollecitom.libs.swissknife.core.domain.text.Name
 import sollecitom.libs.swissknife.sql.postgres.container.newPostgresContainer
 import sollecitom.libs.swissknife.test.utils.assertions.failedThrowing
-import sollecitom.libs.swissknife.test.utils.execution.utils.test
 import sollecitom.libs.swissknife.test.utils.network.LoopbackRelay
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.random.Random
@@ -62,7 +61,7 @@ class SqlCancellationTests {
     private val names = AtomicInteger()
 
     @Test
-    fun `cancelling a bounded read while its parser holds the rows`() = test {
+    suspend fun `cancelling a bounded read while its parser holds the rows`() {
 
         val name = clientName()
         postgres.newSqlClient(name).use { client ->
@@ -75,7 +74,7 @@ class SqlCancellationTests {
     }
 
     @Test
-    fun `cancelling a stream while its collector is slow`() = test {
+    suspend fun `cancelling a stream while its collector is slow`() {
 
         val name = clientName()
         postgres.newSqlClient(name, settings = SqlClientSettings(fetchSize = 10)).use { client ->
@@ -87,7 +86,7 @@ class SqlCancellationTests {
     }
 
     @Test
-    fun `cancelling thousands of calls after random delays`() = test(timeout = 120.seconds) {
+    suspend fun `cancelling thousands of calls after random delays`(): Unit = withTimeout(120.seconds) {
 
         val name = clientName()
         val random = Random(42)
@@ -117,7 +116,7 @@ class SqlCancellationTests {
 
     @ParameterizedTest
     @EnumSource(Caller::class)
-    fun `cancelling callers waiting for a pool whose connections are all held`(caller: Caller) = test(timeout = 60.seconds) {
+    suspend fun `cancelling callers waiting for a pool whose connections are all held`(caller: Caller): Unit = withTimeout(60.seconds) {
 
         postgres.newSqlClient(clientName(), settings = SqlClientSettings(poolMaximumSize = PoolMaximumSize.Configured(2), poolInitialSize = PoolInitialSize.Configured(0))).use { client ->
             val releaseFirst = CompletableDeferred<Unit>()
@@ -152,7 +151,7 @@ class SqlCancellationTests {
     }
 
     @Test
-    fun `cancelling one of two calls queued on the same transaction`() = test {
+    suspend fun `cancelling one of two calls queued on the same transaction`(): Unit = coroutineScope {
 
         val name = clientName()
         postgres.newSqlClient(name).use { client ->
@@ -170,7 +169,7 @@ class SqlCancellationTests {
     }
 
     @Test
-    fun `cancelling a call whose statement finished, inside a transaction, which then commits`() = test {
+    suspend fun `cancelling a call whose statement finished, inside a transaction, which then commits`() {
 
         val table = table()
         postgres.newSqlClient(clientName()).use { client ->
@@ -184,7 +183,7 @@ class SqlCancellationTests {
     }
 
     @Test
-    fun `cancelling a statement that the server aborts the transaction for`() = test {
+    suspend fun `cancelling a statement that the server aborts the transaction for`() {
 
         val table = table()
         postgres.newSqlClient(clientName()).use { client ->
@@ -202,7 +201,7 @@ class SqlCancellationTests {
     }
 
     @Test
-    fun `cancelling long statements in a bounded read, a stream, an update and a batch`() = test(timeout = 60.seconds) {
+    suspend fun `cancelling long statements in a bounded read, a stream, an update and a batch`(): Unit = withTimeout(60.seconds) {
 
         val name = clientName()
         postgres.newSqlClient(name).use { client ->
@@ -224,7 +223,7 @@ class SqlCancellationTests {
 
     // A fetch after the first runs without the driver marking its statement running, so the statement's own cancel would never reach it: it's cancelled through the session.
     @Test
-    fun `cancelling a stream while a later fetch waits on the server`() = test(timeout = 30.seconds) {
+    suspend fun `cancelling a stream while a later fetch waits on the server`(): Unit = withTimeout(30.seconds) {
 
         val name = clientName()
         postgres.newSqlClient(name, settings = SqlClientSettings(fetchSize = 2)).use { client ->
@@ -240,7 +239,7 @@ class SqlCancellationTests {
 
     // A caller cancelled before its step's task starts runs nothing: its statement never reaches the server, and the transaction it was in commits.
     @Test
-    fun `cancelling a call in a transaction before its task starts`() = test(timeout = 30.seconds) {
+    suspend fun `cancelling a call in a transaction before its task starts`(): Unit = withTimeout(30.seconds) {
 
         val table = table()
         val tasks = HoldableExecutor()
@@ -264,7 +263,7 @@ class SqlCancellationTests {
 
     // The cancel is a blocking call to the server, so it runs on the client's threads, never the caller's: the driver opens the cancel's socket on whichever thread cancels.
     @Test
-    fun `cancelling a call runs the cancel on the client's threads`() = test(timeout = 30.seconds) {
+    suspend fun `cancelling a call runs the cancel on the client's threads`(): Unit = withTimeout(30.seconds) {
 
         val clientThreads = Executors.newThreadPerTaskExecutor(Thread.ofVirtual().name(CLIENT_THREAD, 0).factory())
         val options = postgres.connectionOptions().let { it.copy(schemeLessURI = URI("${it.schemeLessURI}?socketFactory=${RecordingSocketFactory::class.java.name}")) }
@@ -281,7 +280,7 @@ class SqlCancellationTests {
 
     // A caller cancelled just as its scope's connection is handed over takes it from the hand-over and returns it to the pool: its resumption waits on a held dispatcher while the task hands the connection over.
     @Test
-    fun `cancelling a caller just as its scope's connection is handed over`() = test(timeout = 30.seconds) {
+    suspend fun `cancelling a caller just as its scope's connection is handed over`(): Unit = withTimeout(30.seconds) {
 
         val name = clientName()
         val clientTasks = HoldableExecutor()
@@ -306,7 +305,7 @@ class SqlCancellationTests {
     // A call whose task the dispatcher refuses fails, saying so, rather than waiting for a task that never runs or looking like the caller's own cancellation: a one-hop call, a scope's acquisition, and a step on a held connection.
     @ParameterizedTest
     @EnumSource(RefusedTask::class)
-    fun `calling through a dispatcher that refuses the call's task`(refused: RefusedTask) = test(timeout = 30.seconds) {
+    suspend fun `calling through a dispatcher that refuses the call's task`(refused: RefusedTask): Unit = withTimeout(30.seconds) {
 
         val tasks = RefusableExecutor()
         // A pool of one, so holding one connection afterwards shows the refused call kept none.
@@ -325,7 +324,7 @@ class SqlCancellationTests {
     // A parser's own cancellation fails its call, saying it came from the call's code: the caller's coroutine would swallow a cancellation, and the dispatcher ran the call.
     @ParameterizedTest
     @ValueSource(booleans = [false, true])
-    fun `reading with a parser that throws a cancellation`(insideATransaction: Boolean) = test {
+    suspend fun `reading with a parser that throws a cancellation`(insideATransaction: Boolean) {
 
         postgres.newSqlClient(clientName()).use { client ->
             val read: suspend SqlOperations.() -> List<Unit> = { query("SELECT 1", emptyList(), RowLimit.of(1)) { throw CancellationException(PARSERS_OWN) }.toList() }
@@ -340,7 +339,7 @@ class SqlCancellationTests {
 
     // A call's last steps run to their end even once the client's executor has shut down, on kotlinx's fallback threads: a commit still commits.
     @Test
-    fun `committing after the client's executor shut down`() = test(timeout = 30.seconds) {
+    suspend fun `committing after the client's executor shut down`(): Unit = withTimeout(30.seconds) {
 
         val table = table()
         val executor = Executors.newVirtualThreadPerTaskExecutor()
@@ -359,7 +358,7 @@ class SqlCancellationTests {
 
     // A rollback still rolls back, so no session is left idle in its transaction, holding what it wrote.
     @Test
-    fun `rolling back after the client's executor shut down`() = test(timeout = 30.seconds) {
+    suspend fun `rolling back after the client's executor shut down`(): Unit = withTimeout(30.seconds) {
 
         val table = table()
         val name = clientName()
@@ -381,7 +380,7 @@ class SqlCancellationTests {
 
     // Releasing a scope's connection, and closing a stream's cursor, still happen, rather than failing as a cancellation.
     @Test
-    fun `ending a scope and a stream after the client's executor shut down`() = test(timeout = 30.seconds) {
+    suspend fun `ending a scope and a stream after the client's executor shut down`(): Unit = withTimeout(30.seconds) {
 
         val name = clientName()
         val executor = Executors.newVirtualThreadPerTaskExecutor()
@@ -399,7 +398,7 @@ class SqlCancellationTests {
 
     // A caller cancelled once the executor has shut down still cancels its statement and waits for it, rather than leaving it running.
     @Test
-    fun `cancelling a statement after the client's executor shut down`() = test(timeout = 30.seconds) {
+    suspend fun `cancelling a statement after the client's executor shut down`(): Unit = withTimeout(30.seconds) {
 
         val name = clientName()
         val executor = Executors.newVirtualThreadPerTaskExecutor()
@@ -417,7 +416,7 @@ class SqlCancellationTests {
 
     // The warm-up starts atomically, so with the executor shut down it still puts the minimum idle back, and the pool doesn't go on opening connections for nobody.
     @Test
-    fun `warming the pool after the client's executor shut down`() = test(timeout = 30.seconds) {
+    suspend fun `warming the pool after the client's executor shut down`(): Unit = withTimeout(30.seconds) {
 
         val name = clientName()
         val executor = Executors.newVirtualThreadPerTaskExecutor()
@@ -462,7 +461,7 @@ class SqlCancellationTests {
 
     // The commit is never cancelled midway, so a caller cancelled during it still commits.
     @Test
-    fun `cancelling a caller while its commit is slow`() = test(timeout = 30.seconds) {
+    suspend fun `cancelling a caller while its commit is slow`(): Unit = withTimeout(30.seconds) {
 
         val table = table()
         val name = clientName()
@@ -486,7 +485,7 @@ class SqlCancellationTests {
 
     // Interrupting a pool's check of an idle connection closes a healthy socket; the client never interrupts it, so the connection stays open.
     @Test
-    fun `cancelling a caller while the pool checks the idle connection it's about to lend`() = test(timeout = 30.seconds) {
+    suspend fun `cancelling a caller while the pool checks the idle connection it's about to lend`(): Unit = withTimeout(30.seconds) {
 
         val name = clientName()
         postgres.relay().use { relay ->

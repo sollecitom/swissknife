@@ -18,7 +18,7 @@ import sollecitom.libs.swissknife.pulsar.domain.PulsarClientConfiguration
 import sollecitom.libs.swissknife.pulsar.test.utils.BlackHoleEndpoint
 import sollecitom.libs.swissknife.pulsar.test.utils.ProxiedPulsar
 import sollecitom.libs.swissknife.pulsar.test.utils.admin
-import sollecitom.libs.swissknife.test.utils.execution.utils.test
+import kotlinx.coroutines.withTimeout
 import java.util.UUID
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.TimeSource
@@ -30,7 +30,7 @@ class PulsarClientTimeoutTests {
     private val configuration = PulsarClientConfiguration(root = "pulsar")
 
     @Test
-    fun `the connection timeout bounds the TCP connect`() = test(timeout = 60.seconds) {
+    suspend fun `the connection timeout bounds the TCP connect`(): Unit = withTimeout(60.seconds) {
 
         BlackHoleEndpoint.open().use { endpoint ->
             val environment = Environment.from(configuration.brokerUrl.name to "pulsar://${endpoint.host}:${endpoint.port}", configuration.connectionTimeout.name to "1s", configuration.operationTimeout.name to "6s")
@@ -47,7 +47,7 @@ class PulsarClientTimeoutTests {
     }
 
     @Test
-    fun `the operation timeout bounds a request once connected`() = test(timeout = 120.seconds) {
+    suspend fun `the operation timeout bounds a request once connected`(): Unit = withTimeout(120.seconds) {
 
         ProxiedPulsar.start().use { proxied ->
             val environment = Environment.from(configuration.brokerUrl.name to proxied.brokerUrl, configuration.operationTimeout.name to "3s")

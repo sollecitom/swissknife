@@ -5,7 +5,7 @@ import assertk.assertions.containsExactly
 import assertk.assertions.isEqualTo
 import sollecitom.libs.swissknife.nats.client.toMultiMap
 import sollecitom.libs.swissknife.test.utils.assertions.containsSameMultipleEntriesAs
-import sollecitom.libs.swissknife.test.utils.execution.utils.test
+import kotlinx.coroutines.withTimeout
 import io.nats.client.impl.Headers
 import io.nats.client.impl.NatsMessage
 import kotlinx.coroutines.CoroutineStart.UNDISPATCHED
@@ -34,7 +34,7 @@ class NatsContainerExampleTests {
     fun afterAll() = nats.stop()
 
     @Test
-    fun `consuming and publishing messages`() = test(timeout = timeout) {
+    suspend fun `consuming and publishing messages`(): Unit = withTimeout(timeout) {
 
         val subject = "a-subject"
         val publisher = nats.newPublisher()
@@ -60,7 +60,7 @@ class NatsContainerExampleTests {
     }
 
     @Test
-    fun `collecting messages more than once delivers each message once`() = test(timeout = timeout) {
+    suspend fun `collecting messages more than once delivers each message once`(): Unit = withTimeout(timeout) {
 
         val subject = "another-subject"
         val publisher = nats.newPublisher()

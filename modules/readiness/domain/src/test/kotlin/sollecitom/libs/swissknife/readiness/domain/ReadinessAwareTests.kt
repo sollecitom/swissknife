@@ -13,7 +13,6 @@ import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.TestInstance
 import org.junit.jupiter.api.TestInstance.Lifecycle.PER_CLASS
 import sollecitom.libs.swissknife.core.domain.text.Name
-import sollecitom.libs.swissknife.test.utils.execution.utils.test
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.measureTimedValue
@@ -23,7 +22,7 @@ import kotlin.time.measureTimedValue
 class ReadinessAwareTests {
 
     @Test
-    fun `checking the readiness of components that are all ready`() = test {
+    suspend fun `checking the readiness of components that are all ready`() {
 
         val components = setOf(readinessAware("database") { ReadinessCheckResult.Passed }, readinessAware("broker") { ReadinessCheckResult.Passed })
 
@@ -33,7 +32,7 @@ class ReadinessAwareTests {
     }
 
     @Test
-    fun `checking the readiness of components one of which isn't ready while another never answers`() = test {
+    suspend fun `checking the readiness of components one of which isn't ready while another never answers`() {
 
         val failure = ReadinessCheckResult.Failed("unreachable")
         val components = setOf(readinessAware("database") { awaitCancellation() }, readinessAware("broker") { failure })
@@ -44,7 +43,7 @@ class ReadinessAwareTests {
     }
 
     @Test
-    fun `checking the readiness of components each of which waits for the other to be checked`() = test {
+    suspend fun `checking the readiness of components each of which waits for the other to be checked`() {
 
         val databaseChecked = CompletableDeferred<Unit>()
         val brokerChecked = CompletableDeferred<Unit>()
@@ -65,7 +64,7 @@ class ReadinessAwareTests {
     }
 
     @Test
-    fun `checking the readiness of a component that doesn't answer in time`() = test {
+    suspend fun `checking the readiness of a component that doesn't answer in time`() {
 
         val component = readinessAware("broker") { awaitCancellation() }
 
@@ -75,7 +74,7 @@ class ReadinessAwareTests {
     }
 
     @Test
-    fun `checking the readiness of a component whose check throws`() = test {
+    suspend fun `checking the readiness of a component whose check throws`() {
 
         val component = readinessAware("broker") { throw IllegalStateException("broken client") }
 
@@ -85,7 +84,7 @@ class ReadinessAwareTests {
     }
 
     @Test
-    fun `checking the readiness of a component whose check blocks its thread`() = test {
+    suspend fun `checking the readiness of a component whose check blocks its thread`() {
 
         val component = readinessAware("broker") {
             Thread.sleep(BLOCKING.inWholeMilliseconds)
@@ -99,7 +98,7 @@ class ReadinessAwareTests {
     }
 
     @Test
-    fun `checking the readiness of components one of which throws`() = test {
+    suspend fun `checking the readiness of components one of which throws`() {
 
         val components = setOf(readinessAware("database") { ReadinessCheckResult.Passed }, readinessAware("broker") { throw IllegalStateException("broken client") })
 

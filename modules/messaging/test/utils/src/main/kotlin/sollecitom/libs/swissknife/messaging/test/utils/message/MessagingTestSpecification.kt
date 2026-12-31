@@ -12,7 +12,7 @@ import sollecitom.libs.swissknife.messaging.domain.message.consumer.MessageConsu
 import sollecitom.libs.swissknife.messaging.domain.message.consumer.messages
 import sollecitom.libs.swissknife.messaging.domain.message.producer.MessageProducer
 import sollecitom.libs.swissknife.messaging.domain.topic.Topic
-import sollecitom.libs.swissknife.test.utils.execution.utils.test
+import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.flow.take
 import kotlinx.coroutines.flow.toList
 import org.junit.jupiter.api.Test
@@ -27,7 +27,7 @@ interface MessagingTestSpecification : Generators {
     val timeout: Duration get() = 30.seconds
 
     @Test
-    fun `sending and receiving multiple messages using the messaging API wrapper types`() = test(timeout = timeout) {
+    suspend fun `sending and receiving multiple messages using the messaging API wrapper types`(): Unit = withTimeout(timeout) {
 
         val topic = newTopic()
         val consumer = newMessageConsumer(topic)

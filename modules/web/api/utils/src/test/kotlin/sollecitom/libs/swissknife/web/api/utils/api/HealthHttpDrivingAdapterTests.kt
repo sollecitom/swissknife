@@ -14,6 +14,7 @@ import assertk.assertions.isTrue
 import assertk.assertions.prop
 import io.micrometer.prometheusmetrics.PrometheusConfig
 import io.micrometer.prometheusmetrics.PrometheusMeterRegistry
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -35,7 +36,6 @@ import sollecitom.libs.swissknife.core.domain.text.Name
 import sollecitom.libs.swissknife.readiness.domain.ReadinessAware
 import sollecitom.libs.swissknife.readiness.domain.ReadinessCheckResult
 import sollecitom.libs.swissknife.test.utils.assertions.failedThrowing
-import sollecitom.libs.swissknife.test.utils.execution.utils.test
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.time.Duration
@@ -78,7 +78,7 @@ class HealthHttpDrivingAdapterTests {
     }
 
     @Test
-    fun `asking for readiness when several checks don't answer`() = test {
+    suspend fun `asking for readiness when several checks don't answer`() {
 
         val environment = Environment.from(EnvironmentKey.healthPort.name to RANDOM_PORT, EnvironmentKey.healthReadinessTimeout.name to READINESS_TIMEOUT.toString())
         val checks = (1..UNANSWERING_CHECKS).map { index -> readinessAware(Name("dependency $index")) { awaitCancellation() } }.toSet()
@@ -96,7 +96,7 @@ class HealthHttpDrivingAdapterTests {
     }
 
     @Test
-    fun `asking for readiness again and again while a check is blocked`() = test {
+    suspend fun `asking for readiness again and again while a check is blocked`() {
 
         val invocations = AtomicInteger()
         val unblock = CountDownLatch(1)
@@ -121,7 +121,7 @@ class HealthHttpDrivingAdapterTests {
     }
 
     @Test
-    fun `stopping while a readiness request waits on a check`() = test {
+    suspend fun `stopping while a readiness request waits on a check`(): Unit = coroutineScope {
 
         val started = CompletableDeferred<Unit>()
         val cancelled = CompletableDeferred<Unit>()
@@ -146,7 +146,7 @@ class HealthHttpDrivingAdapterTests {
     }
 
     @Test
-    fun `a fatal failure a readiness check's future carries halts, though http4k's health endpoint catches every exception`() = test {
+    suspend fun `a fatal failure a readiness check's future carries halts, though http4k's health endpoint catches every exception`() {
 
         val halter = RecordingProcessHalter()
         val broken = readinessAware(Name("broken dependency")) { throw CompletionException(NoClassDefFoundError("missing")) }

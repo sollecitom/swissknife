@@ -24,7 +24,6 @@ import sollecitom.libs.swissknife.messaging.test.utils.message.outboundMessage
 import sollecitom.libs.swissknife.pulsar.domain.PulsarClientConfiguration
 import sollecitom.libs.swissknife.pulsar.utils.newClient
 import sollecitom.libs.swissknife.test.utils.assertions.failedThrowing
-import sollecitom.libs.swissknife.test.utils.execution.utils.test
 
 @TestInstance(PER_CLASS)
 class PulsarProducerWithoutBrokerTests {
@@ -34,7 +33,7 @@ class PulsarProducerWithoutBrokerTests {
     private val unreachable = configuration.newClient(Environment.from(configuration.brokerUrl.name to "pulsar://localhost:1", configuration.connectionTimeout.name to "1s", configuration.operationTimeout.name to "2s"))
 
     @Test
-    fun `a producer that can't reach the broker fails as unavailable and not published, as creating the producer`() = test {
+    suspend fun `a producer that can't reach the broker fails as unavailable and not published, as creating the producer`() {
 
         val producer = unreachable.newMessageProducer(Name("producer"), Topic.scalable(Name("orders")), Schema.string())
 
@@ -48,7 +47,7 @@ class PulsarProducerWithoutBrokerTests {
 
     @OptIn(KeepsUnrecognisedTopicKinds::class)
     @Test
-    fun `a producer of a topic kind this client can't address is refused before contacting the broker`() = test {
+    suspend fun `a producer of a topic kind this client can't address is refused before contacting the broker`() {
 
         val unrecognised = Topic.parse("future://tenant/namespace/orders", unrecognisedKinds = Topic.UnrecognisedKinds.Keep)
         val producer = unreachable.newMessageProducer(Name("producer"), unrecognised, Schema.string())

@@ -18,7 +18,6 @@ import sollecitom.libs.swissknife.pulsar.test.utils.newPulsarContainer
 import sollecitom.libs.swissknife.readiness.domain.ClientAndCheck
 import sollecitom.libs.swissknife.readiness.domain.ReadinessCheckResult
 import sollecitom.libs.swissknife.readiness.domain.checkReadiness
-import sollecitom.libs.swissknife.test.utils.execution.utils.test
 import kotlin.time.Duration.Companion.seconds
 
 @TestInstance(PER_CLASS)
@@ -28,7 +27,7 @@ class PulsarClientAndCheckTests : LifecycleManager by LifecycleManager.standard 
     private val configuration = PulsarClientConfiguration(root = "pulsar")
 
     @Test
-    fun `creating a client from an environment pointing at a running broker`() = test {
+    suspend fun `creating a client from an environment pointing at a running broker`() {
 
         val environment = Environment.from(mapOf(configuration.brokerUrl to pulsar.pulsarBrokerUrl))
 
@@ -38,7 +37,7 @@ class PulsarClientAndCheckTests : LifecycleManager by LifecycleManager.standard 
     }
 
     @Test
-    fun `creating a client customised in code`() = test {
+    suspend fun `creating a client customised in code`() {
 
         val environment = Environment.from(mapOf(configuration.brokerUrl to UNREACHABLE_BROKER_URL))
 
@@ -48,7 +47,7 @@ class PulsarClientAndCheckTests : LifecycleManager by LifecycleManager.standard 
     }
 
     @Test
-    fun `pairing a client with its readiness check`() = test {
+    suspend fun `pairing a client with its readiness check`() {
 
         val client = configuration.newClient(Environment.from(mapOf(configuration.brokerUrl to pulsar.pulsarBrokerUrl)))
 
@@ -59,7 +58,7 @@ class PulsarClientAndCheckTests : LifecycleManager by LifecycleManager.standard 
     }
 
     @Test
-    fun `a client that can't reach its broker isn't ready once its operation timeout is up`() = test {
+    suspend fun `a client that can't reach its broker isn't ready once its operation timeout is up`() {
 
         val environment = Environment.from(configuration.brokerUrl.name to UNREACHABLE_BROKER_URL, configuration.operationTimeout.name to OPERATION_TIMEOUT.toString())
         val client = configuration.newClient(environment).withReadinessCheck()
@@ -71,7 +70,7 @@ class PulsarClientAndCheckTests : LifecycleManager by LifecycleManager.standard 
     }
 
     @Test
-    fun `a closed client isn't ready, without waiting for the readiness timeout`() = test {
+    suspend fun `a closed client isn't ready, without waiting for the readiness timeout`() {
 
         val client = configuration.newClient(Environment.from(mapOf(configuration.brokerUrl to pulsar.pulsarBrokerUrl))).apply { close() }
 

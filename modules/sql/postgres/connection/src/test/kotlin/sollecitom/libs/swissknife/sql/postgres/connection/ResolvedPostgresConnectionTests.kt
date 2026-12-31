@@ -28,7 +28,6 @@ import sollecitom.libs.swissknife.sql.postgres.container.PORT
 import sollecitom.libs.swissknife.sql.postgres.container.PostgresDockerContainer
 import sollecitom.libs.swissknife.sql.postgres.container.newPostgresContainer
 import sollecitom.libs.swissknife.test.utils.assertions.failedThrowing
-import sollecitom.libs.swissknife.test.utils.execution.utils.test
 import sollecitom.libs.swissknife.test.utils.network.LoopbackRelay
 import sollecitom.libs.swissknife.test.utils.network.SilentServer
 import java.net.InetAddress
@@ -254,7 +253,7 @@ class ResolvedPostgresConnectionTests {
         }
 
         @Test
-        fun `connecting to a server that trickles its answers`() = test(timeout = 30.seconds) {
+        suspend fun `connecting to a server that trickles its answers`(): Unit = withTimeout(30.seconds) {
 
             postgres.relay().use { relay ->
                 relay.answering = LoopbackRelay.Pace.Trickling(interval = 200.milliseconds)

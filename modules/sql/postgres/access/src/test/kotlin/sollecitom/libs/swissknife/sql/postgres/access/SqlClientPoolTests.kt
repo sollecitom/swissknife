@@ -46,7 +46,7 @@ import sollecitom.libs.swissknife.readiness.domain.ReadinessCheckResult
 import sollecitom.libs.swissknife.readiness.domain.checkReadiness
 import sollecitom.libs.swissknife.sql.postgres.container.newPostgresContainer
 import sollecitom.libs.swissknife.test.utils.assertions.failedThrowing
-import sollecitom.libs.swissknife.test.utils.execution.utils.test
+import kotlinx.coroutines.withTimeout
 import sollecitom.libs.swissknife.test.utils.network.LoopbackRelay
 import java.net.URI
 import java.util.concurrent.atomic.AtomicInteger
@@ -64,7 +64,7 @@ class SqlClientPoolTests : LifecycleManager by LifecycleManager.standard {
     private val names = AtomicInteger()
 
     @Test
-    fun `creating a client from an environment pointing at a running database`() = test {
+    suspend fun `creating a client from an environment pointing at a running database`() {
 
         val readiness = configuration.newClient(environment(postgres.connectionOptions().schemeLessURI), clientName()).withReadinessCheck().checkReadinessAndShutdown()
 
@@ -72,7 +72,7 @@ class SqlClientPoolTests : LifecycleManager by LifecycleManager.standard {
     }
 
     @Test
-    fun `pairing a client with its readiness check`() = test {
+    suspend fun `pairing a client with its readiness check`() {
 
         val client = configuration.newClient(environment(postgres.connectionOptions().schemeLessURI), clientName())
 
@@ -84,7 +84,7 @@ class SqlClientPoolTests : LifecycleManager by LifecycleManager.standard {
 
     @ParameterizedTest
     @ValueSource(strings = [MISSING_DATABASE_URL, UNREACHABLE_DATABASE_URL])
-    fun `a client of a database that doesn't exist or can't be reached isn't ready`(url: String) = test {
+    suspend fun `a client of a database that doesn't exist or can't be reached isn't ready`(url: String) {
 
         val readiness = configuration.newClient(environment(URI(url.replace("{host}", postgres.host).replace("{port}", postgres.getMappedPort(5432).toString()))), clientName()).withReadinessCheck().checkReadinessAndShutdown()
 
@@ -92,7 +92,7 @@ class SqlClientPoolTests : LifecycleManager by LifecycleManager.standard {
     }
 
     @Test
-    fun `a closed client isn't ready`() = test {
+    suspend fun `a closed client isn't ready`() {
 
         val client = configuration.newClient(environment(postgres.connectionOptions().schemeLessURI), clientName())
         stopAll { client.shutdown() }
@@ -103,7 +103,7 @@ class SqlClientPoolTests : LifecycleManager by LifecycleManager.standard {
     }
 
     @Test
-    fun `checking the readiness of a client whose pool has no free connection`() = test {
+    suspend fun `checking the readiness of a client whose pool has no free connection`() {
 
         val client = postgres.newSqlClient(clientName(), settings = SqlClientSettings(poolMaximumSize = PoolMaximumSize.Configured(1), poolInitialSize = PoolInitialSize.Configured(0))).withReadinessCheck()
         holdingTheOnlyConnection(client.value) {
@@ -115,7 +115,7 @@ class SqlClientPoolTests : LifecycleManager by LifecycleManager.standard {
     }
 
     @Test
-    fun `cancelling a readiness check`() = test {
+    suspend fun `cancelling a readiness check`(): Unit = coroutineScope {
 
         val client = postgres.newSqlClient(clientName(), settings = SqlClientSettings(poolMaximumSize = PoolMaximumSize.Configured(1), poolInitialSize = PoolInitialSize.Configured(0)))
         holdingTheOnlyConnection(client) {
@@ -133,7 +133,7 @@ class SqlClientPoolTests : LifecycleManager by LifecycleManager.standard {
     // The configured timeout, never twice it, and under the pool's floor too; the failure names the pool's state.
     @ParameterizedTest
     @ValueSource(ints = [100, 500])
-    fun `waiting for a connection from a pool whose connections are all held`(acquireTimeoutMillis: Int) = test {
+    suspend fun `waiting for a connection from a pool whose connections are all held`(acquireTimeoutMillis: Int) {
 
         val acquireTimeout = acquireTimeoutMillis.milliseconds
         val client = postgres.newSqlClient(clientName(), settings = SqlClientSettings(poolMaximumSize = PoolMaximumSize.Configured(1), poolInitialSize = PoolInitialSize.Configured(0), poolAcquireTimeout = acquireTimeout))
@@ -149,7 +149,7 @@ class SqlClientPoolTests : LifecycleManager by LifecycleManager.standard {
 
     // A login slower than a caller's acquire timeout fails that caller, and carries on to serve the pool.
     @Test
-    fun `waiting for a first connection that opens slower than the acquire timeout`() = test(timeout = 30.seconds) {
+    suspend fun `waiting for a first connection that opens slower than the acquire timeout`(): Unit = withTimeout(30.seconds) {
 
         postgres.relay().use { relay ->
             relay.answering = LoopbackRelay.Pace.FirstBytesAfter(1500.milliseconds)
@@ -172,7 +172,7 @@ class SqlClientPoolTests : LifecycleManager by LifecycleManager.standard {
 
     // Today's rule: the first acquisition warms the pool to its initial size; once idle connections are evicted, the next one warms it again.
     @Test
-    fun `warming the pool at first use, and again after its idle connections are evicted`() = test(timeout = 120.seconds) {
+    suspend fun `warming the pool at first use, and again after its idle connections are evicted`(): Unit = withTimeout(120.seconds) {
 
         val name = clientName()
         val client = postgres.newSqlClient(name, settings = SqlClientSettings(poolInitialSize = PoolInitialSize.Configured(4), poolIdleTimeout = 10.seconds))
@@ -191,7 +191,7 @@ class SqlClientPoolTests : LifecycleManager by LifecycleManager.standard {
 
     // The warm-up holds no connection, so callers share the connections a pool that can't grow already has.
     @Test
-    fun `warming a pool whose role may open only two connections`() = test(timeout = 60.seconds) {
+    suspend fun `warming a pool whose role may open only two connections`(): Unit = withTimeout(60.seconds) {
 
         val options = postgres.createUser(Name("two_connections_only"), Password("not-a-real-password"))
         observer.update("ALTER ROLE two_connections_only CONNECTION LIMIT 2")
@@ -204,7 +204,7 @@ class SqlClientPoolTests : LifecycleManager by LifecycleManager.standard {
 
     // While the pool warms, the first caller takes the first connection it opens, not the last.
     @Test
-    fun `calling first while the pool warms through slow logins`() = test(timeout = 30.seconds) {
+    suspend fun `calling first while the pool warms through slow logins`(): Unit = withTimeout(30.seconds) {
 
         postgres.relay().use { relay ->
             relay.answering = LoopbackRelay.Pace.FirstBytesAfter(LOGIN)
@@ -218,7 +218,7 @@ class SqlClientPoolTests : LifecycleManager by LifecycleManager.standard {
 
     // Left at the server's default, the client sends no SET for it, so the role's own setting holds; off sends 0.
     @Test
-    fun `leaving the transaction idle timeout to the server`() = test {
+    suspend fun `leaving the transaction idle timeout to the server`() {
 
         val options = postgres.createUser(Name("idle_timeout_set_by_role"), Password("not-a-real-password"))
         observer.update("ALTER ROLE idle_timeout_set_by_role SET idle_in_transaction_session_timeout = '7s'")
@@ -231,7 +231,7 @@ class SqlClientPoolTests : LifecycleManager by LifecycleManager.standard {
     }
 
     @Test
-    fun `running a statement that outlasts the statement timeout`() = test {
+    suspend fun `running a statement that outlasts the statement timeout`() {
 
         postgres.newSqlClient(clientName(), settings = SqlClientSettings(statementTimeout = 1.seconds)).use { client ->
             val attempt = suspendCatchingFailures { client.update("SELECT pg_sleep(3)") }
@@ -241,7 +241,7 @@ class SqlClientPoolTests : LifecycleManager by LifecycleManager.standard {
     }
 
     @Test
-    fun `stalling a stream beyond the transaction idle timeout`() = test(timeout = 30.seconds) {
+    suspend fun `stalling a stream beyond the transaction idle timeout`(): Unit = withTimeout(30.seconds) {
 
         val name = clientName()
         postgres.newSqlClient(name, settings = SqlClientSettings(transactionIdleTimeout = TransactionIdleTimeout.Limited(1.seconds), fetchSize = 2)).use { client ->
@@ -254,7 +254,7 @@ class SqlClientPoolTests : LifecycleManager by LifecycleManager.standard {
     }
 
     @Test
-    fun `reading from a server that stops answering mid-statement`() = test(timeout = 30.seconds) {
+    suspend fun `reading from a server that stops answering mid-statement`(): Unit = withTimeout(30.seconds) {
 
         postgres.relay().use { relay ->
             postgres.newSqlClient(clientName(), options = postgres.optionsThrough(relay), settings = SqlClientSettings(statementTimeout = 1.seconds, socketTimeout = SocketTimeout.Configured(2.seconds))).use { client ->
@@ -271,7 +271,7 @@ class SqlClientPoolTests : LifecycleManager by LifecycleManager.standard {
 
     // On a connection used under 0.5s earlier, so the pool doesn't check it first, a bounded read is one round trip.
     @Test
-    fun `reading boundedly through a slow network`() = test(timeout = 30.seconds) {
+    suspend fun `reading boundedly through a slow network`(): Unit = withTimeout(30.seconds) {
 
         postgres.relay().use { relay ->
             postgres.newSqlClient(clientName(), options = postgres.optionsThrough(relay), settings = SqlClientSettings(poolMaximumSize = PoolMaximumSize.Configured(1), poolInitialSize = PoolInitialSize.Configured(1))).use { client ->

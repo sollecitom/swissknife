@@ -21,7 +21,7 @@ import sollecitom.libs.swissknife.sql.postgres.container.PostgresDockerContainer
 import sollecitom.libs.swissknife.sql.postgres.container.newPostgresContainer
 import sollecitom.libs.swissknife.sql.postgres.migrator.flyway.postgres
 import sollecitom.libs.swissknife.test.utils.assertions.failedThrowing
-import sollecitom.libs.swissknife.test.utils.execution.utils.test
+import kotlinx.coroutines.withTimeout
 import java.net.URI
 import java.sql.Connection
 import java.sql.DriverManager
@@ -51,7 +51,7 @@ class FlywayDatabaseMigratorTests {
     }
 
     @Test
-    fun `applying migrations with a database whose settings switch off the migrator's checks`() = test {
+    suspend fun `applying migrations with a database whose settings switch off the migrator's checks`() {
 
         val misnamed = "V1_create_greetings.sql"
 
@@ -62,7 +62,7 @@ class FlywayDatabaseMigratorTests {
 
     // The wait is fixed for callers; the migrator's constructor takes it so this test can use one shorter than the test's own timeout.
     @Test
-    fun `waiting for the migrations lock longer than the migrator's wait`() = test(timeout = LONG_ENOUGH) {
+    suspend fun `waiting for the migrations lock longer than the migrator's wait`(): Unit = withTimeout(LONG_ENOUGH) {
 
         val database = newDatabase()
         connect(database).use { gate ->
@@ -81,7 +81,7 @@ class FlywayDatabaseMigratorTests {
     }
 
     @Test
-    fun `cancelling a migrator waiting for the migrations lock`() = test(timeout = LONG_ENOUGH) {
+    suspend fun `cancelling a migrator waiting for the migrations lock`(): Unit = withTimeout(LONG_ENOUGH) {
 
         val database = newDatabase()
         connect(database).use { gate ->

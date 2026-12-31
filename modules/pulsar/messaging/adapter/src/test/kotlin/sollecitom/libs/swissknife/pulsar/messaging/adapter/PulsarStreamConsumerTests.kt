@@ -52,7 +52,6 @@ import sollecitom.libs.swissknife.pulsar.test.utils.newPulsarContainer
 import sollecitom.libs.swissknife.pulsar.test.utils.segmentReceiveQueues
 import sollecitom.libs.swissknife.readiness.domain.ReadinessCheckResult
 import sollecitom.libs.swissknife.test.utils.assertions.failedThrowing
-import sollecitom.libs.swissknife.test.utils.execution.utils.test
 import java.io.ByteArrayOutputStream
 import java.util.Collections
 import java.util.concurrent.atomic.AtomicInteger
@@ -73,7 +72,7 @@ class PulsarStreamConsumerTests : Generators by Generators.from() {
     private val admin = pulsar.admin()
 
     @Test
-    fun `a message arrives with the ID producing it returned, and its partition is its segment`() = test {
+    suspend fun `a message arrives with the ID producing it returned, and its partition is its segment`() {
 
         val topic = newTopic()
         val produced = produce(topic, json(1))
@@ -85,7 +84,7 @@ class PulsarStreamConsumerTests : Generators by Generators.from() {
     }
 
     @Test
-    fun `acknowledging the third of five, the fourth comes next after reopening`() = test(timeout = 60.seconds) {
+    suspend fun `acknowledging the third of five, the fourth comes next after reopening`(): Unit = withTimeout(60.seconds) {
 
         val topic = newTopic()
         (1..5).forEach { produce(topic, json(it)) }
@@ -98,7 +97,7 @@ class PulsarStreamConsumerTests : Generators by Generators.from() {
     }
 
     @Test
-    fun `an undecodable message is skipped, and the next one is handed over`() = test {
+    suspend fun `an undecodable message is skipped, and the next one is handed over`() {
 
         val topic = newTopic()
         produce(topic, "not json")
@@ -110,7 +109,7 @@ class PulsarStreamConsumerTests : Generators by Generators.from() {
     }
 
     @Test
-    fun `a message not acknowledged before a corrupt one is redelivered after a restart`() = test(timeout = 60.seconds) {
+    suspend fun `a message not acknowledged before a corrupt one is redelivered after a restart`(): Unit = withTimeout(60.seconds) {
 
         val topic = newTopic()
         produce(topic, json(1))
@@ -125,7 +124,7 @@ class PulsarStreamConsumerTests : Generators by Generators.from() {
     }
 
     @Test
-    fun `two messages received without acknowledging, then a corrupt one, are both redelivered after a restart`() = test(timeout = 60.seconds) {
+    suspend fun `two messages received without acknowledging, then a corrupt one, are both redelivered after a restart`(): Unit = withTimeout(60.seconds) {
 
         val topic = newTopic()
         produce(topic, json(1))
@@ -141,7 +140,7 @@ class PulsarStreamConsumerTests : Generators by Generators.from() {
     }
 
     @Test
-    fun `lineage our producer writes reads back`() = test {
+    suspend fun `lineage our producer writes reads back`() {
 
         val topic = newTopic()
         val parentId = produce(topic, json(1))
@@ -156,7 +155,7 @@ class PulsarStreamConsumerTests : Generators by Generators.from() {
     }
 
     @Test
-    fun `a broken lineage envelope is skipped (row L1)`() = test {
+    suspend fun `a broken lineage envelope is skipped (row L1)`() {
 
         val topic = newTopic()
         produceRaw(topic, json(1), properties = mapOf(PARENT to "broken", ORIGINATING to "broken"))
@@ -168,7 +167,7 @@ class PulsarStreamConsumerTests : Generators by Generators.from() {
     }
 
     @Test
-    fun `a one-sided lineage is skipped (row L2)`() = test {
+    suspend fun `a one-sided lineage is skipped (row L2)`() {
 
         val topic = newTopic()
         val parent = produce(topic, json(1))
@@ -182,7 +181,7 @@ class PulsarStreamConsumerTests : Generators by Generators.from() {
 
     // Registering a schema again after a hard delete can reuse the deleted version, so the message must be the topic's last: it's neither handed over nor retried.
     @Test
-    fun `a message whose writer schema was deleted is skipped (row 1)`() = test {
+    suspend fun `a message whose writer schema was deleted is skipped (row 1)`() {
 
         val topic = newTopic()
         val schema = SchemaBuilder.record("Paint").namespace("sollecitom.consumer.test").fields().requiredString("colour").endRecord()
@@ -202,7 +201,7 @@ class PulsarStreamConsumerTests : Generators by Generators.from() {
     }
 
     @Test
-    fun `a consumer of a topic that doesn't exist fails its first readiness check after start, naming the topic`() = test(timeout = 60.seconds) {
+    suspend fun `a consumer of a topic that doesn't exist fails its first readiness check after start, naming the topic`(): Unit = withTimeout(60.seconds) {
 
         val namespace = Topic.Namespace(Name.random(), Name.random())
         admin.createTenantAndNamespace(namespace.tenant.value, namespace.name.value, allowTopicCreation = false)
@@ -229,7 +228,7 @@ class PulsarStreamConsumerTests : Generators by Generators.from() {
     }
 
     @Test
-    fun `on the shared consumer, messages a consumer leaves unacknowledged go to another`() = test(timeout = 60.seconds) {
+    suspend fun `on the shared consumer, messages a consumer leaves unacknowledged go to another`(): Unit = withTimeout(60.seconds) {
 
         val topic = newTopic()
         (1..3).forEach { produce(topic, json(it)) }
@@ -248,7 +247,7 @@ class PulsarStreamConsumerTests : Generators by Generators.from() {
     }
 
     @Test
-    fun `a message whose receive() timed out while its decode was retried is handed over next, before any later one`() = test(timeout = 90.seconds) {
+    suspend fun `a message whose receive() timed out while its decode was retried is handed over next, before any later one`(): Unit = withTimeout(90.seconds) {
 
         val topic = newTopic()
         produce(topic, "1")
@@ -269,7 +268,7 @@ class PulsarStreamConsumerTests : Generators by Generators.from() {
     }
 
     @Test
-    fun `a message whose receive() timed out while its decode was retried isn't acknowledged, and comes back after a restart`() = test(timeout = 90.seconds) {
+    suspend fun `a message whose receive() timed out while its decode was retried isn't acknowledged, and comes back after a restart`(): Unit = withTimeout(90.seconds) {
 
         val topic = newTopic()
         produce(topic, "1")
@@ -290,7 +289,7 @@ class PulsarStreamConsumerTests : Generators by Generators.from() {
     }
 
     @Test
-    fun `stopping a consumer ends a receive() waiting to retry a decode`() = test(timeout = 60.seconds) {
+    suspend fun `stopping a consumer ends a receive() waiting to retry a decode`(): Unit = withTimeout(60.seconds) {
 
         val topic = newTopic()
         produce(topic, "1")
@@ -306,7 +305,7 @@ class PulsarStreamConsumerTests : Generators by Generators.from() {
     }
 
     @Test
-    fun `starting a started consumer changes nothing, as it subscribes once and receives`() = test(timeout = 60.seconds) {
+    suspend fun `starting a started consumer changes nothing, as it subscribes once and receives`(): Unit = withTimeout(60.seconds) {
 
         val topic = newTopic()
         produce(topic, json(1))
@@ -323,7 +322,7 @@ class PulsarStreamConsumerTests : Generators by Generators.from() {
     }
 
     @Test
-    fun `a split mid-stream drains the parent before its children, and each child comes in full order`() = test(timeout = 180.seconds) {
+    suspend fun `a split mid-stream drains the parent before its children, and each child comes in full order`(): Unit = withTimeout(180.seconds) {
 
         val topic = newTopic()
         val producer = client.newMessageProducer(Name.random(), topic, Schema.string())
@@ -349,7 +348,7 @@ class PulsarStreamConsumerTests : Generators by Generators.from() {
     }
 
     @Test
-    fun `after a skip as a segment's last message and a split, the children start only once the skip is acknowledged`() = test(timeout = 180.seconds) {
+    suspend fun `after a skip as a segment's last message and a split, the children start only once the skip is acknowledged`(): Unit = withTimeout(180.seconds) {
 
         val topic = newTopic()
         produce(topic, json(1))
@@ -372,7 +371,7 @@ class PulsarStreamConsumerTests : Generators by Generators.from() {
 
     // Dedup keeps the IDs of the 64 segments that delivered most recently, so a consumer holding 65 loses dedup for one, never a message.
     @Test
-    fun `a consumer holding more segments than dedup tracks receives every message`() = test(timeout = 240.seconds) {
+    suspend fun `a consumer holding more segments than dedup tracks receives every message`(): Unit = withTimeout(240.seconds) {
 
         val topic = Topic.scalable(Name.random(), Topic.Namespace(Name.random(), Name.random())).also { admin.ensureTopicExists(it, segmentsCount = 65, isAllowAutoUpdateSchema = true) }
         val producer = client.newMessageProducer(Name.random(), topic, Schema.string())
@@ -390,7 +389,7 @@ class PulsarStreamConsumerTests : Generators by Generators.from() {
     }
 
     @Test
-    fun `the receive queue set on a Stream consumer builder reaches every segment consumer`() = test(timeout = 60.seconds) {
+    suspend fun `the receive queue set on a Stream consumer builder reaches every segment consumer`(): Unit = withTimeout(60.seconds) {
 
         val topic = Topic.scalable(Name.random(), Topic.Namespace(Name.random(), Name.random())).also { admin.ensureTopicExists(it, segmentsCount = 3, isAllowAutoUpdateSchema = true) }
         val builder = client.newStreamConsumer(Schema.string()).topic(topic.fullName.value).subscriptionName(Name.random().value)
@@ -408,7 +407,7 @@ class PulsarStreamConsumerTests : Generators by Generators.from() {
 
     // Pulsar's own default is the adapter's, so only a value of its own proves the option is applied; on a one-segment topic with nothing to deliver, the broker's permits are the queue.
     @Test
-    fun `the ordered consumer's receive queue is the one its options set`() = test(timeout = 60.seconds) {
+    suspend fun `the ordered consumer's receive queue is the one its options set`(): Unit = withTimeout(60.seconds) {
 
         val topic = newTopic()
         val subscription = Name.random()
@@ -422,7 +421,7 @@ class PulsarStreamConsumerTests : Generators by Generators.from() {
     }
 
     @Test
-    fun `the shared consumer's receive queue is the one its options set`() = test(timeout = 60.seconds) {
+    suspend fun `the shared consumer's receive queue is the one its options set`(): Unit = withTimeout(60.seconds) {
 
         val topic = newTopic()
         val subscription = Name.random()
@@ -436,7 +435,7 @@ class PulsarStreamConsumerTests : Generators by Generators.from() {
     }
 
     @Test
-    fun `with more consumers than segments, one consumer receives the segment in full order and the others stay idle, until it stops and another continues in order`() = test(timeout = 180.seconds) {
+    suspend fun `with more consumers than segments, one consumer receives the segment in full order and the others stay idle, until it stops and another continues in order`(): Unit = withTimeout(180.seconds) {
 
         val topic = newTopic()
         val subscription = Name.random()
@@ -464,7 +463,7 @@ class PulsarStreamConsumerTests : Generators by Generators.from() {
     }
 
     @Test
-    fun `with more consumers than segments, one stopping with messages unacknowledged hands the segment over, and the next owner resumes at the first of them in order`() = test(timeout = 180.seconds) {
+    suspend fun `with more consumers than segments, one stopping with messages unacknowledged hands the segment over, and the next owner resumes at the first of them in order`(): Unit = withTimeout(180.seconds) {
 
         val topic = newTopic()
         val subscription = Name.random()
@@ -494,7 +493,7 @@ class PulsarStreamConsumerTests : Generators by Generators.from() {
     }
 
     @Test
-    fun `interleaved topics, closed and reopened, skip nothing`() = test(timeout = 120.seconds) {
+    suspend fun `interleaved topics, closed and reopened, skip nothing`(): Unit = withTimeout(120.seconds) {
 
         val first = newTopic()
         val second = newTopic()
@@ -514,7 +513,7 @@ class PulsarStreamConsumerTests : Generators by Generators.from() {
     }
 
     @Test
-    fun `a skip as the last message of a segment that moves lets the release complete, and the new owner continues with nothing redelivered but the skip`() = test(timeout = 180.seconds) {
+    suspend fun `a skip as the last message of a segment that moves lets the release complete, and the new owner continues with nothing redelivered but the skip`(): Unit = withTimeout(180.seconds) {
 
         val topic = Topic.scalable(Name.random(), Topic.Namespace(Name.random(), Name.random())).also { admin.ensureTopicExists(it, segmentsCount = 2, isAllowAutoUpdateSchema = true) }
         val keys = (1..20).map { "key-$it" }

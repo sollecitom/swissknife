@@ -28,7 +28,6 @@ import sollecitom.libs.swissknife.pulsar.test.utils.client
 import sollecitom.libs.swissknife.pulsar.test.utils.dispatching
 import sollecitom.libs.swissknife.pulsar.test.utils.ensureTopicExists
 import sollecitom.libs.swissknife.pulsar.test.utils.newPulsarContainer
-import sollecitom.libs.swissknife.test.utils.execution.utils.test
 import java.io.ByteArrayOutputStream
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
@@ -46,7 +45,7 @@ class PulsarSchemaFetchRetryTests : Generators by Generators.from() {
     private val admin = pulsar.admin()
 
     @Test
-    fun `a message whose writer schema couldn't be fetched decodes once the broker is back`() = test(timeout = 180.seconds) {
+    suspend fun `a message whose writer schema couldn't be fetched decodes once the broker is back`(): Unit = withTimeout(180.seconds) {
 
         val topic = Topic.scalable(Name.random(), Topic.Namespace(Name.random(), Name.random())).also { admin.ensureTopicExists(it, isAllowAutoUpdateSchema = true) }
         val subscription = Name.random()

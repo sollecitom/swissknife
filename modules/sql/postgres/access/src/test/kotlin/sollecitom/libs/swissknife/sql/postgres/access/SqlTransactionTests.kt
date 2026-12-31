@@ -28,7 +28,6 @@ import sollecitom.libs.swissknife.sql.postgres.access.TransactionDefinition.Acce
 import sollecitom.libs.swissknife.sql.postgres.access.TransactionDefinition.Isolation
 import sollecitom.libs.swissknife.sql.postgres.container.newPostgresContainer
 import sollecitom.libs.swissknife.test.utils.assertions.failedThrowing
-import sollecitom.libs.swissknife.test.utils.execution.utils.test
 import java.sql.SQLException
 import java.util.concurrent.atomic.AtomicInteger
 
@@ -43,7 +42,7 @@ class SqlTransactionTests {
     private val names = AtomicInteger()
 
     @Test
-    fun `committing a transaction after a failed statement it caught`() = test {
+    suspend fun `committing a transaction after a failed statement it caught`() {
 
         val table = table()
         client.update("INSERT INTO $table VALUES (1)")
@@ -60,7 +59,7 @@ class SqlTransactionTests {
     }
 
     @Test
-    fun `writing through a second client inside the first client's transaction, which rolls back`() = test {
+    suspend fun `writing through a second client inside the first client's transaction, which rolls back`() {
 
         val table = table()
 
@@ -77,7 +76,7 @@ class SqlTransactionTests {
     }
 
     @Test
-    fun `using a transaction from a coroutine outside its context`() = test {
+    suspend fun `using a transaction from a coroutine outside its context`() {
 
         val table = table()
 
@@ -94,7 +93,7 @@ class SqlTransactionTests {
     }
 
     @Test
-    fun `beginning transactions as a role whose default isolation is serializable`() = test {
+    suspend fun `beginning transactions as a role whose default isolation is serializable`() {
 
         val serverDefault = serializableByDefault.inTransaction { show("transaction_isolation") }
         val readCommitted = serializableByDefault.inTransaction(TransactionDefinition(Isolation.ReadCommitted, Access.ServerDefault)) { show("transaction_isolation") }
@@ -106,7 +105,7 @@ class SqlTransactionTests {
     }
 
     @Test
-    fun `joining transactions with definitions that ask for no more than they're given`() = test {
+    suspend fun `joining transactions with definitions that ask for no more than they're given`() {
 
         val table = table()
 
@@ -121,7 +120,7 @@ class SqlTransactionTests {
     }
 
     @Test
-    fun `attempting to join transactions with definitions that ask for more than they're given`() = test {
+    suspend fun `attempting to join transactions with definitions that ask for more than they're given`() {
 
         val higherIsolation = suspendCatchingFailures { client.inTransaction(TransactionDefinition(Isolation.ReadCommitted, Access.ServerDefault)) { client.inTransaction(TransactionDefinition(Isolation.Serializable, Access.ServerDefault)) { } } }
         val writeInReadOnly = suspendCatchingFailures { client.inTransaction(TransactionDefinition(Isolation.ServerDefault, Access.ReadOnly)) { client.inTransaction(TransactionDefinition.readWrite) { } } }
@@ -132,7 +131,7 @@ class SqlTransactionTests {
 
     // The default joins whatever the outer transaction's access, as Spring did, so a read-only transaction's inner calls that only read still work.
     @Test
-    fun `joining a read-only transaction with a default call that only reads`() = test {
+    suspend fun `joining a read-only transaction with a default call that only reads`() {
 
         val readOnly = client.inTransaction(TransactionDefinition.snapshotRead) { client.inTransaction { show("transaction_read_only") } }
 
@@ -140,7 +139,7 @@ class SqlTransactionTests {
     }
 
     @Test
-    fun `attempting to join a read-only transaction with an explicit read-write call`() = test {
+    suspend fun `attempting to join a read-only transaction with an explicit read-write call`() {
 
         val attempt = suspendCatchingFailures { client.inTransaction(TransactionDefinition.snapshotRead) { client.inTransaction(TransactionDefinition.readWrite) { } } }
 
@@ -149,7 +148,7 @@ class SqlTransactionTests {
 
     // As the R2DBC client's BEGIN READ WRITE did, whatever the role's default.
     @Test
-    fun `beginning a default transaction as a role whose default is read-only`() = test {
+    suspend fun `beginning a default transaction as a role whose default is read-only`() {
 
         val readOnly = readOnlyByDefault.inTransaction { show("transaction_read_only") }
 
@@ -158,7 +157,7 @@ class SqlTransactionTests {
 
     // A rollback that fails, here over a connection cut after the action failed, never replaces the action's own failure.
     @Test
-    fun `rolling back over a connection that broke after the action failed`() = test {
+    suspend fun `rolling back over a connection that broke after the action failed`() {
 
         postgres.relay().use { relay ->
             postgres.newSqlClient(Name("sql-transaction-tests-broken"), options = postgres.optionsThrough(relay)).use { broken ->
@@ -178,7 +177,7 @@ class SqlTransactionTests {
     }
 
     @Test
-    fun `catching what a joined transaction throws`() = test {
+    suspend fun `catching what a joined transaction throws`() {
 
         val table = table()
 
@@ -192,7 +191,7 @@ class SqlTransactionTests {
     }
 
     @Test
-    fun `marking a joined transaction rollback-only`() = test {
+    suspend fun `marking a joined transaction rollback-only`() {
 
         val table = table()
 
@@ -208,7 +207,7 @@ class SqlTransactionTests {
     }
 
     @Test
-    fun `writing through a held connection while a transaction inside it runs`() = test {
+    suspend fun `writing through a held connection while a transaction inside it runs`() {
 
         val table = table()
         val transactionStarted = CompletableDeferred<Unit>()
@@ -239,7 +238,7 @@ class SqlTransactionTests {
     }
 
     @Test
-    fun `calling through a held connection after its scope ended`() = test {
+    suspend fun `calling through a held connection after its scope ended`() {
 
         val leaked = CompletableDeferred<suspend () -> Unit>()
         client.withConnection {
@@ -253,7 +252,7 @@ class SqlTransactionTests {
     }
 
     @Test
-    fun `ending a stream after its first row, then writing and committing`() = test {
+    suspend fun `ending a stream after its first row, then writing and committing`() {
 
         val table = table()
         other.updateEach("INSERT INTO $table VALUES (:n)", (1..10).map { listOf("n" to it) })
@@ -267,7 +266,7 @@ class SqlTransactionTests {
     }
 
     @Test
-    fun `writing in a transaction while collecting a stream from it`() = test {
+    suspend fun `writing in a transaction while collecting a stream from it`() {
 
         val table = table()
         val copies = table()
@@ -281,7 +280,7 @@ class SqlTransactionTests {
     }
 
     @Test
-    fun `collecting a stream after its transaction ended`() = test {
+    suspend fun `collecting a stream after its transaction ended`() {
 
         val stream = client.inTransaction { stream("SELECT 1 AS one", emptyList()) { it.getValue<Int>("one") } }
 

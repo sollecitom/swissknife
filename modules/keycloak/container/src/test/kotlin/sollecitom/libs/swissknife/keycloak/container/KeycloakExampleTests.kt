@@ -1,6 +1,6 @@
 package sollecitom.libs.swissknife.keycloak.container
 
-import sollecitom.libs.swissknife.test.utils.execution.utils.test
+import kotlinx.coroutines.withTimeout
 import dasniko.testcontainers.keycloak.KeycloakContainer
 import jakarta.ws.rs.ClientErrorException
 import org.apache.http.HttpStatus
@@ -29,7 +29,7 @@ class KeycloakExampleTests {
     private val timeout = 5.minutes
 
     @Test
-    fun `standing up keycloak programmatically`() = test(timeout = timeout) {
+    suspend fun `standing up keycloak programmatically`(): Unit = withTimeout(timeout) {
 
         val keycloak = Keycloak.newContainer()
         keycloak.start()

@@ -21,7 +21,7 @@ import sollecitom.libs.swissknife.pulsar.test.utils.client
 import sollecitom.libs.swissknife.pulsar.test.utils.ensureTopicExists
 import sollecitom.libs.swissknife.pulsar.test.utils.newPulsarContainer
 import sollecitom.libs.swissknife.readiness.domain.ReadinessCheckResult
-import sollecitom.libs.swissknife.test.utils.execution.utils.test
+import kotlinx.coroutines.withTimeout
 import java.util.UUID
 import kotlin.time.Duration.Companion.seconds
 
@@ -34,7 +34,7 @@ class PulsarPartitionAssignmentAwareSharedSegmentTests {
     private val admin = pulsar.admin()
 
     @Test
-    fun `a consumer given only a share of a segment closes and fails readiness, naming the segment and the settings`() = test(timeout = 120.seconds) {
+    suspend fun `a consumer given only a share of a segment closes and fails readiness, naming the segment and the settings`(): Unit = withTimeout(120.seconds) {
 
         val topic = Topic.scalable(Name(newName()), Topic.Namespace(Name(newName()), Name(newName()))).also { admin.ensureTopicExists(it, segmentsCount = 1, isAllowAutoUpdateSchema = true) }
         val subscription = Name(newName())

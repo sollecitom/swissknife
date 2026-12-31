@@ -27,7 +27,6 @@ import sollecitom.libs.swissknife.pulsar.test.utils.admin
 import sollecitom.libs.swissknife.pulsar.test.utils.client
 import sollecitom.libs.swissknife.pulsar.test.utils.ensureTopicExists
 import sollecitom.libs.swissknife.pulsar.test.utils.newPulsarContainer
-import sollecitom.libs.swissknife.test.utils.execution.utils.test
 
 
 /* The broker stamps entries on scalable topics, per segment, and the client never makes them up: a broker that doesn't stamp gives no log entry. */
@@ -38,7 +37,7 @@ class PulsarLogEntryTests : Generators by Generators.from() {
     private val client = pulsar.client()
 
     @Test
-    fun `received messages carry the broker's index and append time, in their segment's log`() = test {
+    suspend fun `received messages carry the broker's index and append time, in their segment's log`() {
 
         val (first, second) = pulsar.twoReceivedMessages(client)
 
@@ -48,7 +47,7 @@ class PulsarLogEntryTests : Generators by Generators.from() {
     }
 
     @Test
-    fun `a received message has no log entry when the broker doesn't stamp entries`() = test {
+    suspend fun `a received message has no log entry when the broker doesn't stamp entries`() {
 
         val unstamped = newPulsarContainer(brokerSettings = PulsarTestBrokerSettings.withoutBrokerEntryMetadata).apply { start() }
         try {
@@ -64,7 +63,7 @@ class PulsarLogEntryTests : Generators by Generators.from() {
 
     // The broker's limit (17 MiB) leaves room for a value of L (16 MiB) and its metadata, so it travels as one entry: the index advances by one around it.
     @Test
-    fun `a value of exactly the message size limit arrives as one entry`() = test(timeout = 120.seconds) {
+    suspend fun `a value of exactly the message size limit arrives as one entry`(): Unit = withTimeout(120.seconds) {
 
         val topic = Topic.scalable(Name.random(), Topic.Namespace(Name.random(), Name.random()))
         pulsar.admin().use { it.ensureTopicExists(topic, isAllowAutoUpdateSchema = true) }
