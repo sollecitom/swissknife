@@ -26,8 +26,7 @@ fun <REASON : HttpFailure.Declared> HttpReasonJsonCodec.Companion.withoutFacts(r
 
 private class FactlessReasonJsonCodec<REASON : HttpFailure.Declared>(private val reason: REASON) : HttpReasonJsonCodec<REASON> {
 
-    @Suppress("UNCHECKED_CAST")
-    override val type: Class<REASON> = reason.javaClass as Class<REASON>
+    override val type: Class<REASON> = reason.javaClass
     override val name get() = reason.reason
 
     override fun writeFacts(reason: REASON, facts: JSONObject) = Unit

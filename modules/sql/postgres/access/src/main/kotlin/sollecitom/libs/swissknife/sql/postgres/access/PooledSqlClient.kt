@@ -9,6 +9,7 @@ import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.DelicateCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
@@ -210,6 +211,7 @@ internal class PooledSqlClient private constructor(private val pool: HikariDataS
      * HikariCP queues openers itself only for waiting callers and on its housekeeping pass, every 30s, so the warm-up queues them; only the warm-up tests guard that hook, and the update flow moves HikariCP's version on its own.
      * The warm-up puts the configured minimum idle back once the pool holds the target, or after the login timeout, so a pool that can't grow (a connection limit, failing logins) stops trying while callers share what it has.
      */
+    @OptIn(DelicateCoroutinesApi::class)
     private fun startWarmUpIfNeeded() {
 
         val target = maxOf(settings.poolMinimumIdle, settings.effectivePoolInitialSize)
