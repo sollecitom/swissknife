@@ -132,6 +132,10 @@ fresh; tags apachepulsar/pulsar "5.0.2|30|$pinned" "5.0.4|unknown|$newer"; run
 [ "$(constant "$pulsar_file" DEFAULT_PULSAR_DOCKER_IMAGE_VERSION)" = 5.0.4 ] || fail "a named image's tag of unknown age is adopted"
 fresh; tags apachepulsar/pulsar "5.0.2|30|$pinned" "5.0.3|8|$higher"; run
 case "$output" in *"Allowing"*) fail "an old enough tag is adopted without a word of the name: $output" ;; esac
+# The name lifts the age only: a young tag it takes whose digest Docker Hub doesn't give still fails the run, pinning nothing.
+fresh; tags apachepulsar/pulsar "5.0.2|30|$pinned" "5.0.4|2|"; run
+[ "$exit_code" -ne 0 ] && [ "$(constant "$pulsar_file" DEFAULT_PULSAR_DOCKER_IMAGE_VERSION)" = 5.0.2 ] || fail "a named tag with no valid digest still fails: $exit_code"
+case "$output" in *"pulsar: Docker Hub gave no valid digest for 5.0.4"*) ;; *) fail "a named tag with no valid digest is named: $output" ;; esac
 skip=""
 
 # With no minimum release age, a young tag is adopted, a young digest pinned at once, and a tag of unknown age adopted: the age is never looked at.
@@ -142,6 +146,12 @@ fresh; tags apachepulsar/pulsar "5.0.2|30|$pinned" "5.0.4|0|$newer"; tags librar
 [ "$(constant "$postgres_file" defaultImageDigest)" = "$newer" ] || fail "no minimum age pins a young digest at once"
 grep -qx 'trivy=0.78.0' "$repo/container-versions.properties" || fail "no minimum age adopts a tag of unknown age"
 case "$output" in *"Holding back"*|*"Allowing"*) fail "no minimum age holds nothing back: $output" ;; esac
+# With no minimum release age the script needs nothing from the workspace but its event script; with one, a missing helper fails the run, saying so.
+fresh; rm "$sandbox/workspace/scripts/release-age.sh"; tags apachepulsar/pulsar "5.0.2|30|$pinned" "5.0.4|0|$newer"; run
+[ "$exit_code" -eq 0 ] && [ "$(constant "$pulsar_file" DEFAULT_PULSAR_DOCKER_IMAGE_VERSION)" = 5.0.4 ] || fail "no minimum age runs without the helper: $exit_code $output"
+fresh; rm "$sandbox/workspace/scripts/release-age.sh"; age=$week; run; age=""
+[ "$exit_code" -ne 0 ] && [ "$(constant "$pulsar_file" DEFAULT_PULSAR_DOCKER_IMAGE_DIGEST)" = "$pinned" ] || fail "a minimum age without the helper fails: $exit_code"
+case "$output" in *"A minimum release age needs the workspace's "*"/scripts/release-age.sh, which isn't there"*) ;; *) fail "a missing helper is named: $output" ;; esac
 age=$week
 
 # A higher tag whose digest Docker Hub doesn't give fails, rather than pinning nothing; so does a minimum release age the script can't read.

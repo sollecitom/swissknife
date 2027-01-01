@@ -3,9 +3,17 @@ set -euo pipefail
 props="container-versions.properties"
 workspace_root="$(cd "$(dirname "$0")/../.." && pwd)"
 # A release is adopted only once Docker Hub has carried it for the run's minimum release age, none unless the workspace update sets one, and --skip-release-age-for
-# takes an image now by its key here (the workspace's release-age.sh).
-source "$workspace_root/scripts/release-age.sh"
-minimum_release_age_seconds=$(release_age_minimum_seconds) || exit 1
+# takes an image now by its key here (the workspace's release-age.sh, which a run with no minimum age doesn't need).
+readonly release_age_helper="$workspace_root/scripts/release-age.sh"
+if [ -f "$release_age_helper" ]; then
+    source "$release_age_helper"
+    minimum_release_age_seconds=$(release_age_minimum_seconds) || exit 1
+elif [ -z "${WORKSPACE_MINIMUM_RELEASE_AGE_SECONDS:-}" ] || [ "$WORKSPACE_MINIMUM_RELEASE_AGE_SECONDS" = 0 ]; then
+    minimum_release_age_seconds=0
+else
+    echo "A minimum release age needs the workspace's $release_age_helper, which isn't there" >&2
+    exit 1
+fi
 adoptable_until_epoch_seconds=$(( $(date -u +%s) - minimum_release_age_seconds ))
 readonly tab=$'\t'
 readonly release_version_filter='^[0-9]+\.[0-9]+\.[0-9]+$'
