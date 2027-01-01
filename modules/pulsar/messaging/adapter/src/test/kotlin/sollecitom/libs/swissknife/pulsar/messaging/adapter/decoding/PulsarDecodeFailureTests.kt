@@ -1,7 +1,7 @@
 package sollecitom.libs.swissknife.pulsar.messaging.adapter.decoding
 
 import assertk.assertThat
-import assertk.assertions.containsAll
+import assertk.assertions.containsAtLeast
 import assertk.assertions.isEqualTo
 import assertk.assertions.isInstanceOf
 import assertk.assertions.isSameInstanceAs
@@ -31,7 +31,7 @@ class PulsarDecodeFailureTests {
     @Test
     fun `every row the classifier holds has a case of its own`() {
 
-        assertThat(casesByRow.keys).containsAll(*PulsarDecodeFailure.classifiedRows.toTypedArray())
+        assertThat(casesByRow.keys).containsAtLeast(*PulsarDecodeFailure.classifiedRows.toTypedArray())
     }
 
     @Test

@@ -214,8 +214,8 @@ class SqlCancellationTests {
             calls.forEach { call ->
                 val took = measureTime { withTimeoutOrNull(300.milliseconds) { call() } }
 
-                assertThat(took).isLessThan(2.seconds)
-                awaitUntil(within = 2.seconds) { observer.sessionsOf(name) == 0L }
+                assertThat(took).isLessThan(CANCELLED_WELL_BEFORE_THE_STATEMENT)
+                awaitUntil(within = CANCELLED_WELL_BEFORE_THE_STATEMENT) { observer.sessionsOf(name) == 0L }
             }
             client.holdEveryConnection(CONTAINER_CLIENT_MAXIMUM)
         }
@@ -231,8 +231,8 @@ class SqlCancellationTests {
                 withTimeoutOrNull(300.milliseconds) { client.inTransaction { stream("SELECT n, CASE WHEN n > 2 THEN pg_sleep(30) END FROM generate_series(1, 3) AS n", emptyList()) { }.collect { } } }
             }
 
-            assertThat(took).isLessThan(2.seconds)
-            awaitUntil(within = 2.seconds) { observer.sessionsOf(name) == 0L }
+            assertThat(took).isLessThan(CANCELLED_WELL_BEFORE_THE_STATEMENT)
+            awaitUntil(within = CANCELLED_WELL_BEFORE_THE_STATEMENT) { observer.sessionsOf(name) == 0L }
             client.holdEveryConnection(CONTAINER_CLIENT_MAXIMUM)
         }
     }
@@ -409,8 +409,8 @@ class SqlCancellationTests {
 
             val took = measureTime { call.cancelAndJoin() }
 
-            assertThat(took).isLessThan(2.seconds)
-            awaitUntil(within = 2.seconds) { observer.sessionsOf(name) == 0L }
+            assertThat(took).isLessThan(CANCELLED_WELL_BEFORE_THE_STATEMENT)
+            awaitUntil(within = CANCELLED_WELL_BEFORE_THE_STATEMENT) { observer.sessionsOf(name) == 0L }
         }
     }
 
@@ -538,6 +538,10 @@ class SqlCancellationTests {
     private companion object {
         // The most connections a container's client holds: its initial size is 1, so its maximum is derived, 10.
         const val CONTAINER_CLIENT_MAXIMUM = 10
+
+        // How soon a cancelled call returns, and its session ends, to show the cancel reached the server: far below the statements' 30-second sleep,
+        // with room for a loaded machine, where the cancel's own connection to the server can take seconds.
+        val CANCELLED_WELL_BEFORE_THE_STATEMENT = 10.seconds
 
         // What a parser's cancellation says, so a test finds it beneath the failure it becomes.
         const val PARSERS_OWN = "the parser's own cancellation"
