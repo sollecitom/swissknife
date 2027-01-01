@@ -2,9 +2,11 @@
 set -euo pipefail
 props="container-versions.properties"
 workspace_root="$(cd "$(dirname "$0")/../.." && pwd)"
-# A release is adopted only once Docker Hub has carried it this long, so a malicious release can be found and pulled before we pin it (Trivy 0.69.4 to 0.69.6 were malicious on Docker Hub from 19 to 23 March 2026).
-readonly minimum_release_age_days=7
-adoptable_until_epoch_seconds=$(( $(date -u +%s) - minimum_release_age_days * 24 * 60 * 60 ))
+# A release is adopted only once Docker Hub has carried it for the run's minimum release age, none unless the workspace update sets one, and --skip-release-age-for
+# takes an image now by its key here (the workspace's release-age.sh).
+source "$workspace_root/scripts/release-age.sh"
+minimum_release_age_seconds=$(release_age_minimum_seconds) || exit 1
+adoptable_until_epoch_seconds=$(( $(date -u +%s) - minimum_release_age_seconds ))
 readonly tab=$'\t'
 readonly release_version_filter='^[0-9]+\.[0-9]+\.[0-9]+$'
 readonly digest_filter='^sha256:[0-9a-f]{64}$'
@@ -28,31 +30,27 @@ is_higher_version() {
     [ "$candidate" != "$reference" ] && [ "$(printf '%s\n%s\n' "$candidate" "$reference" | highest_version)" = "$candidate" ]
 }
 
+# Whether a release pushed at the given time (epoch seconds, or "unknown") may be adopted for its age: always with no minimum release age, whose age is never
+# looked at; otherwise only at a known time at least that long ago.
 is_old_enough() {
     local pushed_epoch_seconds="$1"
+    [ "$minimum_release_age_seconds" -eq 0 ] && return 0
     [[ "$pushed_epoch_seconds" =~ ^[0-9]+$ ]] && [ "$pushed_epoch_seconds" -le "$adoptable_until_epoch_seconds" ]
 }
 
-# GNU date (Linux) and BSD date (macOS) spell the same conversion differently.
-if date --version >/dev/null 2>&1; then
-    utc_time() { date -u -d "@$1" '+%Y-%m-%d %H:%M UTC'; }
-else
-    utc_time() { date -u -r "$1" '+%Y-%m-%d %H:%M UTC'; }
-fi
-
-# Every line starts with "Holding back", which the workspace update collects into its summary.
+# Every line starts with "Holding back", which the workspace update collects into its summary, and ends with the flag that takes the release now.
 print_held_release() {
-    local release="$1" pushed_epoch_seconds="$2"
+    local key="$1" release="$2" current="$3" pushed_epoch_seconds="$4"
     if ! [[ "$pushed_epoch_seconds" =~ ^[0-9]+$ ]]; then
-        echo "Holding back container image $release (Docker Hub gives no push time, so its age is unknown)"
+        echo "Holding back container image $key: not upgrading to $release (currently $current): $(release_age_unknown_clause "Docker Hub gives no push time" "$minimum_release_age_seconds" "$key")"
     else
-        echo "Holding back container image $release until $(utc_time $(( pushed_epoch_seconds + minimum_release_age_days * 24 * 60 * 60 ))) (pushed $(utc_time "$pushed_epoch_seconds"); minimum release age $minimum_release_age_days days)"
+        echo "Holding back container image $key: not upgrading to $release (currently $current) $(release_age_held_clause pushed "$pushed_epoch_seconds" "$minimum_release_age_seconds" "$key")"
     fi
 }
 
-# Sets release_tag, release_pushed and release_digest to the highest tag matching the filter that is either the current one
-# or old enough, and prints a line for each higher tag held back. The current tag always qualifies, so a tag adopted before
-# the age rule is never downgraded.
+# Sets release_tag, release_pushed and release_digest to the highest tag matching the filter that is either the current one,
+# old enough, or taken now by --skip-release-age-for=<key>, and prints a line for each higher tag held back. The current tag
+# always qualifies, so a tag adopted before the age rule is never downgraded.
 resolve_release() {
     local key="$1" current="$2" repository="$3" filter="$4"
     local matching="" name pushed digest
@@ -71,7 +69,7 @@ resolve_release() {
     fi
 
     while IFS="$tab" read -r name pushed digest; do
-        if [ "$name" = "$current" ] || is_old_enough "$pushed"; then
+        if [ "$name" = "$current" ] || is_old_enough "$pushed" || release_age_skipped_for "$key"; then
             if [ -z "$release_tag" ] || is_higher_version "$name" "$release_tag"; then
                 release_tag="$name"
                 release_pushed="$pushed"
@@ -79,10 +77,13 @@ resolve_release() {
             fi
         fi
     done <<< "${matching%$'\n'}"
+    if [ -n "$release_tag" ] && [ "$release_tag" != "$current" ] && ! is_old_enough "$release_pushed"; then
+        release_age_allowing_line "container image $key $release_tag" "$key"
+    fi
 
     while IFS="$tab" read -r name pushed digest; do
         if is_higher_version "$name" "${release_tag:-$current}" && is_higher_version "$name" "$current" && ! is_old_enough "$pushed"; then
-            print_held_release "$key $name" "$pushed"
+            print_held_release "$key" "$name" "$current" "$pushed"
         fi
     done < <(printf '%s' "$matching" | sort -t "$tab" -k1,1Vr)
 }
@@ -119,8 +120,9 @@ set_property() {
 }
 
 # Moves one image to the highest tag old enough to adopt, pinned by its digest. When the tag stays the same but Docker Hub
-# carries a new digest for it, the new digest is pinned once it is old enough; until then the current pin stays, so a tag
-# pushed again at least weekly keeps its old pin, which fails safe.
+# carries a new digest for it, the new digest is pinned once it is old enough; until then the current pin stays, so under a
+# minimum release age a tag pushed again more often than that keeps its old pin, which fails safe. With no minimum release
+# age, a new digest is pinned on the first run that sees it, so a tag Docker Hub re-pushes often gets a new pin on every run.
 update_image() {
     local key="$1" repository="$2" filter="$3" file="$4" version_constant="$5" digest_constant="$6"
     local current current_digest
@@ -147,13 +149,14 @@ update_image() {
         echo "  $key: kept the pin of $current (Docker Hub gave no valid digest for it)" >&2
     elif [ "$release_digest" = "$current_digest" ]; then
         echo "  $key: $current (up to date)"
-    elif is_old_enough "$release_pushed"; then
+    elif is_old_enough "$release_pushed" || release_age_skipped_for "$key"; then
+        is_old_enough "$release_pushed" || release_age_allowing_line "container image $key $current@$release_digest" "$key"
         local message="Container image $key digest refreshed: $current"
         echo "  $message"
         append_workspace_event_if_configured "$message"
         set_kotlin_constant "$file" "$digest_constant" "$release_digest"
     else
-        print_held_release "$key $current@$release_digest" "$release_pushed"
+        print_held_release "$key" "$current@$release_digest" "$current@$current_digest" "$release_pushed"
     fi
 }
 
